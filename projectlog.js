@@ -6565,6 +6565,11 @@ function _plGBrandMonthlyHtml(company, brandKey, brandLabel, year, opts) {
 
   const heads = months.map(m => `<th style="${thStyle}width:${MO_W}px;">${parseInt(m.ym.slice(5, 7), 10)}월</th>`).join('');
 
+  // 취급고·매출 셀 클릭 → 그 칸에 집계된 캠페인 목록 모달(_kpiOpenCellCamps). ym='' 이면 연간합계.
+  const _cc = _escHtml(company), _cb = _escHtml(brandKey || ''), _cy = _escHtml(year);
+  const cell = (styleStr, metric, ym, inner) =>
+    `<td style="${styleStr}cursor:pointer;" title="클릭하면 집계된 캠페인 목록이 열립니다" onclick="_kpiOpenCellCamps('${_cc}','${_cb}','${_cy}','${ym}','${metric}')">${inner}</td>`;
+
   const editBtn = _plCanEditGoal()
     ? `<span class="pl-x" style="font-size:11px;color:var(--accent);cursor:pointer;" onclick="_plOpenMonthlyGoalModalFor('${_escHtml(company)}','${_escHtml(year)}','${_escHtml(brandKey)}','${_escHtml(brandLabel)}')">✎ 수정</span>`
     : '';
@@ -6626,14 +6631,14 @@ function _plGBrandMonthlyHtml(company, brandKey, brandLabel, year, opts) {
         <tr>
           ${infoCells[0]}
           <td style="${tdLbl}" ${_tip('월별 취급고(실청구액, 대행수수료 차감 전) 합계입니다')}>취급고</td>
-          <td style="${tdYr}">${_fmtKpi(totalAdcost)}</td>
-          ${months.map(m => `<td style="${tdVal}">${_fmtKpi(m.adcost)}</td>`).join('')}
+          ${cell(tdYr, 'turnover', '', _fmtKpi(totalAdcost))}
+          ${months.map(m => cell(tdVal, 'turnover', m.ym, _fmtKpi(m.adcost))).join('')}
         </tr>
         <tr>
           ${infoCells[1]}
           <td style="${tdLbl}" ${_tip('취급고 − 대행수수료(실청구액 × 대행%)입니다')}>매출</td>
-          <td style="${tdYr}">${_fmtKpi(totalNet)}</td>
-          ${months.map(m => `<td style="${tdVal}">${_fmtKpi(m.net)}</td>`).join('')}
+          ${cell(tdYr, 'net', '', _fmtKpi(totalNet))}
+          ${months.map(m => cell(tdVal, 'net', m.ym, _fmtKpi(m.net))).join('')}
         </tr>
         <tr>
           ${infoCells[2]}

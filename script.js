@@ -8521,6 +8521,60 @@ function _campNetSales(c) {
   return _campTurnover(c) - (_stlAmt(c).agFee || 0);
 }
 
+// KPI/매출현황·광고주 상세의 브랜드 월별표(_plGBrandMonthlyHtml)에서 취급고/매출 셀을 클릭하면,
+// 그 칸에 집계된 캠페인을 모달로 보여준다. 집계 기준은 _plGBrandMonths와 완전히 동일
+// (광고주=seller||adv, 브랜드=content, 집행일 c.date 기준, 삭제 제외). ym='' 이면 연간 전체.
+// metric: 'turnover'(취급고=실청구액, VAT별도) | 'net'(매출=취급고−대행료, VAT별도).
+function _kpiOpenCellCamps(company, brandKey, year, ym, metric) {
+  const prefix = ym || year;
+  const camps = DATA.filter(c => (c.seller || c.adv) === company && c.status !== '삭제'
+    && (c.content || '') === (brandKey || '') && (c.date || '').startsWith(prefix))
+    .sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.id || '').localeCompare(b.id || ''));
+  const isNet = metric === 'net';
+  const amtLabel = isNet ? '매출' : '취급고';
+  const amtOf = c => isNet ? _campNetSales(c) : _campTurnover(c);
+  const total = camps.reduce((s, c) => s + amtOf(c), 0);
+  const periodLabel = ym ? `${parseInt(ym.slice(5, 7), 10)}월` : '연간';
+  const won = v => (v || 0).toLocaleString('ko-KR') + '원';
+
+  const titleEl = document.getElementById('kpiCellCampsTitle');
+  if (titleEl) titleEl.textContent = `${company} · ${brandKey || '(브랜드 미지정)'} — ${year}년 ${periodLabel} ${amtLabel} (VAT 별도)`;
+
+  const th = 'padding:7px 10px;border:1px solid var(--border);background:var(--surface2);font-size:11px;color:var(--text2);font-weight:600;white-space:nowrap;';
+  const td = 'padding:7px 10px;border:1px solid var(--border);font-size:12px;white-space:nowrap;';
+  let html;
+  if (!camps.length) {
+    html = '<div style="text-align:center;padding:28px;color:var(--text3);font-size:13px;">집계된 캠페인이 없습니다.</div>';
+  } else {
+    const rows = camps.map(c => `<tr>
+      <td style="${td}font-family:var(--mono,monospace);color:var(--text2);">${_escHtml(c.id || '')}</td>
+      <td style="${td}">${_escHtml(c.date || '—')}</td>
+      <td style="${td}">${_escHtml(typeof _cName === 'function' ? _cName(c) : (c.promo || '—'))}</td>
+      <td style="${td}text-align:right;font-weight:600;">${won(amtOf(c))}</td>
+      <td style="${td}">${_escHtml(c.ops || '—')}</td>
+    </tr>`).join('');
+    html = `<div style="font-size:12px;color:var(--text2);padding:12px 0 10px;">총 <b>${camps.length}</b>건 · ${amtLabel} 합계 <b>${won(total)}</b></div>
+      <div style="overflow-x:auto;"><table style="border-collapse:collapse;width:100%;">
+        <thead><tr>
+          <th style="${th}text-align:left;">캠페인ID</th>
+          <th style="${th}text-align:left;">발송일시</th>
+          <th style="${th}text-align:left;">캠페인명</th>
+          <th style="${th}text-align:right;">${amtLabel}</th>
+          <th style="${th}text-align:left;">담당자</th>
+        </tr></thead>
+        <tbody>${rows}</tbody>
+        <tfoot><tr>
+          <td style="${td}font-weight:700;background:var(--surface2);" colspan="3">합계</td>
+          <td style="${td}font-weight:700;text-align:right;background:var(--surface2);">${won(total)}</td>
+          <td style="${td}background:var(--surface2);"></td>
+        </tr></tfoot>
+      </table></div>`;
+  }
+  const bodyEl = document.getElementById('kpiCellCampsBody');
+  if (bodyEl) bodyEl.innerHTML = html;
+  openModal('modalKpiCellCamps');
+}
+
 /** 정산 동적 필터 드롭다운 채우기 (매출처·담당자·본부·팀) */
 function _stlPopulateDynFilters() {
   // 광고주/대행사 — 본부/팀·담당자 선택 시 해당 범위 캠페인의 광고주만 표시
