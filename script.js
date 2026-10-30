@@ -13627,6 +13627,37 @@ function _kpiCanEdit() {
 // 반영된 실청구액 기준으로 확정(2026-09-02). BEP의 "매출"도 같은 기준이라 두 메뉴가 일치한다.
 // 2026-10-19: 위 실청구액 기준은 "취급고"로 이름을 바꾸고(basis='turnover'), 기본값은 대행수수료를
 // 뺀 새 "매출"(_campNetSales)로 변경 — KPI 목표·달성률·YoY·카드가 전부 새 매출 기준.
+// 팀이 없는 직급(본부장·이사·대표 등, 팀 미지정 실장 포함)이 담당(ops)인 캠페인을 묶는 가상 팀.
+// ORG_STRUCTURE의 실제 팀에 속하지 않는 담당자는 전부 소속 본부의 '본부 직속'으로 귀속시켜,
+// KPI/매출현황의 팀별 뷰·광고주 목록에서 누락되지 않게 한다(2026-10-30). 전사·본부 합계엔 원래부터
+// 포함돼 있었고(ops 필터가 '팀 지정 시'에만 걸림), 이 가상팀으로 본부합계=팀합산 일치도 회복된다.
+const KPI_HOUSE_TEAM = '본부 직속';
+function _kpiTeamOf(u) {
+  if (!u) return null;
+  const org = ORG_STRUCTURE.find(o => o.bonbu === u.bonbu);
+  return (org && (org.teams || []).includes(u.dept)) ? u.dept : KPI_HOUSE_TEAM;
+}
+// ops 담당자 u가 (bonbu, team) 조합에 속하는지 — team엔 '본부 직속'도 올 수 있다.
+function _kpiOpsMatch(u, bonbu, team) {
+  if (!u) return false;
+  if (bonbu && u.bonbu !== bonbu) return false;
+  if (team && _kpiTeamOf(u) !== team) return false;
+  return true;
+}
+// '본부 직속' 가상팀을 둬야 하는 본부(= 팀 없는 담당자 캠페인이 하나라도 있는 본부)
+function _kpiHouseBonbus() {
+  const set = new Set();
+  DATA.forEach(c => {
+    if (c.status === '삭제') return;
+    const u = USERS.find(x => x.name === (c.ops || ''));
+    if (!u) return;
+    const org = ORG_STRUCTURE.find(o => o.bonbu === u.bonbu);
+    if (!org) return;
+    if (!(org.teams || []).includes(u.dept)) set.add(u.bonbu);
+  });
+  return set;
+}
+
 function _kpiCalcActual(year, bonbu, team, month, basis) {
   const fn = basis === 'turnover' ? _campTurnover : _campNetSales;
   return DATA.filter(c => {
@@ -13636,9 +13667,7 @@ function _kpiCalcActual(year, bonbu, team, month, basis) {
     if (!d.startsWith(month ? `${year}-${month}` : year)) return false;
     if (bonbu || team) {
       const u = USERS.find(u => u.name === (c.ops || ''));
-      if (!u) return false;
-      if (bonbu && u.bonbu !== bonbu) return false;
-      if (team  && u.dept  !== team)  return false;
+      if (!_kpiOpsMatch(u, bonbu, team)) return false;
     }
     return true;
   }).reduce((s, c) => s + fn(c), 0);
@@ -13662,8 +13691,7 @@ function _kpiBonbuAdvKpiRateAvg(bonbu, ym, team) {
     const company = c.seller || c.adv;
     if (!company) return;
     const u = USERS.find(x => x.name === (c.ops || ''));
-    if (!u || u.bonbu !== bonbu) return;
-    if (team && u.dept !== team) return;
+    if (!_kpiOpsMatch(u, bonbu, team)) return;
     pairs.add(company + '|' + (c.content || ''));
   });
   const rates = [];
@@ -13689,9 +13717,7 @@ function _kpiCalcClientList(year, bonbu, team, month) {
     if (!d.startsWith(month ? `${year}-${month}` : year)) return false;
     if (bonbu || team) {
       const u = USERS.find(u => u.name === (c.ops || ''));
-      if (!u) return false;
-      if (bonbu && u.bonbu !== bonbu) return false;
-      if (team  && u.dept  !== team)  return false;
+      if (!_kpiOpsMatch(u, bonbu, team)) return false;
     }
     return true;
   }).forEach(c => {
@@ -13714,9 +13740,7 @@ function _kpiCalcClientsQuarter(year, bonbu, team, qMonths) {
     if (!qMonths.some(m => d.startsWith(`${year}-${m}`))) return false;
     if (bonbu || team) {
       const u = USERS.find(u => u.name === (c.ops || ''));
-      if (!u) return false;
-      if (bonbu && u.bonbu !== bonbu) return false;
-      if (team  && u.dept  !== team)  return false;
+      if (!_kpiOpsMatch(u, bonbu, team)) return false;
     }
     return true;
   }).forEach(c => { const k = c.seller || c.adv; if (k) set.add(k); });
@@ -14105,9 +14129,14 @@ window.addEventListener('resize', () => {
 // 옛 목표 데이터가 남아있어도 그대로 뜨고 합계에도 섞여 들어간다. ORG_STRUCTURE에 있는 본부/팀만
 // 남기고, 새로 생긴 팀(예: 3본부 2팀)은 아직 Firestore에 데이터가 없어도 0으로 채워 항상 보이게 한다.
 function _kpiValidBonbus() {
+  const houseBonbus = _kpiHouseBonbus();
   return ORG_STRUCTURE.map(org => {
     const kb = (KPI_DATA.bonbus || []).find(b => b.name === org.bonbu);
     const teams = (org.teams || []).map(teamName => (kb?.teams || []).find(t => t.name === teamName) || { name: teamName, months: [] });
+    // 팀 없는 담당자(본부장·실장 등) 캠페인이 있는 본부엔 '본부 직속' 가상팀을 하나 덧붙인다.
+    if (houseBonbus.has(org.bonbu)) {
+      teams.push((kb?.teams || []).find(t => t.name === KPI_HOUSE_TEAM) || { name: KPI_HOUSE_TEAM, months: [] });
+    }
     return { name: org.bonbu, teams };
   });
 }
