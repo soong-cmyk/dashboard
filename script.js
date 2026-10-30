@@ -14133,9 +14133,9 @@ function _kpiValidBonbus() {
   return ORG_STRUCTURE.map(org => {
     const kb = (KPI_DATA.bonbus || []).find(b => b.name === org.bonbu);
     const teams = (org.teams || []).map(teamName => (kb?.teams || []).find(t => t.name === teamName) || { name: teamName, months: [] });
-    // 팀 없는 담당자(본부장·실장 등) 캠페인이 있는 본부엔 '본부 직속' 가상팀을 하나 덧붙인다.
+    // 팀 없는 담당자(본부장·실장 등) 캠페인이 있는 본부엔 '본부 직속' 가상팀을 맨 위에 둔다.
     if (houseBonbus.has(org.bonbu)) {
-      teams.push((kb?.teams || []).find(t => t.name === KPI_HOUSE_TEAM) || { name: KPI_HOUSE_TEAM, months: [] });
+      teams.unshift((kb?.teams || []).find(t => t.name === KPI_HOUSE_TEAM) || { name: KPI_HOUSE_TEAM, months: [] });
     }
     return { name: org.bonbu, teams };
   });
