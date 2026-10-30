@@ -6602,7 +6602,7 @@ function _plGBrandMonthlyHtml(company, brandKey, brandLabel, year, opts) {
     infoCells = [
       `<td style="${tdInfo}"></td>`,
       `<td style="${tdInfo}"></td>`,
-      `<td style="${tdInfo}" onmouseenter="_plShowFixedTip(this,'해당 브랜드를 담당하는 담당자가 모두 나열됩니다(복수 가능)')" onmousemove="showMemoBubbleAtMouse(event,'${_escHtml(opsLabel)}')" onmouseleave="_plHideFixedTip();hideMemoBubble()">${opsNames ? `담당자: ${_escHtml(opsNames)}` : `담당자: ${nd}`}</td>`,
+      `<td style="${tdInfo}" onmousemove="showMemoBubbleAtMouse(event,'${_escHtml(opsLabel)}')" onmouseleave="hideMemoBubble()">${opsNames ? `담당자: ${_escHtml(opsNames)}` : `담당자: ${nd}`}</td>`,
       `<td style="${tdInfo}" ${_tip('매출처관리 화면에서 입력할 수 있습니다')}>계약 시작: ${contractDisp}</td>`,
       // "광고주 연간 KPI"(제목)와 그 수기입력 내용은 이어지는 한 쌍이라, 둘 사이 경계선을
       // 지우고 왼쪽에 강조선을 같이 둘러서 하나로 묶인 것처럼 보이게 한다(2026-08-28, 사용자
