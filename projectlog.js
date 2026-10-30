@@ -6198,7 +6198,7 @@ function _plCompressMonths(months) {
 
 function _plGAnnualRows(company, year) {
   const seller = SELLER_DATA.find(s => s.company === company);
-  const camps = DATA.filter(c => (c.seller || c.adv) === company && c.status !== '삭제' && (c.date || '').startsWith(year));
+  const camps = DATA.filter(c => (c.seller || c.adv) === company && c.status !== '삭제' && _campKpiMonth(c).startsWith(year));
   const brandNames = (seller?.brands || []).map(b => b.name);
   const campBrands = [...new Set(camps.map(c => c.content || ''))];
   const allKeys = [...new Set([...brandNames, ...campBrands])];
@@ -6241,7 +6241,7 @@ function _plWriteFromProject(company, brandKey) {
 // 연도 × 브랜드 × 상품 그룹핑 — 3순위: 상품별 서브행
 function _plGProductRows(company, brandKey, year) {
   const camps = DATA.filter(c => (c.seller || c.adv) === company && c.status !== '삭제'
-    && (c.content || '') === (brandKey || '') && (c.date || '').startsWith(year));
+    && (c.content || '') === (brandKey || '') && _campKpiMonth(c).startsWith(year));
   const products = [...new Set(camps.map(c => c.product).filter(Boolean))];
   return products.map(product => {
     const pcamps = camps.filter(c => c.product === product);
@@ -6512,11 +6512,11 @@ async function _plSaveGoalModal() {
 // 브랜드 하나의 12개월치 목표/실적 — ①연간요약의 브랜드별 펼침 영역(_plGBrandDetailRow) 안에 표시
 function _plGBrandMonths(company, brandKey, year) {
   const yearCamps = DATA.filter(c => (c.seller || c.adv) === company && c.status !== '삭제'
-    && (c.date || '').startsWith(year) && (c.content || '') === (brandKey || ''));
+    && _campKpiMonth(c).startsWith(year) && (c.content || '') === (brandKey || ''));
   const months = [];
   for (let m = 1; m <= 12; m++) {
     const ym = `${year}-${String(m).padStart(2, '0')}`;
-    const mcamps = yearCamps.filter(c => (c.date || '').startsWith(ym));
+    const mcamps = yearCamps.filter(c => _campKpiMonth(c).startsWith(ym));
     const adcost = mcamps.reduce((s, c) => s + _campTurnover(c), 0);
     const net = mcamps.reduce((s, c) => s + _campNetSales(c), 0); // 매출 = 취급고 − 대행수수료
     const g = _plGetMonthlyGoal(company, brandKey, ym);
@@ -6584,7 +6584,7 @@ function _plGBrandMonthlyHtml(company, brandKey, brandLabel, year, opts) {
   let lblHeadContent = editBtn;
   if (brandOnly) {
     const opsNames = [...new Set(DATA.filter(c => (c.seller || c.adv) === company && c.status !== '삭제'
-      && (c.content || '') === (brandKey || '') && (c.date || '').startsWith(year)).map(c => c.ops).filter(Boolean))].join(', ');
+      && (c.content || '') === (brandKey || '') && _campKpiMonth(c).startsWith(year)).map(c => c.ops).filter(Boolean))].join(', ');
     // 계약 시작 연월(YYYY-MM) — 브랜드 단위 값, 매출처관리에서 브랜드 등록 시 입력(조회 전용, 2026-08-28).
     const brandRec = SELLER_DATA.find(s => s.company === company)?.brands?.find(b => (b.name || b) === brandKey);
     const contractDisp = brandRec?.contractYm
@@ -6677,7 +6677,7 @@ function _plGBrandMonthlyHtml(company, brandKey, brandLabel, year, opts) {
 function _plGCompanyMonths(company, year) {
   const seller = SELLER_DATA.find(s => s.company === company);
   const yearCamps = DATA.filter(c => (c.seller || c.adv) === company && c.status !== '삭제'
-    && (c.date || '').startsWith(year));
+    && _campKpiMonth(c).startsWith(year));
   // 월별 목표는 브랜드 단위로 저장되므로, 연간요약 행과 동일한 브랜드 집합(매출처 등록 브랜드 ∪ 캠페인 브랜드)으로 합산.
   const brandNames = (seller?.brands || []).map(b => b.name);
   const campBrands = [...new Set(yearCamps.map(c => c.content || ''))];
@@ -6685,7 +6685,7 @@ function _plGCompanyMonths(company, year) {
   const months = [];
   for (let m = 1; m <= 12; m++) {
     const ym = `${year}-${String(m).padStart(2, '0')}`;
-    const mcamps = yearCamps.filter(c => (c.date || '').startsWith(ym));
+    const mcamps = yearCamps.filter(c => _campKpiMonth(c).startsWith(ym));
     const adcost = mcamps.reduce((s, c) => s + _campTurnover(c), 0);
     const net = mcamps.reduce((s, c) => s + _campNetSales(c), 0); // 매출 = 취급고 − 대행수수료
     const target = allKeys.reduce((s, b) => s + (_plGetMonthlyGoal(company, b, ym)?.value || 0), 0);
@@ -6847,7 +6847,7 @@ async function _plSaveMonthlyGoalModal() {
   }
 }
 function _plGMonthlyRows(company, ym) {
-  const camps = DATA.filter(c => (c.seller || c.adv) === company && c.status !== '삭제' && (c.date || '').startsWith(ym));
+  const camps = DATA.filter(c => (c.seller || c.adv) === company && c.status !== '삭제' && _campKpiMonth(c).startsWith(ym));
   const keys = [...new Set(camps.map(c => c.content || ''))];
   return keys.map(brand => {
     const bcamps = camps.filter(c => (c.content || '') === brand);
@@ -6873,7 +6873,7 @@ function _plGMonthlyRows(company, ym) {
 // ①연간요약의 _plGProductRows와 동일 패턴 — 연 단위 대신 월(ym) 단위로 상품별 집계
 function _plGMonthlyProductRows(company, brandKey, ym) {
   const camps = DATA.filter(c => (c.seller || c.adv) === company && c.status !== '삭제'
-    && (c.content || '') === (brandKey || '') && (c.date || '').startsWith(ym));
+    && (c.content || '') === (brandKey || '') && _campKpiMonth(c).startsWith(ym));
   const products = [...new Set(camps.map(c => c.product).filter(Boolean))];
   return products.map(product => {
     const pcamps = camps.filter(c => c.product === product);

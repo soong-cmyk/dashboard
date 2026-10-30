@@ -5676,7 +5676,7 @@ function _bepMonthOptions(selected) {
 // (= 대행료가 빠진 순수 매입 쪽 원가). 매출이익(prf) 금액 자체는 예전과 동일.
 function _bepCalcMonthActual(ym) {
   let turnover = 0, net = 0, profit = 0;
-  DATA.filter(c => c.status !== '삭제' && _stlHas(c) && (c.date || '').startsWith(ym))
+  DATA.filter(c => c.status !== '삭제' && _stlHas(c) && _campKpiMonth(c).startsWith(ym))
     .forEach(c => {
       turnover += _campTurnover(c);
       net      += _campNetSales(c);
@@ -8521,6 +8521,15 @@ function _campNetSales(c) {
   return _campTurnover(c) - (_stlAmt(c).agFee || 0);
 }
 
+// KPI/매출현황 집계 기준월(YYYY-MM). CPA만 정산월(stlMonth, 미입력이면 집행월) 기준으로 잡고,
+// 그 외 상품은 전부 집행월(c.date) — 2026-10-30. 정산탭이 CPA를 정산월로 거르는 것과 KPI/매출현황
+// 실적을 맞추기 위함(기존엔 KPI/매출현황이 CPA도 집행월로 집계했음). 전사·본부합계·광고주수·
+// 연간요약·브랜드 월별표·BEP·셀 드릴다운 모달이 전부 이 헬퍼 하나를 거쳐 월/연도 귀속을 결정한다.
+function _campKpiMonth(c) {
+  if (c && c.product === 'CPA') return c.stlMonth || (c.date || '').slice(0, 7);
+  return (c && c.date || '').slice(0, 7);
+}
+
 // KPI/매출현황·광고주 상세의 브랜드 월별표(_plGBrandMonthlyHtml)에서 취급고/매출 셀을 클릭하면,
 // 그 칸에 집계된 캠페인을 모달로 보여준다. 집계 기준은 _plGBrandMonths와 완전히 동일
 // (광고주=seller||adv, 브랜드=content, 집행일 c.date 기준, 삭제 제외). ym='' 이면 연간 전체.
@@ -8528,7 +8537,7 @@ function _campNetSales(c) {
 function _kpiOpenCellCamps(company, brandKey, year, ym, metric) {
   const prefix = ym || year;
   const camps = DATA.filter(c => (c.seller || c.adv) === company && c.status !== '삭제'
-    && (c.content || '') === (brandKey || '') && (c.date || '').startsWith(prefix))
+    && (c.content || '') === (brandKey || '') && _campKpiMonth(c).startsWith(prefix))
     .sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.id || '').localeCompare(b.id || ''));
   const isNet = metric === 'net';
   const amtLabel = isNet ? '매출' : '취급고';
@@ -8551,6 +8560,7 @@ function _kpiOpenCellCamps(company, brandKey, year, ym, metric) {
       <td style="${td}font-family:var(--mono,monospace);color:var(--text2);">${_escHtml(c.id || '')}</td>
       <td style="${td}">${_escHtml(c.date || '—')}</td>
       <td style="${td}">${_escHtml(typeof _cName === 'function' ? _cName(c) : (c.promo || '—'))}</td>
+      <td style="${td}">${_escHtml(c.product || '—')}</td>
       <td style="${td}text-align:right;color:var(--text2);">${won(_campAdcost(c))}</td>
       <td style="${td}text-align:right;font-weight:600;">${won(amtOf(c))}</td>
       <td style="${td}">${_escHtml(c.ops || '—')}</td>
@@ -8561,13 +8571,14 @@ function _kpiOpenCellCamps(company, brandKey, year, ym, metric) {
           <th style="${th}text-align:left;">캠페인ID</th>
           <th style="${th}text-align:left;">발송일시</th>
           <th style="${th}text-align:left;">캠페인명</th>
+          <th style="${th}text-align:left;">상품종류</th>
           <th style="${th}text-align:right;">광고비</th>
           <th style="${th}text-align:right;">${amtLabel}</th>
           <th style="${th}text-align:left;">담당자</th>
         </tr></thead>
         <tbody>${rows}</tbody>
         <tfoot><tr>
-          <td style="${td}font-weight:700;background:var(--surface2);" colspan="3">합계</td>
+          <td style="${td}font-weight:700;background:var(--surface2);" colspan="4">합계</td>
           <td style="${td}font-weight:700;text-align:right;background:var(--surface2);color:var(--text2);">${won(adTotal)}</td>
           <td style="${td}font-weight:700;text-align:right;background:var(--surface2);">${won(total)}</td>
           <td style="${td}background:var(--surface2);"></td>
@@ -13721,7 +13732,7 @@ function _kpiCalcActual(year, bonbu, team, month, basis) {
   return DATA.filter(c => {
     if (c.status === '삭제') return false;
     if (!_stlHas(c)) return false;
-    const d = c.date || '';
+    const d = _campKpiMonth(c);
     if (!d.startsWith(month ? `${year}-${month}` : year)) return false;
     if (bonbu || team) {
       const u = USERS.find(u => u.name === (c.ops || ''));
@@ -13745,7 +13756,7 @@ function _kpiBonbuAdvKpiRateAvg(bonbu, ym, team) {
   const pairs = new Set();
   DATA.forEach(c => {
     if (c.status === '삭제') return;
-    if (!(c.date || '').startsWith(year)) return;
+    if (!_campKpiMonth(c).startsWith(year)) return;
     const company = c.seller || c.adv;
     if (!company) return;
     const u = USERS.find(x => x.name === (c.ops || ''));
@@ -13771,7 +13782,7 @@ function _kpiCalcClientList(year, bonbu, team, month) {
   const map = new Map(); // 회사명 -> 브랜드 Set
   DATA.filter(c => {
     if (c.status === '삭제') return false;
-    const d = c.date || '';
+    const d = _campKpiMonth(c);
     if (!d.startsWith(month ? `${year}-${month}` : year)) return false;
     if (bonbu || team) {
       const u = USERS.find(u => u.name === (c.ops || ''));
@@ -13794,7 +13805,7 @@ function _kpiCalcClientsQuarter(year, bonbu, team, qMonths) {
   const set = new Set();
   DATA.filter(c => {
     if (c.status === '삭제') return false;
-    const d = c.date || '';
+    const d = _campKpiMonth(c);
     if (!qMonths.some(m => d.startsWith(`${year}-${m}`))) return false;
     if (bonbu || team) {
       const u = USERS.find(u => u.name === (c.ops || ''));
@@ -13941,7 +13952,7 @@ function _kpiOrgSalesAdvertisers(bonbu) {
   const pairs = new Map();
   DATA.forEach(c => {
     if (c.status === '삭제') return;
-    if (!(c.date || '').startsWith(year)) return;
+    if (!_campKpiMonth(c).startsWith(year)) return;
     const company = c.seller || c.adv;
     if (!company) return;
     const u = USERS.find(x => x.name === (c.ops || ''));
