@@ -8534,6 +8534,7 @@ function _kpiOpenCellCamps(company, brandKey, year, ym, metric) {
   const amtLabel = isNet ? '매출' : '취급고';
   const amtOf = c => isNet ? _campNetSales(c) : _campTurnover(c);
   const total = camps.reduce((s, c) => s + amtOf(c), 0);
+  const adTotal = camps.reduce((s, c) => s + _campAdcost(c), 0);
   const periodLabel = ym ? `${parseInt(ym.slice(5, 7), 10)}월` : '연간';
   const won = v => (v || 0).toLocaleString('ko-KR') + '원';
 
@@ -8550,6 +8551,7 @@ function _kpiOpenCellCamps(company, brandKey, year, ym, metric) {
       <td style="${td}font-family:var(--mono,monospace);color:var(--text2);">${_escHtml(c.id || '')}</td>
       <td style="${td}">${_escHtml(c.date || '—')}</td>
       <td style="${td}">${_escHtml(typeof _cName === 'function' ? _cName(c) : (c.promo || '—'))}</td>
+      <td style="${td}text-align:right;color:var(--text2);">${won(_campAdcost(c))}</td>
       <td style="${td}text-align:right;font-weight:600;">${won(amtOf(c))}</td>
       <td style="${td}">${_escHtml(c.ops || '—')}</td>
     </tr>`).join('');
@@ -8559,12 +8561,14 @@ function _kpiOpenCellCamps(company, brandKey, year, ym, metric) {
           <th style="${th}text-align:left;">캠페인ID</th>
           <th style="${th}text-align:left;">발송일시</th>
           <th style="${th}text-align:left;">캠페인명</th>
+          <th style="${th}text-align:right;">광고비</th>
           <th style="${th}text-align:right;">${amtLabel}</th>
           <th style="${th}text-align:left;">담당자</th>
         </tr></thead>
         <tbody>${rows}</tbody>
         <tfoot><tr>
           <td style="${td}font-weight:700;background:var(--surface2);" colspan="3">합계</td>
+          <td style="${td}font-weight:700;text-align:right;background:var(--surface2);color:var(--text2);">${won(adTotal)}</td>
           <td style="${td}font-weight:700;text-align:right;background:var(--surface2);">${won(total)}</td>
           <td style="${td}background:var(--surface2);"></td>
         </tr></tfoot>
