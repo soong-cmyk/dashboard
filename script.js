@@ -10448,9 +10448,16 @@ function renderTaxList() {
     groupMap.get(gid).push(t);
   });
 
+  // 그룹 대표 항목 — 카드 표시(dispItems[0])와 동일하게 "참조(ref)가 아닌 메인 항목 중 id 최소"로
+  // 잡는다. taxStatus/paid 등 그룹 상태는 메인 항목 기준으로 판정해야 하는데, 예전엔 items[0]
+  // (TAX_DATA 적재순서 첫 행=참조행일 수 있음)으로 봤다 → 참조행 taxStatus가 빈값이면 카드엔
+  // ✓완료인데 '세발 미완료' 필터엔 계속 걸리는 불일치가 났다(2026-11-02, 그룹 725로 확인).
+  const _repOf = items => items.filter(t => !t.isRef).sort((a, b) => a.id - b.id)[0]
+    || items.slice().sort((a, b) => a.id - b.id)[0];
+
   // 그룹 단위 필터링 (어느 항목이라도 조건에 맞으면 그룹 전체 유지)
   const _groupMatches = (items, gid) => {
-    const rep = items[0];
+    const rep = _repOf(items);
     if (year    && !(rep.month || '').includes(year+'년')) return false;
     if (month   && !(rep.month || '').includes(parseInt(month)+'월')) return false;
     if (manager && rep.createdBy !== manager) return false;
@@ -10478,7 +10485,7 @@ function renderTaxList() {
   // (필터링된 groups로 조회하면 원본이 필터에 안 걸릴 때 "삭제된 건"으로 잘못 표시됨)
   const _correctionOfMap = new Map(); // originGid → correctionGid
   groupMap.forEach((items, gidKey) => {
-    const cof = items[0]?.correctionOf;
+    const cof = _repOf(items)?.correctionOf;
     if (cof != null) _correctionOfMap.set(cof, gidKey);
   });
 
@@ -10487,21 +10494,21 @@ function renderTaxList() {
   const _isSuperseded = gid => _correctionOfMap.has(gid);
 
   // 퀵필터 카운트 (필터 적용 전 전체 기준, 대체된 건 제외)
-  const unissuedCnt   = groups.filter(([gid, items]) => !_isSuperseded(gid) && items[0].taxStatus !== '완료').length;
-  const unpaidCnt     = groups.filter(([gid, items]) => !_isSuperseded(gid) && items[0].paid !== '완료').length;
-  const correctionCnt = groups.filter(([, items]) => items[0].correctionOf != null).length;
+  const unissuedCnt   = groups.filter(([gid, items]) => !_isSuperseded(gid) && _repOf(items).taxStatus !== '완료').length;
+  const unpaidCnt     = groups.filter(([gid, items]) => !_isSuperseded(gid) && _repOf(items).paid !== '완료').length;
+  const correctionCnt = groups.filter(([, items]) => _repOf(items).correctionOf != null).length;
 
   // 퀵필터 적용
   const displayGroups = _taxQuickFilter === 'unissued'
-    ? groups.filter(([gid, items]) => !_isSuperseded(gid) && items[0].taxStatus !== '완료')
+    ? groups.filter(([gid, items]) => !_isSuperseded(gid) && _repOf(items).taxStatus !== '완료')
     : _taxQuickFilter === 'unpaid'
-    ? groups.filter(([gid, items]) => !_isSuperseded(gid) && items[0].paid !== '완료')
+    ? groups.filter(([gid, items]) => !_isSuperseded(gid) && _repOf(items).paid !== '완료')
     : _taxQuickFilter === 'correction'
     // 수정발행건 바로 아래에 원본(대체된) 건도 같이 보여줘야 뭐가 얼마에서 얼마로 바뀌었는지
     // 한눈에 비교되므로(2026-09-18, 사용자 요청) — 원본은 검색/기간 필터에 안 걸릴 수도 있어
     // 필터링 전 전체 groupMap에서 가져온다(_correctionOfMap과 같은 이유).
-    ? groups.filter(([, items]) => items[0].correctionOf != null).flatMap(([gid, items]) => {
-        const origGid = items[0].correctionOf;
+    ? groups.filter(([, items]) => _repOf(items).correctionOf != null).flatMap(([gid, items]) => {
+        const origGid = _repOf(items).correctionOf;
         const origItems = (origGid != null) ? groupMap.get(origGid) : null;
         return origItems ? [[gid, items], [origGid, origItems]] : [[gid, items]];
       })
@@ -10517,14 +10524,14 @@ function renderTaxList() {
       totalSupply += _taxRefSupplyAmt(t);
       totalVat    += t.vatAmt    || 0;
     });
-    if (items[0].taxStatus === '완료' && items[0].paid !== '완료')
+    if (_repOf(items).taxStatus === '완료' && _repOf(items).paid !== '완료')
       calcItems.forEach(t => { totalUnpaid += t.vatAmt || 0; });
   });
 
   const _v = n => n ? _fmtMoney(n) : '—';
   const _el = id => document.getElementById(id);
-  const issuedCnt  = displayGroups.filter(([gid, items]) => !_isSuperseded(gid) && items[0].taxStatus === '완료').length;
-  const paidCnt    = displayGroups.filter(([gid, items]) => !_isSuperseded(gid) && items[0].paid === '완료').length;
+  const issuedCnt  = displayGroups.filter(([gid, items]) => !_isSuperseded(gid) && _repOf(items).taxStatus === '완료').length;
+  const paidCnt    = displayGroups.filter(([gid, items]) => !_isSuperseded(gid) && _repOf(items).paid === '완료').length;
   const totalGroups = new Set(TAX_DATA.map(t => _taxGroupId(t))).size;
   if (_el('tax-cnt'))     _el('tax-cnt').innerHTML        = `${displayGroups.length}건 <span style="font-size:13px;font-weight:400;color:var(--text3);">/ 전체 ${totalGroups}건</span>`;
   if (_el('tax-cnt-sub')) _el('tax-cnt-sub').textContent = `발행 ${issuedCnt}건 · 입금완료 ${paidCnt}건`;
@@ -11428,7 +11435,10 @@ async function saveTaxReg() {
   const createdBy = isNew ? (currentUser?.name || '') :
     (TAX_DATA.find(t => _taxGroupId(t) === editGid)?.createdBy || currentUser?.name || '');
   const existingForEdit = isNew ? [] : TAX_DATA.filter(t => _taxGroupId(t) === editGid);
-  const taxStatus       = isNew ? '' : (existingForEdit[0]?.taxStatus || '');
+  // 대표 taxStatus는 적재순서 첫 행(참조행일 수 있음)이 아니라 메인 항목(isRef 아님) 기준으로 읽는다
+  // — 참조행 taxStatus가 빈값이면 편집 저장 시 완료 상태가 풀려버리던 문제 방지(2026-11-02).
+  const _editRep = existingForEdit.filter(t => !t.isRef).sort((a, b) => a.id - b.id)[0] || existingForEdit[0];
+  const taxStatus       = isNew ? '' : (_editRep?.taxStatus || '');
   const oldLinkedCids = !isNew ? [...new Set(existingForEdit.filter(t => t.campaignId).map(t => t.campaignId))] : [];
   let nextId = _taxNextId();
   const saved = [];
