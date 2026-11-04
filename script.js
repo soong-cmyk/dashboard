@@ -6441,6 +6441,15 @@ function downloadCampaignsExcel() {
   toast('✓ 캠페인 목록 엑셀 다운로드 완료', 'ok');
 }
 
+// 정산탭 scope 필터용 — 캠페인의 '성과입력' 완료 여부(상품별 기준). DA/IPTV=광고비(daAdcost), CPA=_stlHas,
+// CPS=최종매출(cpsFinalSales), 그 외=상태 '성과입력완료'. '성과입력완료만'/'성과미입력만' 필터가 공유한다.
+function _stlPerfEntered(c) {
+  if (['DA', 'IPTV'].includes(c.product)) return !!c.daAdcost;
+  if (c.product === 'CPA') return _stlHas(c);
+  if (c.product === 'CPS') return !!c.cpsFinalSales;
+  return c.status === '성과입력완료';
+}
+
 /** 정산탭 현재 필터 기준 데이터 반환 (renderSettlement와 동일 로직) */
 function _getStlFilteredData() {
   const scope    = document.getElementById('stl-fScope')?.value  || 'settled';
@@ -6454,12 +6463,8 @@ function _getStlFilteredData() {
   const selYear  = document.getElementById('stl-year')?.value    || '';
   const selMonth = document.getElementById('stl-month')?.value   || '';
   return DATA.filter(c => {
-    if (scope === 'settled') {
-      if      (['DA','IPTV'].includes(c.product))  { if (!c.daAdcost)           return false; }
-      else if (c.product === 'CPA') { if (!_stlHas(c))          return false; } // DB등록수·정산수량·광고비(수동) 중 하나
-      else if (c.product === 'CPS') { if (!c.cpsFinalSales)      return false; }
-      else if (c.status !== '성과입력완료') return false;
-    }
+    if (scope === 'settled'   && !_stlPerfEntered(c)) return false;
+    if (scope === 'unsettled' &&  _stlPerfEntered(c)) return false;
     if (prod  && c.product !== prod) return false;
     if (cat   && _getCat(c) !== cat) return false; // 브랜드 기준 카테고리(다른 화면과 동일)
     if (media && c.media !== media)  return false;
@@ -9119,12 +9124,8 @@ function _stlGetFiltered() {
   const selYear  = document.getElementById('stl-year')?.value   || '';
   const selMonth = document.getElementById('stl-month')?.value  || '';
   return DATA.filter(c => {
-    if (scope === 'settled') {
-      if      (['DA','IPTV'].includes(c.product))  { if (!c.daAdcost)           return false; }
-      else if (c.product === 'CPA') { if (!_stlHas(c))          return false; } // DB등록수·정산수량·광고비(수동) 중 하나
-      else if (c.product === 'CPS') { if (!c.cpsFinalSales)      return false; }
-      else if (c.status !== '성과입력완료') return false;
-    }
+    if (scope === 'settled'   && !_stlPerfEntered(c)) return false;
+    if (scope === 'unsettled' &&  _stlPerfEntered(c)) return false;
     if (prod  && c.product !== prod) return false;
     if (cat   && _getCat(c) !== cat) return false; // 브랜드 기준 카테고리(다른 화면과 동일)
     if (media && c.media !== media) return false;
@@ -9168,7 +9169,7 @@ function renderSettlement() {
 
   const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
   const cntSubEl = document.querySelector('#stl-cnt')?.closest('.stat-card')?.querySelector('.stat-sub');
-  if (cntSubEl) cntSubEl.textContent = scope === 'settled' ? '성과입력완료 기준' : '전체 캠페인 기준';
+  if (cntSubEl) cntSubEl.textContent = scope === 'settled' ? '성과입력완료 기준' : scope === 'unsettled' ? '성과미입력 기준' : '전체 캠페인 기준';
   set('stl-cnt',      settled.length + '건');
   set('stl-adcost',   totalAdc ? Math.round(totalAdc).toLocaleString() + '원' : '—');
   set('stl-rev',      totalBuy ? Math.round(totalBuy).toLocaleString() + '원' : '—');
@@ -9190,7 +9191,7 @@ function renderSettlement() {
   if (!container) return;
 
   if (settled.length === 0) {
-    container.innerHTML = `<div style="text-align:center;padding:48px;color:var(--text3);font-size:13px;">${scope === 'settled' ? '성과입력완료 상태의 캠페인이 없습니다.' : '캠페인 데이터가 없습니다.'}</div>`;
+    container.innerHTML = `<div style="text-align:center;padding:48px;color:var(--text3);font-size:13px;">${scope === 'settled' ? '성과입력완료 상태의 캠페인이 없습니다.' : scope === 'unsettled' ? '성과미입력 상태의 캠페인이 없습니다.' : '캠페인 데이터가 없습니다.'}</div>`;
     return;
   }
 
