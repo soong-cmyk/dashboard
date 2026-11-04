@@ -964,9 +964,9 @@ function _plInternalDetailGoPage(p) { _plInternalDetailPage = p; plRenderInterna
 // ── 일지 "광고주로 이동" (내부업무 프로젝트 → 광고주 일괄 재분류) 상태 ──
 // 선택된 일지들의 scope/seller/content만 바꿔치기(레코드 이사 아님). 테스크명은 상세 맨 위에 보존.
 let _plMoveSel = new Set();      // 이동 대상으로 체크된 일지 id
-let _plMoveAdv = '';             // 모달에서 고른 광고주 회사명
-let _plMoveBrand = '';           // 모달에서 고른 브랜드('' 또는 '브랜드 미지정' = content null)
-let _plMoveAdvCache = [], _plMoveBrCache = [];
+let _plMoveTarget = null;        // 모달에서 고른 목적지 — _plBlockSearchResults의 결과 객체({type,label,seller,content,media})
+let _plMoveSearchCache = [];     // 현재 검색 결과(인덱스로 _plMovePick 참조)
+let _plMoveSearchQuery = '';     // "+ 새 내부 업무로 추가"용 현재 입력어
 function _plRenderInternalDetail(content, client) {
   if (_plInternalDetailLastClient !== client) {
     _plInternalDetailLastClient = client;
@@ -1039,9 +1039,11 @@ function _plRenderInternalDetail(content, client) {
   `;
 }
 
-// ── 일지 "광고주로 이동" — 내부업무 프로젝트 일지를 선택해 광고주(브랜드)로 일괄 재분류 ──────
-// 레코드를 옮기는 게 아니라 scope/seller/content만 바꿔치기한다. 저장/검색텍스트/이력은 plSaveEdit과
-// 동일한 방식. 테스크명(content)은 사라지므로 상세 맨 위에 "(이전 테스크: ○○○)"로 보존한다.
+// ── 일지 "이동" — 내부업무 프로젝트 일지를 선택해 다른 대상으로 일괄 재분류 ──────
+// 레코드를 옮기는 게 아니라 scope/seller/content/media만 바꿔치기한다. 저장/검색텍스트/이력은 plSaveEdit과
+// 동일한 방식. 목적지는 작성·수정 모달과 같은 공용 대상 검색기(_plBlockSearchResults)를 그대로 써서
+// 광고주/브랜드·매체 전반·(다른) 내부업무까지 전부 고를 수 있다(2026-11-04, 광고주/브랜드 전용 → 범용화).
+// 원래 분류(내부 프로젝트/테스크 등)는 사라지므로 상세 맨 위에 "(이전 분류: ○○○)"로 보존한다.
 function _plMoveToggle(id, cb) {
   // 접힌 대표 행을 체크하면 그 체인의 (이 프로젝트 안) 모든 기록을 함께 선택/해제 — 이어쓰기로 이어진
   // 기록 일부만 광고주로 옮겨 체인이 두 탭으로 쪼개지는 것을 막는다.
@@ -1069,7 +1071,7 @@ function _plMoveSyncBar() {
 }
 function _plMoveOpenModal() {
   if (_plMoveSel.size === 0) return;
-  _plMoveAdv = ''; _plMoveBrand = '';
+  _plMoveTarget = null; _plMoveSearchCache = []; _plMoveSearchQuery = '';
   const client = PL_STATE.internalDetailClient || '';
   let ov = document.getElementById('pl-move-overlay');
   if (!ov) { ov = document.createElement('div'); ov.id = 'pl-move-overlay'; document.body.appendChild(ov); }
@@ -1088,26 +1090,17 @@ function _plMoveOpenModal() {
         <div style="text-align:center;color:var(--text3);font-size:18px;margin:-4px 0;">↓</div>
         <div style="display:flex;flex-direction:column;gap:6px;">
           <span style="font-size:12px;font-weight:700;color:var(--text2);">새로운 분류</span>
-          <div style="display:flex;gap:9px;">
-            <div class="combo-wrap" style="position:relative;flex:1;min-width:0;">
-              <input type="text" class="f-sel" id="pl-move-adv-in" placeholder="광고주 선택 (검색)" autocomplete="off" style="width:100%;font-weight:700;"
-                oninput="_plMoveAdvInput(this.value)" onfocus="_plMoveAdvInput(this.value)"
-                onkeydown="_plComboKeyNav(event,'pl-move-adv-list')"
-                onblur="setTimeout(()=>{const l=document.getElementById('pl-move-adv-list');if(l)l.style.display='none';},150)">
-              <div class="combo-list" id="pl-move-adv-list" style="display:none;"></div>
-            </div>
-            <div class="combo-wrap" style="position:relative;flex:1;min-width:0;">
-              <input type="text" class="f-sel" id="pl-move-br-in" placeholder="브랜드 선택 (검색)" autocomplete="off" style="width:100%;font-weight:700;"
-                oninput="_plMoveBrInput(this.value)" onfocus="_plMoveBrInput(this.value)"
-                onkeydown="_plComboKeyNav(event,'pl-move-br-list')"
-                onblur="setTimeout(()=>{const l=document.getElementById('pl-move-br-list');if(l)l.style.display='none';},150)">
-              <div class="combo-list" id="pl-move-br-list" style="display:none;"></div>
-            </div>
+          <div class="combo-wrap" style="position:relative;">
+            <input type="text" class="f-sel" id="pl-move-tgt-in" placeholder="광고주·브랜드·매체·내부업무 검색" autocomplete="off" style="width:100%;font-weight:700;"
+              oninput="_plMoveSearch(this.value)" onfocus="_plMoveSearch(this.value)"
+              onkeydown="_plComboKeyNav(event,'pl-move-tgt-list')"
+              onblur="setTimeout(()=>{const l=document.getElementById('pl-move-tgt-list');if(l)l.style.display='none';},150)">
+            <div class="combo-list" id="pl-move-tgt-list" style="display:none;"></div>
           </div>
-          <span style="font-size:11.5px;color:var(--text3);">광고주만 고르면 '브랜드 미지정'으로 이동됩니다.</span>
+          <span style="font-size:11.5px;color:var(--text3);">광고주·브랜드, 매체 전반, 다른 내부업무 어디로든 옮길 수 있습니다.</span>
         </div>
         <div style="background:var(--orange-bg,#fdf3e6);border:1px solid rgba(180,83,9,.25);border-radius:8px;padding:10px 12px;font-size:12px;color:var(--orange,#b45309);">
-          🏷️ 각 일지의 테스크명은 삭제되지 않고 상세 맨 위에 <b>(이전 테스크: ○○○)</b> 로 보존됩니다.
+          🏷️ 각 일지의 원래 분류는 삭제되지 않고 상세 맨 위에 <b>(이전 분류: ○○○)</b> 로 보존됩니다.
         </div>
       </div>
       <div style="display:flex;gap:9px;justify-content:flex-end;padding:14px 18px;border-top:1px solid var(--border);">
@@ -1117,49 +1110,48 @@ function _plMoveOpenModal() {
     </div>`;
 }
 function _plMoveCloseModal() { const ov = document.getElementById('pl-move-overlay'); if (ov) ov.remove(); }
-function _plMoveAdvInput(val) {
-  const list = document.getElementById('pl-move-adv-list'); if (!list) return;
-  const q = (val || '').trim();
-  const names = _plSellerNames();
-  _plMoveAdvCache = q ? names.filter(n => _plTokenMatch(n, q)) : names;
-  _plComboNavIndex['pl-move-adv-list'] = -1;
-  list.innerHTML = _plMoveAdvCache.length
-    ? _plMoveAdvCache.slice(0, 50).map((n, i) => `<div class="combo-item" onmousedown="_plMoveAdvPick(${i})">${_escHtml(n)}</div>`).join('')
-    : '<div class="combo-item" style="color:var(--text3);cursor:default;">검색 결과 없음</div>';
+// 목적지 검색 — 작성·수정 모달과 같은 공용 대상 검색기 재사용. 입력어가 기존 내부업무와 안 겹치면
+// "+ 새 내부 업무로 추가"도 제시(수정 모달 _plEditSearch와 동일 취지).
+function _plMoveSearch(val) {
+  _plMoveSearchQuery = (val || '').trim();
+  const list = document.getElementById('pl-move-tgt-list'); if (!list) return;
+  _plComboNavIndex['pl-move-tgt-list'] = -1;
+  const results = _plBlockSearchResults(val);
+  _plMoveSearchCache = results;
+  let html = results.map((r, ri) =>
+    `<div class="combo-item" onmousedown="_plMovePick(${ri})">${_escHtml(r.label)} <span class="pl-ctype">${_escHtml(r.sub)}</span></div>`
+  ).join('');
+  const q = _plMoveSearchQuery;
+  if (q && !results.some(r => r.type === 'internal' && r.label === q)) {
+    html += `<div class="combo-add" onmousedown="_plMovePickNewInternal()">＋ "${_escHtml(q)}" 새 내부 업무로 추가</div>`;
+  }
+  if (!html) { list.style.display = 'none'; return; }
+  list.innerHTML = html;
   list.style.display = 'block';
 }
-function _plMoveAdvPick(i) {
-  const n = _plMoveAdvCache[i]; if (n == null) return;
-  _plMoveAdv = n; _plMoveBrand = '';
-  const ai = document.getElementById('pl-move-adv-in'); if (ai) ai.value = n;
-  const bi = document.getElementById('pl-move-br-in'); if (bi) bi.value = '';
-  const l = document.getElementById('pl-move-adv-list'); if (l) l.style.display = 'none';
+function _plMovePick(ri) {
+  const r = _plMoveSearchCache[ri]; if (!r) return;
+  _plMoveTarget = r;
+  const inp = document.getElementById('pl-move-tgt-in'); if (inp) inp.value = r.label;
+  const list = document.getElementById('pl-move-tgt-list'); if (list) list.style.display = 'none';
 }
-function _plMoveBrInput(val) {
-  const list = document.getElementById('pl-move-br-list'); if (!list) return;
-  _plComboNavIndex['pl-move-br-list'] = -1;
-  if (!_plMoveAdv) { list.innerHTML = '<div class="combo-item" style="color:var(--text3);cursor:default;">광고주를 먼저 선택하세요</div>'; list.style.display = 'block'; return; }
-  const seller = SELLER_DATA.find(s => s.company === _plMoveAdv);
-  const brands = [...(seller?.brands || []).map(b => b.name).filter(Boolean), '브랜드 미지정'];
-  const q = (val || '').trim();
-  _plMoveBrCache = q ? brands.filter(b => _plTokenMatch(b, q)) : brands;
-  list.innerHTML = _plMoveBrCache.length
-    ? _plMoveBrCache.map((b, i) => `<div class="combo-item${b === '브랜드 미지정' ? ' pl-muted' : ''}" onmousedown="_plMoveBrPick(${i})">${_escHtml(b)}</div>`).join('')
-    : '<div class="combo-item" style="color:var(--text3);cursor:default;">검색 결과 없음</div>';
-  list.style.display = 'block';
+function _plMovePickNewInternal() {
+  const q = _plMoveSearchQuery; if (!q) return;
+  _plMoveTarget = { type: 'internal', label: q, seller: q, content: null };
+  const inp = document.getElementById('pl-move-tgt-in'); if (inp) inp.value = q;
+  const list = document.getElementById('pl-move-tgt-list'); if (list) list.style.display = 'none';
 }
-function _plMoveBrPick(i) {
-  const b = _plMoveBrCache[i]; if (b == null) return;
-  _plMoveBrand = b;
-  const bi = document.getElementById('pl-move-br-in'); if (bi) bi.value = b;
-  const l = document.getElementById('pl-move-br-list'); if (l) l.style.display = 'none';
+// 이동 전 원래 분류 라벨 — 상세 맨 위에 "(이전 분류: ○○)"로 박제해 재분류 흔적을 남긴다.
+function _plMoveOrigLabel(o) {
+  if (o.scope === 'internal') return `내부 ${o.seller || ''}${o.content ? ' / ' + o.content : ''}`.trim();
+  if (o.scope === 'media' || (o.media && !o.seller)) return `매체 ${o.media || ''}`.trim();
+  return `${o.seller || ''}${o.content ? ' / ' + o.content : ''}`.trim();
 }
 async function _plMoveConfirm() {
-  if (!_plMoveAdv) { toast('광고주를 먼저 선택해주세요', 'err'); document.getElementById('pl-move-adv-in')?.focus(); return; }
+  if (!_plMoveTarget) { toast('옮길 대상을 먼저 선택해주세요', 'err'); document.getElementById('pl-move-tgt-in')?.focus(); return; }
   const ids = [..._plMoveSel];
   if (!ids.length) return;
-  const brand = (_plMoveBrand && _plMoveBrand !== '브랜드 미지정') ? _plMoveBrand : null;
-  const newScope = brand ? 'project' : 'advertiser';
+  const t = _plMoveTarget;
   const btn = document.getElementById('pl-move-confirm');
   if (btn) { btn.disabled = true; btn.textContent = '이동 중…'; }
   let moved = 0;
@@ -1168,10 +1160,11 @@ async function _plMoveConfirm() {
       const orig = PL_LOGS.find(l => l.id === id);
       if (!orig) continue;
       let detail = (orig.detail || []).map(x => ({ label: x.label || '', text: x.text }));
-      if (orig.content) detail = [{ label: '', text: `(이전 테스크: ${orig.content})` }, ...detail]; // 테스크명 보존
+      const origLabel = _plMoveOrigLabel(orig);
+      if (origLabel) detail = [{ label: '', text: `(이전 분류: ${origLabel})` }, ...detail]; // 원래 분류 보존
       const updated = Object.assign({}, orig, {
-        scope: newScope, seller: _plMoveAdv, content: brand,
-        campaignId: null, media: null, product: null,
+        scope: t.type, seller: t.seller || null, content: t.content || null,
+        media: t.media || null, campaignId: null, product: null,
         detail, updatedAt: new Date().toISOString(),
       });
       updated.searchText = _plBuildSearchText(updated);
@@ -1185,8 +1178,7 @@ async function _plMoveConfirm() {
     }
     _plMoveSel = new Set();
     _plMoveCloseModal();
-    const dest = brand ? `${_plMoveAdv} › ${brand}` : _plMoveAdv;
-    toast(`✓ ${moved}건을 [${dest}]로 이동했습니다`, 'ok');
+    toast(`✓ ${moved}건을 [${t.label}]로 이동했습니다`, 'ok');
     plRenderInternalTab();
   } catch (e) {
     console.error('[projectlog] 일지 이동 실패', e);
