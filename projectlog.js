@@ -1011,7 +1011,7 @@ function _plRenderInternalDetail(content, client) {
         <input type="checkbox" id="pl-move-all" ${allSelected ? 'checked' : ''} onclick="_plMoveToggleAll(this)"> 전체선택
       </label>
       <span style="font-size:12.5px;color:var(--text2);"><b id="pl-move-count">${_plMoveSel.size}</b>건 선택</span>
-      <span style="font-size:11.5px;color:var(--text3);">계약 성사된 프로젝트를 광고주로 옮길 때 사용</span>
+      <span style="font-size:11.5px;color:var(--text3);">선택한 일지를 다른 광고주·매체·내부업무로 옮길 때 사용</span>
       <button class="btn btn-primary btn-sm" id="pl-move-btn" style="margin-left:auto;" ${_plMoveSel.size ? '' : 'disabled'} onclick="_plMoveOpenModal()">→ 일지 이동</button>
     </div>
     <div class="table-card">
