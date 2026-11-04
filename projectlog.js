@@ -3920,15 +3920,29 @@ function _plInternalTaskInput(bi, val) {
   const list = document.getElementById(`pl-task-list-${bi}`);
   if (!list) return;
   _plComboNavIndex[`pl-task-list-${bi}`] = -1;
-  const q = (val || '').trim().toLowerCase();
+  const raw = (val || '').trim();
+  const q = raw.toLowerCase();
   const tasks = [...new Set(PL_LOGS.filter(l => l.scope === 'internal' && l.seller === block.seller && l.content).map(l => l.content))];
   const matched = q ? tasks.filter(t => t.toLowerCase().includes(q)) : tasks;
+  const exact = tasks.some(t => t.toLowerCase() === q);
+  // 입력값이 기존 테스크와 정확히 일치하지 않는 "새 이름"이면 맨 위에 "＋ 새 테스크로 추가"를 둔다 —
+  // _plComboKeyNav가 Enter/Tab에 첫 항목을 고르므로, 이게 없으면 Enter가 '테스크 미지정'을 골라
+  // 방금 친 새 테스크가 빈값으로 날아갔다(2026-11-04, 사용자 리포트). 텍스트에 따옴표가 섞여도
+  // 깨지지 않게 등록 핸들러가 입력창 값을 직접 읽는다.
+  const addHtml = (raw && !exact)
+    ? `<div class="combo-add" onmousedown="_plInternalTaskAddNew(${bi})">＋ "${_escHtml(raw)}" 새 테스크로 추가</div>`
+    : '';
   // 특정 테스크 없이 프로젝트 전체에 대한 기록도 쓸 수 있다는 걸 보여주려고, 검색어와 무관하게
-  // 맨 위에 항상 고정 — 브랜드 선택의 "브랜드 미지정"과 같은 취지. content를 빈 문자열로 두면
+  // 고정 — 브랜드 선택의 "브랜드 미지정"과 같은 취지. content를 빈 문자열로 두면
   // .filter(Boolean) 기준으로 "테스크 없음" 취급되어 목록/태그에도 안 잡힌다(2026-09-02).
   const pinnedHtml = `<div class="combo-item" style="color:var(--text3);" onmousedown="_plInternalTaskPick(${bi},'')">테스크 미지정</div>`;
-  list.innerHTML = pinnedHtml + matched.slice(0, 10).map(t => `<div class="combo-item" onmousedown="_plInternalTaskPick(${bi},'${_escHtml(t)}')">${_escHtml(t)}</div>`).join('');
+  list.innerHTML = addHtml + pinnedHtml + matched.slice(0, 10).map(t => `<div class="combo-item" onmousedown="_plInternalTaskPick(${bi},'${_escHtml(t)}')">${_escHtml(t)}</div>`).join('');
   list.style.display = 'block';
+}
+// "＋ 새 테스크로 추가" — 입력창의 현재 값을 그대로 테스크로 확정(onmousedown에 사용자 텍스트를 끼워넣지 않아 따옴표 안전).
+function _plInternalTaskAddNew(bi) {
+  const input = document.getElementById(`pl-task-${bi}`);
+  _plInternalTaskPick(bi, (input?.value || '').trim());
 }
 function _plInternalTaskPick(bi, val) {
   const block = _plDraft.blocks[bi];
