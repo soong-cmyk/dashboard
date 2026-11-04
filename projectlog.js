@@ -2751,7 +2751,20 @@ function _plOpenIssueView(logId) {
     </div>`
   ).join('');
   const ivProgHtml = log.progress != null ? ` <span class="f-mono" style="font-size:11px;color:var(--text2);">· 진척률 ${log.progress}%</span>` : '';
+  // 대상(광고주/프로젝트/캠페인/매체) 라인 — 목록 행과 같은 공용 _plLogCellParts로 그려 일관성 유지.
+  // 단독 모달이라 목록처럼 행에 대상이 안 보여서, 어느 대상의 기록인지 상단에 같이 보여준다(2026-11-04, 사용자 요청).
+  const { sellerCell, projCell, campCell, mediaCell } = _plLogCellParts(log);
+  const ivMetaHtml = `<div class="pl-lgnew-meta" style="margin-bottom:6px;">
+    <span class="pl-lgnew-mi">${sellerCell}</span>
+    <span class="pl-lgnew-sep">|</span>
+    <span class="pl-lgnew-mi">${projCell}</span>
+    <span class="pl-lgnew-sep">|</span>
+    <span class="pl-lgnew-mi">${campCell}</span>
+    <span class="pl-lgnew-sep">|</span>
+    <span class="pl-lgnew-mi">${mediaCell}</span>
+  </div>`;
   const ivContentHtml = `<div style="margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid var(--border);">
+    ${ivMetaHtml}
     <div style="font-size:13.5px;font-weight:600;margin-bottom:5px;"><span class="badge pl-lg-${log.logType}" style="margin-right:4px;vertical-align:middle;">${_escHtml(log.logType || '')}</span>${log.important ? '<span class="pl-star">★</span> ' : ''}${_escHtml(log.summary || '')}${ivProgHtml}</div>
     ${ivSubLinesHtml}
   </div>`;
