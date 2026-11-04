@@ -5436,12 +5436,23 @@ function _plEditTaskInput(val) {
   const list = document.getElementById('pl-e-task-list');
   if (!list) return;
   _plComboNavIndex['pl-e-task-list'] = -1;
-  const q = (val || '').trim().toLowerCase();
+  const raw = (val || '').trim();
+  const q = raw.toLowerCase();
   const tasks = [...new Set(PL_LOGS.filter(l => l.scope === 'internal' && l.seller === _plEditDraft.seller && l.content).map(l => l.content))];
   const matched = q ? tasks.filter(t => t.toLowerCase().includes(q)) : tasks;
+  const exact = tasks.some(t => t.toLowerCase() === q);
+  // 작성 모달 테스크 콤보(_plInternalTaskInput)와 동일 — 새 이름이면 "＋ 새 테스크로 추가"를 맨 위에 둬서
+  // Enter/Tab이 '테스크 미지정' 대신 새 테스크 등록을 고르게 한다(2026-11-04).
+  const addHtml = (raw && !exact)
+    ? `<div class="combo-add" onmousedown="_plEditTaskAddNew()">＋ "${_escHtml(raw)}" 새 테스크로 추가</div>`
+    : '';
   const pinnedHtml = `<div class="combo-item" style="color:var(--text3);" onmousedown="_plEditTaskPick('')">테스크 미지정</div>`;
-  list.innerHTML = pinnedHtml + matched.slice(0, 10).map(t => `<div class="combo-item" onmousedown="_plEditTaskPick('${_escHtml(t)}')">${_escHtml(t)}</div>`).join('');
+  list.innerHTML = addHtml + pinnedHtml + matched.slice(0, 10).map(t => `<div class="combo-item" onmousedown="_plEditTaskPick('${_escHtml(t)}')">${_escHtml(t)}</div>`).join('');
   list.style.display = 'block';
+}
+function _plEditTaskAddNew() {
+  const input = document.getElementById('pl-e-task');
+  _plEditTaskPick((input?.value || '').trim());
 }
 function _plEditTaskPick(val) {
   _plEditDraft.content = val;
