@@ -627,6 +627,13 @@ const _PL_MINE_THEAD = `<tr>
         </tr>`;
 // 작성기록이 많아지면 두 표를 세로로 쌓아둔 게 스크롤이 너무 길어져서, 서브탭으로 하나씩만 보여준다.
 let _plMineSubTab = 'written'; // 'written' | 'involved' | 'commented'
+// 서브탭별 페이지 번호(전역 하나로 두면 탭 전환 시 엉뚱한 페이지가 뜬다). 필터·검색·토글·서브탭 전환 때 1로 리셋.
+let _plMinePage = { written: 1, involved: 1, commented: 1 };
+// 알림 '일지 보기 →' 점프 대상 — 접기로 숨었거나 다른 페이지에 있어도 그 기록(또는 대표 행)이 보이게,
+// 다음 _plRenderMineBody 한 번이 해당 페이지로 이동+펼침 처리한 뒤 비운다. _plMineFocusRep엔 실제로
+// 화면에 뜨는 대표 행 id가 담겨, 스크롤 대상(접혀 숨은 원본 대신 대표 행)으로 쓰인다.
+let _plMineFocusId = null;
+let _plMineFocusRep = null;
 // "내가 작성한 일지" 탭 전용 필터 — 남이 댓글 단 것만. 새로고침·메뉴 재진입 시 리셋(작성자
 // 필터처럼 localStorage에 남기지 않음 — 매번 걸어두면 새 댓글 놓치기 쉬움).
 let _plMineCommentedOnly = false;
@@ -656,8 +663,8 @@ function _plBuildMineTabSkeleton(content) {
         <div class="combo-list" id="pl-mine-f-media-list" style="display:none;"></div>
       </div>
       <div class="combo-wrap" style="width:160px;">
-        <input type="text" class="f-search" id="pl-mine-search" placeholder="검색어" style="width:160px;padding-right:22px;" oninput="_plRenderMineBody()">
-        <span class="combo-clear" onmousedown="event.preventDefault();_clearSearchInput('pl-mine-search', _plRenderMineBody)">✕</span>
+        <input type="text" class="f-search" id="pl-mine-search" placeholder="검색어" style="width:160px;padding-right:22px;" oninput="_plMineFilterChanged()">
+        <span class="combo-clear" onmousedown="event.preventDefault();_clearSearchInput('pl-mine-search', _plMineFilterChanged)">✕</span>
       </div>
     </div>
     <div class="table-card">
@@ -666,14 +673,19 @@ function _plBuildMineTabSkeleton(content) {
         <thead>${_PL_MINE_THEAD}</thead>
         <tbody id="pl-mine-tbody"></tbody>
       </table></div>
+      <div class="pagination" id="pl-mine-pagination" style="justify-content:flex-end;gap:12px;"></div>
     </div>
   `;
-  _plComboSetup('pl-mine-f-seller',  'pl-mine-f-seller-list',  _plSellerNamesWithInternalRecent,  _plRenderMineBody);
-  _plComboSetup('pl-mine-f-project', 'pl-mine-f-project-list', _plProjectNamesRecent, _plRenderMineBody);
-  _plComboSetup('pl-mine-f-media',   'pl-mine-f-media-list',   _plMediaNamesRecent,   _plRenderMineBody);
+  _plComboSetup('pl-mine-f-seller',  'pl-mine-f-seller-list',  _plSellerNamesWithInternalRecent,  _plMineFilterChanged);
+  _plComboSetup('pl-mine-f-project', 'pl-mine-f-project-list', _plProjectNamesRecent, _plMineFilterChanged);
+  _plComboSetup('pl-mine-f-media',   'pl-mine-f-media-list',   _plMediaNamesRecent,   _plMineFilterChanged);
 }
+// 필터·검색이 바뀌면 현재 서브탭 페이지를 1로 되돌리고 다시 그린다(페이지 이동만 _plMineGoPage가 유지).
+function _plMineFilterChanged() { _plMinePage[_plMineSubTab] = 1; _plRenderMineBody(); }
+function _plMineGoPage(p) { _plMinePage[_plMineSubTab] = p; _plRenderMineBody(); }
 function _plMineSwitchSubTab(tab) {
   _plMineSubTab = tab;
+  _plMinePage[tab] = 1;
   document.getElementById('pl-mine-vt-written')?.classList.toggle('active', tab === 'written');
   document.getElementById('pl-mine-vt-involved')?.classList.toggle('active', tab === 'involved');
   document.getElementById('pl-mine-vt-commented')?.classList.toggle('active', tab === 'commented');
@@ -688,17 +700,17 @@ function _plMineSwitchSubTab(tab) {
 function _plMineToggleInclCollab() {
   _plMineInclCollab = !_plMineInclCollab;
   document.getElementById('pl-mine-collab-toggle')?.classList.toggle('pl-toggle-on', _plMineInclCollab);
-  _plRenderMineBody();
+  _plMineFilterChanged();
 }
 function _plMineToggleCommentedOnly() {
   _plMineCommentedOnly = !_plMineCommentedOnly;
   document.getElementById('pl-mine-commented-toggle')?.classList.toggle('pl-toggle-on', _plMineCommentedOnly);
-  _plRenderMineBody();
+  _plMineFilterChanged();
 }
 function _plMineToggleOpenOnly() {
   _plMineOpenOnly = !_plMineOpenOnly;
   document.getElementById('pl-mine-progress-toggle')?.classList.toggle('pl-toggle-on', _plMineOpenOnly);
-  _plRenderMineBody();
+  _plMineFilterChanged();
 }
 // 이어쓰기로 이미 다음 기록이 만들어진 옛 기록은(진척률 값이 그때 그대로 남아있어 실제 최신
 // 진행상황을 반영 못 함) "미완료로 남은 일"에서 제외하고, 진짜 미완료(진척률<100)인 것만 골라
@@ -776,29 +788,66 @@ function _plRenderMineBody() {
   const commentedLogIds = new Set(PL_COMMENTS.filter(c => c.writerId === myId).map(c => c.logId));
   const commentedLogs = PL_LOGS.filter(l => l.writerId !== myId && commentedLogIds.has(l.id) && matchesQ(l));
 
+  // '일지' 탭과 같은 이어쓰기 접기를 서브탭 3개 모두에 적용(재정렬 없이 접기만). 멘션/댓글 서브탭은
+  // 같은 체인에 더 뒤의 멘션/댓글 기록이 '그 목록에도' 있을 때만 이전 것이 숨으므로, 내가 멘션된 기록이
+  // 접혀서 사라지는 일은 없다. 탭 버튼 건수도 접힌 기준으로 맞춘다.
+  const writtenC = _plApplyChainCollapse(writtenLogs);
+  const involvedC = _plApplyChainCollapse(involvedLogs);
+  const commentedC = _plApplyChainCollapse(commentedLogs);
+
   // 탭 버튼에도 건수를 같이 보여줘서, 안 보고 있는 쪽이 몇 건인지도 바로 알 수 있게
   const writtenBtn = document.getElementById('pl-mine-vt-written');
-  if (writtenBtn) writtenBtn.textContent = `내가 작성한 일지 (${writtenLogs.length})`;
+  if (writtenBtn) writtenBtn.textContent = `내가 작성한 일지 (${writtenC.list.length})`;
   const involvedBtn = document.getElementById('pl-mine-vt-involved');
-  if (involvedBtn) involvedBtn.textContent = `멘션 (${involvedLogs.length})`;
+  if (involvedBtn) involvedBtn.textContent = `멘션 (${involvedC.list.length})`;
   const commentedBtn = document.getElementById('pl-mine-vt-commented');
-  if (commentedBtn) commentedBtn.textContent = `댓글 단 일지 (${commentedLogs.length})`;
+  if (commentedBtn) commentedBtn.textContent = `댓글 단 일지 (${commentedC.list.length})`;
 
-  const active = _plMineSubTab === 'involved' ? involvedLogs : _plMineSubTab === 'commented' ? commentedLogs : writtenLogs;
+  const activeC = _plMineSubTab === 'involved' ? involvedC : _plMineSubTab === 'commented' ? commentedC : writtenC;
+  const active = activeC.list;
+  const chainInfo = activeC.info;
   const ctx = _plMineSubTab === 'involved' ? 'minemention' : _plMineSubTab === 'commented' ? 'minecommented' : 'mine';
   const titleEl = document.getElementById('pl-mine-title');
   if (titleEl) titleEl.textContent = _plMineSubTab === 'involved' ? '멘션된 일지'
     : _plMineSubTab === 'commented' ? '내가 댓글 단 일지' : '내가 작성한 일지';
 
+  // 알림 '일지 보기 →' 점프: 대상이 접혀 숨었으면 그 체인의 대표 행으로 바꿔, 그게 있는 페이지로 이동+펼침.
+  if (_plMineFocusId) {
+    let repId = _plMineFocusId;
+    if (!active.some(l => l.id === repId)) {
+      const cm = _plChainMaps();
+      const focusLog = cm.byId.get(_plMineFocusId);
+      if (focusLog) {
+        const chainIds = _plChainAllIds(focusLog, cm.byId, cm.children);
+        const rep = active.find(l => chainIds.has(l.id));
+        if (rep) repId = rep.id;
+      }
+    }
+    const idx = active.findIndex(l => l.id === repId);
+    if (idx >= 0) {
+      _plMinePage[_plMineSubTab] = Math.floor(idx / PL_PAGE_SIZE) + 1;
+      _plExpanded.add(repId);
+    }
+    _plMineFocusRep = repId;
+    _plMineFocusId = null;
+  }
+
+  const totalPages = Math.max(1, Math.ceil(active.length / PL_PAGE_SIZE));
+  _plMinePage[_plMineSubTab] = Math.min(Math.max(1, _plMinePage[_plMineSubTab] || 1), totalPages);
+  const page = _plMinePage[_plMineSubTab];
+  const pageItems = active.slice((page - 1) * PL_PAGE_SIZE, page * PL_PAGE_SIZE);
+
   const tbody = document.getElementById('pl-mine-tbody');
   if (tbody) {
     const emptyMsg = '조건에 맞는 일지가 없습니다.';
-    tbody.innerHTML = active.length
-      ? active.map(l => _plRenderLogRowNew(l, q, ctx)).join('')
+    tbody.innerHTML = pageItems.length
+      ? pageItems.map(l => _plRenderLogRowNew(l, q, ctx, { chainHtml: _plLatestChainBadgeHtml(l, chainInfo.get(l.id)) })).join('')
       : `<tr><td colspan="6" style="text-align:center;padding:32px;color:var(--text3);font-size:13px;">${emptyMsg}</td></tr>`;
   }
   const cntEl = document.getElementById('pl-mine-count');
   if (cntEl) cntEl.innerHTML = `<b>${active.length}</b>건`;
+  const pagEl = document.getElementById('pl-mine-pagination');
+  if (pagEl) pagEl.innerHTML = _plPaginationHtml(active.length, page, totalPages, '_plMineGoPage', PL_PAGE_SIZE);
 }
 function plRenderMineTab() {
   const content = document.getElementById('pl-tab-content');
@@ -2351,8 +2400,10 @@ async function plJumpToLog(logId) {
       document.getElementById('pl-mine-vt-involved')?.classList.toggle('active', _plMineSubTab === 'involved');
     }
     _plExpanded.add(logId);
+    // 접기로 대상이 숨었으면 대표 행으로, 다른 페이지에 있으면 그 페이지로 이동시킨다(_plRenderMineBody가 처리).
+    _plMineFocusId = logId;
     _plRenderMineBody();
-    const rowEl = document.getElementById(`pl-row-${logId}`);
+    const rowEl = document.getElementById(`pl-row-${_plMineFocusRep || logId}`);
     if (!rowEl) {
       if (++tries < 15) { setTimeout(tryScroll, 300); }
       else toast('일지를 찾을 수 없습니다(삭제되었을 수 있습니다)', 'err');
