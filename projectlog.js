@@ -890,18 +890,27 @@ let _plInternalDetailLastClient = null;
 let _plInternalDetailTaskFilter = '';
 let _plInternalDetailWriterFilter = '';
 let _plInternalDetailStatusFilter = '';
+let _plInternalDetailPage = 1;
+// 내부업무 상세 — 접힌(대표) 행 id → 이 프로젝트 안에 있는 그 체인의 모든 기록 id. '광고주로 이동'에서
+// 접혀 숨은 이전 기록까지 체인을 통째로 선택해 옮기도록(체인이 내부/광고주로 쪼개지지 않게) 쓴다.
+let _plInternalChainOf = {};
+let _plInternalAllIds = [];
 function _plInternalDetailTaskFilterChange(val) {
   _plInternalDetailTaskFilter = val;
+  _plInternalDetailPage = 1;
   plRenderInternalTab();
 }
 function _plInternalDetailWriterFilterChange(val) {
   _plInternalDetailWriterFilter = val;
+  _plInternalDetailPage = 1;
   plRenderInternalTab();
 }
 function _plInternalDetailStatusFilterChange(val) {
   _plInternalDetailStatusFilter = val;
+  _plInternalDetailPage = 1;
   plRenderInternalTab();
 }
+function _plInternalDetailGoPage(p) { _plInternalDetailPage = p; plRenderInternalTab(); }
 
 // ── 일지 "광고주로 이동" (내부업무 프로젝트 → 광고주 일괄 재분류) 상태 ──
 // 선택된 일지들의 scope/seller/content만 바꿔치기(레코드 이사 아님). 테스크명은 상세 맨 위에 보존.
@@ -915,6 +924,7 @@ function _plRenderInternalDetail(content, client) {
     _plInternalDetailTaskFilter = '';
     _plInternalDetailWriterFilter = '';
     _plInternalDetailStatusFilter = '';
+    _plInternalDetailPage = 1;
     _plMoveSel = new Set(); // 다른 프로젝트로 넘어가면 이동 선택도 초기화
   }
   const allLogs = PL_LOGS.filter(l => l.scope === 'internal' && l.seller === client);
@@ -922,11 +932,22 @@ function _plRenderInternalDetail(content, client) {
   { const allIds = new Set(allLogs.map(l => l.id)); _plMoveSel.forEach(id => { if (!allIds.has(id)) _plMoveSel.delete(id); }); }
   const tasks = _plInternalClientRows().find(r => r.client === client)?.tasks || [];
   const writers = [...new Set(allLogs.map(l => l.writer).filter(w => w && !_isSystemUserName(w)))].sort((a, b) => a.localeCompare(b, 'ko'));
-  const logs = allLogs
+  const filteredLogs = allLogs
     .filter(l => !_plInternalDetailTaskFilter || (l.content || '') === _plInternalDetailTaskFilter)
     .filter(l => !_plInternalDetailWriterFilter || l.writer === _plInternalDetailWriterFilter)
     .filter(l => !_plInternalDetailStatusFilter || (_plInternalDetailStatusFilter === 'open' ? _plLogOpen(l) : !_plLogOpen(l)))
     .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+  // 이어쓰기 접기(대표 행만 표시) + 페이지네이션. 접혀 숨은 기록도 '이동'에선 체인째 함께 옮겨야 하므로,
+  // 각 대표 행 id에 그 체인의 (이 프로젝트 안) 전체 기록 id를 매핑해 둔다.
+  const { list: collapsed, info: chainInfo } = _plApplyChainCollapse(filteredLogs);
+  { const cm = _plChainMaps(); const allIdSet = new Set(allLogs.map(l => l.id));
+    _plInternalChainOf = {}; _plInternalAllIds = allLogs.map(l => l.id);
+    collapsed.forEach(l => { _plInternalChainOf[l.id] = [..._plChainAllIds(l, cm.byId, cm.children)].filter(id => allIdSet.has(id)); });
+  }
+  const totalPages = Math.max(1, Math.ceil(collapsed.length / PL_PAGE_SIZE));
+  _plInternalDetailPage = Math.min(Math.max(1, _plInternalDetailPage), totalPages);
+  const logs = collapsed.slice((_plInternalDetailPage - 1) * PL_PAGE_SIZE, _plInternalDetailPage * PL_PAGE_SIZE);
+  const allSelected = allLogs.length > 0 && allLogs.every(l => _plMoveSel.has(l.id));
   content.innerHTML = `
     <div class="filter-bar" style="margin-bottom:14px;">
       <span class="pl-x" style="font-size:13px;color:var(--accent);cursor:pointer;" onclick="_plInternalBackToList()">← 내부업무 목록</span>
@@ -936,7 +957,7 @@ function _plRenderInternalDetail(content, client) {
     </div>
     <div style="display:flex;align-items:center;gap:12px;margin-bottom:10px;padding:8px 12px;background:var(--bg2,#f7f8fa);border:1px solid var(--border);border-radius:8px;flex-wrap:wrap;">
       <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;user-select:none;">
-        <input type="checkbox" id="pl-move-all" ${allLogs.length && logs.every(l => _plMoveSel.has(l.id)) && logs.length ? 'checked' : ''} onclick="_plMoveToggleAll(this)"> 전체선택
+        <input type="checkbox" id="pl-move-all" ${allSelected ? 'checked' : ''} onclick="_plMoveToggleAll(this)"> 전체선택
       </label>
       <span style="font-size:12.5px;color:var(--text2);"><b id="pl-move-count">${_plMoveSel.size}</b>건 선택</span>
       <span style="font-size:11.5px;color:var(--text3);">계약 성사된 프로젝트를 광고주로 옮길 때 사용</span>
@@ -944,7 +965,7 @@ function _plRenderInternalDetail(content, client) {
     </div>
     <div class="table-card">
       <div class="table-header">
-        <span class="card-title">기록 ${logs.length}건</span>
+        <span class="card-title">기록 ${collapsed.length}건</span>
         <select class="f-sel" onchange="_plInternalDetailTaskFilterChange(this.value)">
           <option value="">테스크 전체</option>${tasks.map(t => `<option value="${_escHtml(t)}" ${_plInternalDetailTaskFilter === t ? 'selected' : ''}>${_escHtml(t)}</option>`).join('')}
         </select>
@@ -962,8 +983,9 @@ function _plRenderInternalDetail(content, client) {
           <th style="width:30px;"></th><th style="width:78px;">작성일</th><th style="width:60px;">유형</th>
           <th>내용</th><th style="width:120px;">진척률</th><th style="width:120px;">작성자</th>
         </tr></thead>
-        <tbody>${logs.length ? logs.map(l => _plRenderLogRowNew(l, '', 'internal')).join('') : `<tr><td colspan="6" style="text-align:center;padding:32px;color:var(--text3);">기록이 없습니다.</td></tr>`}</tbody>
+        <tbody>${logs.length ? logs.map(l => _plRenderLogRowNew(l, '', 'internal', { chainHtml: _plLatestChainBadgeHtml(l, chainInfo.get(l.id)) })).join('') : `<tr><td colspan="6" style="text-align:center;padding:32px;color:var(--text3);">기록이 없습니다.</td></tr>`}</tbody>
       </table></div>
+      <div class="pagination" id="pl-internal-detail-pagination" style="justify-content:flex-end;gap:12px;">${_plPaginationHtml(collapsed.length, _plInternalDetailPage, totalPages, '_plInternalDetailGoPage', PL_PAGE_SIZE)}</div>
     </div>
   `;
 }
@@ -972,14 +994,15 @@ function _plRenderInternalDetail(content, client) {
 // 레코드를 옮기는 게 아니라 scope/seller/content만 바꿔치기한다. 저장/검색텍스트/이력은 plSaveEdit과
 // 동일한 방식. 테스크명(content)은 사라지므로 상세 맨 위에 "(이전 테스크: ○○○)"로 보존한다.
 function _plMoveToggle(id, cb) {
-  if (cb.checked) _plMoveSel.add(id); else _plMoveSel.delete(id);
+  // 접힌 대표 행을 체크하면 그 체인의 (이 프로젝트 안) 모든 기록을 함께 선택/해제 — 이어쓰기로 이어진
+  // 기록 일부만 광고주로 옮겨 체인이 두 탭으로 쪼개지는 것을 막는다.
+  const members = _plInternalChainOf[id] || [id];
+  members.forEach(m => { if (cb.checked) _plMoveSel.add(m); else _plMoveSel.delete(m); });
   _plMoveSyncBar();
 }
 function _plMoveToggleAll(cb) {
-  document.querySelectorAll('#pl-internal-detail-table .pl-move-chk').forEach(ch => {
-    ch.checked = cb.checked;
-    if (cb.checked) _plMoveSel.add(ch.dataset.id); else _plMoveSel.delete(ch.dataset.id);
-  });
+  _plInternalAllIds.forEach(id => { if (cb.checked) _plMoveSel.add(id); else _plMoveSel.delete(id); });
+  document.querySelectorAll('#pl-internal-detail-table .pl-move-chk').forEach(ch => { ch.checked = cb.checked; });
   _plMoveSyncBar();
 }
 function _plMoveSyncBar() {
@@ -987,9 +1010,13 @@ function _plMoveSyncBar() {
   if (cntEl) cntEl.textContent = _plMoveSel.size;
   const btn = document.getElementById('pl-move-btn');
   if (btn) btn.disabled = _plMoveSel.size === 0;
+  // 화면의 체크박스는 대표 행만 있으므로, 각 박스 상태는 그 체인이 모두 선택됐는지로 맞춘다.
+  document.querySelectorAll('#pl-internal-detail-table .pl-move-chk').forEach(ch => {
+    const members = _plInternalChainOf[ch.dataset.id] || [ch.dataset.id];
+    ch.checked = members.every(m => _plMoveSel.has(m));
+  });
   const allCb = document.getElementById('pl-move-all');
-  const boxes = [...document.querySelectorAll('#pl-internal-detail-table .pl-move-chk')];
-  if (allCb) allCb.checked = boxes.length > 0 && boxes.every(b => b.checked);
+  if (allCb) allCb.checked = _plInternalAllIds.length > 0 && _plInternalAllIds.every(id => _plMoveSel.has(id));
 }
 function _plMoveOpenModal() {
   if (_plMoveSel.size === 0) return;
@@ -3203,7 +3230,9 @@ function _plRenderNewRows() {
 //  · 검색: 검색어가 이전 기록에만 있어도 그 체인의 마지막 기록을 보여주고 '이전 기록에서 일치' 표시.
 //    마지막 기록이 다른 필터(광고주·유형·작성자 등)에 안 맞으면 일치한 기록을 그대로 보여준다.
 //  · 한 기록을 두 갈래로 이어쓴 경우엔 갈래마다 마지막 기록을 남긴다.
-// 나의 일지·광고주 상세·일자별 탭은 "그날 한 일" 기록이라 그대로 전부 보여준다.
+// 2026-11-04: 접기를 광고주 상세·매체 상세·내부업무·나의 일지 탭에도 확대 적용(사용자 요청, 일관성). 그 탭들은
+// _plApplyChainCollapse(재정렬 없이 접기만)를 쓰고, 검색-리프 서페이싱은 '일지' 탭 전용으로 남겨둔다.
+// '일자별' 탭만 "그날 한 일"을 날짜별로 보는 화면이라 접지 않고 그대로 전부 보여준다.
 function _plChainMaps() {
   const byId = new Map(PL_LOGS.map(l => [l.id, l]));
   const children = new Map();
@@ -3291,6 +3320,53 @@ function _plLatestChainBadgeHtml(log, info) {
   if (info.nextDate) html += ` <span class="tag" style="color:var(--text2);" data-tooltip="이 기록은 이후에 이어쓰기됐습니다 — 최신 기록 ${_escHtml(info.nextDate)}">→ 이어짐 ${_escHtml(info.nextDate.slice(5).replace('-', '.'))}</span>`;
   if (info.viaPrev) html += ` <span class="form-hint" style="color:var(--text2);">🔎 이전 기록에서 일치</span>`;
   return html;
+}
+
+// ── 공용: '일지' 탭과 같은 이어쓰기 접기를 다른 탭(광고주·매체·내부업무·나의 일지)에서도 쓰기 위한 헬퍼 ──
+// _plCollapseChains는 '일지' 탭 전용 검색-리프 서페이싱(_plGetFiltered 재조회)과 고정 정렬(logDate 내림차순)이
+// 묶여 있어 다른 탭에 그대로 못 쓴다. 이 함수는 접기 규칙(목록 안에 더 뒤 기록이 있으면 이전 기록을 숨김)만
+// 적용하고 재정렬은 하지 않아 호출부의 정렬·순서를 보존한다. 각 남은 기록의 체인 배지 info(prevCount/nextDate)도 돌려준다.
+function _plApplyChainCollapse(list) {
+  const { byId, children } = _plChainMaps();
+  const poolIds = new Set(list.map(l => l.id));
+  const superseded = new Set();
+  list.forEach(l => {
+    let cur = l;
+    const seen = new Set([l.id]);
+    while (cur.continuedFromId && byId.has(cur.continuedFromId) && !seen.has(cur.continuedFromId)) {
+      cur = byId.get(cur.continuedFromId);
+      seen.add(cur.id);
+      if (poolIds.has(cur.id)) superseded.add(cur.id);
+    }
+  });
+  const out = list.filter(l => !superseded.has(l.id));
+  const info = new Map();
+  out.forEach(l => {
+    const desc = _plDescendants(l, children);
+    const nextDate = desc.map(d => d.logDate || '').sort().pop();
+    info.set(l.id, { prevCount: _plAncestorCount(l, byId), nextDate: desc.length ? nextDate : null });
+  });
+  return { list: out, info };
+}
+// 한 로그가 속한 이어쓰기 체인의 모든 기록 id(루트까지 거슬러 올라간 뒤 전체 자손) — 접혀서 숨은 기록을
+// 대표 행으로 되짚거나(알림 점프), 체인을 통째로 선택(내부업무 '광고주로 이동')할 때 쓴다.
+function _plChainAllIds(log, byId, children) {
+  let root = log; const seenUp = new Set([log.id]);
+  while (root.continuedFromId && byId.has(root.continuedFromId) && !seenUp.has(root.continuedFromId)) {
+    root = byId.get(root.continuedFromId); seenUp.add(root.id);
+  }
+  const ids = new Set([root.id]); const stack = [root];
+  while (stack.length) {
+    const n = stack.pop();
+    (children.get(n.id) || []).forEach(c => { if (!ids.has(c.id)) { ids.add(c.id); stack.push(c); } });
+  }
+  return ids;
+}
+// 탭별 페이지네이션 HTML — _plBuildPagination은 PL_PAGE_SIZE 고정이라, 페이지 크기를 받는 범용 버전.
+function _plPaginationHtml(total, page, totalPages, goFn, pageSize) {
+  const start = total === 0 ? 0 : (page - 1) * pageSize + 1;
+  const end = Math.min(page * pageSize, total);
+  return `<span class="pg-info">${start}~${end} / ${total}건</span><div class="pg-btns">${_plPageBtnsHtml(page, totalPages, goFn)}</div>`;
 }
 
 // ── '일지' 탭 맨 위 "이전부터 진행중" 묶음 ──
@@ -7062,7 +7138,7 @@ function _plGRenderDaily() {
 
 // 건수·표 본문·페이지네이션만 갱신 — 헤더(필터·검색창)는 그대로 둔다.
 function _plGRenderDailyBody() {
-  const filtered = _plGDailyFiltered(_plGCompany);
+  const { list: filtered, info: chainInfo } = _plApplyChainCollapse(_plGDailyFiltered(_plGCompany));
   const totalPages = Math.max(1, Math.ceil(filtered.length / PL_G_DAY_PAGE_SIZE));
   _plGState.dayPage = Math.min(Math.max(1, _plGState.dayPage), totalPages);
   const pageItems = filtered.slice((_plGState.dayPage - 1) * PL_G_DAY_PAGE_SIZE, _plGState.dayPage * PL_G_DAY_PAGE_SIZE);
@@ -7071,7 +7147,7 @@ function _plGRenderDailyBody() {
   const cntEl = document.getElementById('pl-g-day-count');
   if (cntEl) cntEl.innerHTML = `전체 <b>${filtered.length}</b>건`;
   const tbody = document.getElementById('pl-g-day-tbody');
-  if (tbody) tbody.innerHTML = pageItems.length ? pageItems.map(l => _plRenderLogRowNew(l, q, 'gdaily')).join('') : `<tr><td colspan="6" style="text-align:center;padding:32px;color:var(--text3);">${emptyMsg}</td></tr>`;
+  if (tbody) tbody.innerHTML = pageItems.length ? pageItems.map(l => _plRenderLogRowNew(l, q, 'gdaily', { chainHtml: _plLatestChainBadgeHtml(l, chainInfo.get(l.id)) })).join('') : `<tr><td colspan="6" style="text-align:center;padding:32px;color:var(--text3);">${emptyMsg}</td></tr>`;
   const pagEl = document.getElementById('pl-g-day-pagination');
   if (pagEl) pagEl.innerHTML = _plGDayPaginationHtml(filtered.length, _plGState.dayPage, totalPages);
 }
@@ -7514,7 +7590,7 @@ function _plMediaConstraintHtml(company) {
   }).join('');
 }
 let _plMCompany = null;
-let _plMState = { seller: '', type: '', writer: '' };
+let _plMState = { seller: '', type: '', writer: '', page: 1 };
 function _plMediaDetailFiltered(company) {
   let logs = PL_LOGS.filter(l => _plLogHasMedia(l, company));
   if (_plMState.seller) logs = logs.filter(l => l.seller === _plMState.seller);
@@ -7526,8 +7602,10 @@ function _plMDetailFilter(field, val) {
   if (field === 'seller') _plMState.seller = val;
   if (field === 'type') _plMState.type = val;
   if (field === 'writer') _plMState.writer = val;
+  _plMState.page = 1;
   _plMRenderAllLogs();
 }
+function _plMGoPage(p) { _plMState.page = p; _plMRenderAllLogs(); }
 function _plMRenderAllLogs() {
   const el = document.getElementById('pl-m-alllogs');
   if (!el) return;
@@ -7535,7 +7613,10 @@ function _plMRenderAllLogs() {
   const allLogs = PL_LOGS.filter(l => _plLogHasMedia(l, company));
   const sellers = [...new Set(allLogs.map(l => l.seller).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ko'));
   const writers = [...new Set(allLogs.map(l => l.writer).filter(w => w && !_isSystemUserName(w)))].sort((a, b) => a.localeCompare(b, 'ko'));
-  const logs = _plMediaDetailFiltered(company);
+  const { list: logs, info: chainInfo } = _plApplyChainCollapse(_plMediaDetailFiltered(company));
+  const totalPages = Math.max(1, Math.ceil(logs.length / PL_PAGE_SIZE));
+  _plMState.page = Math.min(Math.max(1, _plMState.page || 1), totalPages);
+  const pageItems = logs.slice((_plMState.page - 1) * PL_PAGE_SIZE, _plMState.page * PL_PAGE_SIZE);
   el.innerHTML = `
     <div class="table-card">
       <div class="table-header">
@@ -7556,12 +7637,13 @@ function _plMRenderAllLogs() {
           <th style="width:22px;"></th><th style="width:78px;">작성일</th><th style="width:60px;">유형</th>
           <th>내용</th><th style="width:120px;">진척률</th><th style="width:120px;">작성자</th>
         </tr></thead>
-        <tbody>${logs.length ? logs.map(l => _plRenderLogRowNew(l, '', 'mediadaily')).join('') : `<tr><td colspan="6" style="text-align:center;padding:32px;color:var(--text3);">기록이 없습니다.</td></tr>`}</tbody>
+        <tbody>${pageItems.length ? pageItems.map(l => _plRenderLogRowNew(l, '', 'mediadaily', { chainHtml: _plLatestChainBadgeHtml(l, chainInfo.get(l.id)) })).join('') : `<tr><td colspan="6" style="text-align:center;padding:32px;color:var(--text3);">기록이 없습니다.</td></tr>`}</tbody>
       </table></div>
+      <div class="pagination" id="pl-m-pagination" style="justify-content:flex-end;gap:12px;">${_plPaginationHtml(logs.length, _plMState.page, totalPages, '_plMGoPage', PL_PAGE_SIZE)}</div>
     </div>`;
 }
 function _plRenderMediaDetail(content, company) {
-  if (_plMCompany !== company) { _plMCompany = company; _plMState = { seller: '', type: '' }; }
+  if (_plMCompany !== company) { _plMCompany = company; _plMState = { seller: '', type: '', writer: '', page: 1 }; }
   const m = MEDIA_DATA.find(x => x.company === company);
   content.innerHTML = `
     <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap;">
