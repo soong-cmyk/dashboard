@@ -109,6 +109,7 @@ function _aiToolListCampaigns(a) {
     id: c.id, 캠페인: _cName(c), 상품: c.product, 발송일: c.date || null, 종료일: c.dateEnd || null,
     담당: c.ops || null, 광고주: c.seller || c.adv || null, 브랜드: c.content || null, 매체: c.media || null,
     상태: c.status || null, 취급고: Math.round(_campTurnover(c)), 성과입력: _stlPerfEntered(c),
+    발송량: c.sent ?? null, 클릭: c.clicks ?? null, CTR: c.ctr ?? null, 전환DB수: c.product === 'CPA' ? (c.db ?? null) : null,
   }));
   return { total: camps.length, shown: rows.length, rows };
 }
@@ -197,10 +198,12 @@ async function _aiRun(userText) {
     tin += usage?.input_tokens || 0; tout += usage?.output_tokens || 0;
     _aiMessages.push({ role: 'assistant', content: content || [] });
 
-    if (stop_reason === 'tool_use') {
+    // stop_reason에 의존하지 않고 content에 tool_use가 있으면 실행한다
+    // (max_tokens 등으로 잘려 stop_reason이 'tool_use'가 아니어도 도구 호출을 놓치지 않게).
+    const toolBlocks = (content || []).filter(b => b.type === 'tool_use');
+    if (toolBlocks.length) {
       const results = [];
-      for (const b of (content || [])) {
-        if (b.type !== 'tool_use') continue;
+      for (const b of toolBlocks) {
         lastTool = b.name; lastArgs = b.input || {};
         let out;
         try { out = (_AI_TOOLS[b.name] || (() => ({ error: 'unknown tool: ' + b.name })))(b.input || {}); }
@@ -213,7 +216,7 @@ async function _aiRun(userText) {
 
     const text = (content || []).filter(b => b.type === 'text').map(b => b.text).join('\n').trim();
     _aiLog({ question: userText, toolCalled: lastTool, toolArgs: lastArgs, resolved: !!lastTool, noToolMatch: !lastTool, tokensIn: tin, tokensOut: tout });
-    return text || '(빈 응답)';
+    return text || '답을 만들지 못했어요. 질문을 조금 더 구체적으로(광고주·월·상품 등) 바꿔서 다시 시도해주세요.';
   }
   _aiLog({ question: userText, toolCalled: lastTool, toolArgs: lastArgs, error: 'loop-limit' });
   return '응답을 완성하지 못했어요. 질문을 조금 더 구체적으로 해주세요.';
@@ -235,6 +238,9 @@ function _aiInjectStyle() {
   s.id = 'aic-style';
   s.textContent = `
 .aic-launch{position:fixed;right:max(20px,env(safe-area-inset-right,0px));bottom:max(20px,env(safe-area-inset-bottom,0px));z-index:9000;width:52px;height:52px;border-radius:50%;border:none;cursor:pointer;background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;font-size:21px;box-shadow:var(--shadow-md);display:none;align-items:center;justify-content:center;}
+.aic-dot{position:absolute;top:8px;right:8px;width:13px;height:13px;border-radius:50%;background:#ff5630;border:2px solid #fff;display:none;animation:aicpop .25s ease;}
+@keyframes aicpop{from{transform:scale(0)}to{transform:scale(1)}}
+@media (prefers-reduced-motion:reduce){.aic-dot{animation:none}}
 .aic-chat{position:fixed;right:max(20px,env(safe-area-inset-right,0px));bottom:max(20px,env(safe-area-inset-bottom,0px));z-index:9001;width:380px;max-width:calc(100vw - 32px);height:560px;max-height:calc(100vh - 40px);background:var(--surface);border:1px solid var(--border);border-radius:16px;box-shadow:var(--shadow-md);display:none;flex-direction:column;overflow:hidden;}
 .aic-head{padding:13px 15px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:9px;background:var(--surface);}
 .aic-head .ic{width:30px;height:30px;border-radius:8px;background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;display:flex;align-items:center;justify-content:center;font-size:15px;flex-shrink:0;}
@@ -276,7 +282,7 @@ function _aiBuild() {
   launch.className = 'aic-launch';
   launch.id = 'aic-launch';
   launch.title = '데이터 질문';
-  launch.textContent = '✦';
+  launch.innerHTML = '✦<span class="aic-dot" id="aic-dot"></span>';
   launch.onclick = _aiOpen;
   document.body.appendChild(launch);
 
@@ -311,6 +317,7 @@ function _aiBuild() {
 function _aiOpen() {
   document.getElementById('aic-chat').style.display = 'flex';
   document.getElementById('aic-launch').style.display = 'none';
+  const dot = document.getElementById('aic-dot'); if (dot) dot.style.display = 'none';  // 열면 완료 표시 해제
   setTimeout(() => document.getElementById('aic-in')?.focus(), 50);
 }
 function _aiClose() {
@@ -369,6 +376,11 @@ function _aiAddBot(text) {
   d.className = 'aic-msg a';
   d.innerHTML = `<div class="aic-a">${_aiFmt(text)}</div>`;
   t.appendChild(d); _aiScroll();
+  // 최소화(접힌) 상태에서 답변이 완료되면 런처 아이콘에 빨간 점 표시
+  const chat = document.getElementById('aic-chat');
+  if (chat && chat.style.display !== 'flex') {
+    const dot = document.getElementById('aic-dot'); if (dot) dot.style.display = 'block';
+  }
 }
 
 async function _aiSubmit() {
