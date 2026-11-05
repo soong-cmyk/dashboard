@@ -329,10 +329,20 @@ function _aiSeed() {
   const t = document.getElementById('aic-thread');
   const d = document.createElement('div');
   d.className = 'aic-msg a';
-  d.innerHTML = `<div class="aic-a">안녕하세요 👋 캠페인·정산 데이터를 물어보세요.<br><span class="mut">예: "10월 1본부 CPA 취급고?", "성과 안 넣은 캠페인", "르노 월별 마진 추이"</span>
-    <div class="aic-sugg">
+  d.innerHTML = `<div class="aic-a">안녕하세요 👋 저는 <b>캠페인·정산 데이터를 조회·집계</b>해 답하는 도우미예요. 이런 걸 물어볼 수 있어요:
+    <div style="margin-top:9px;display:flex;flex-direction:column;gap:8px;">
+      <div><b>📊 숫자 집계</b> — 취급고·대행료·매출·마진·발송량 등을 본부/팀/월/광고주/매체/상품별로<br><span class="mut">예: "10월 1본부 CPA 취급고", "르노 월별 마진 추이", "매체별 매출"</span></div>
+      <div><b>📋 캠페인 목록</b> — 조건에 맞는 캠페인 명단<br><span class="mut">예: "성과 안 넣은 캠페인", "온리원 10월 캠페인", "서동국 담당 캠페인"</span></div>
+      <div><b>🔍 캠페인 상세</b> — 개별 캠페인의 성과지표·발송문구·문구 속 링크<br><span class="mut">예: "이 캠페인 랜딩 링크 알려줘", "이 캠페인 성과 어때?"</span></div>
+      <div><b>💡 성과 원인 추정</b> — 동종 평균과 비교한 가설<br><span class="mut">단, 사실이 아닌 데이터 기반 추정이에요(소재·시장 등 DB 밖 원인은 모름)</span></div>
+    </div>
+    <div class="mut" style="margin-top:9px;padding-top:8px;border-top:1px solid var(--border);font-size:11px;line-height:1.5;">
+      ℹ️ 월 기준은 집행월(CPA만 정산월) · <b>조회만</b> 가능해요(등록·수정·삭제는 해당 화면 버튼으로) · "잘 나가는 광고주"처럼 모호하면 기준을 되물어요
+    </div>
+    <div class="aic-sugg" style="margin-top:10px;">
       <span class="aic-sug" data-q="10월 1본부 CPA 취급고 얼마야?">10월 1본부 CPA 취급고?</span>
       <span class="aic-sug" data-q="성과 아직 안 넣은 캠페인 보여줘">성과 안 넣은 캠페인</span>
+      <span class="aic-sug" data-q="르노코리아 최근 3개월 마진 추이 보여줘">르노 마진 추이</span>
     </div></div>`;
   t.appendChild(d);
   d.querySelectorAll('.aic-sug').forEach(el => el.onclick = () => { document.getElementById('aic-in').value = el.dataset.q; _aiSubmit(); });
