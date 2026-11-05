@@ -938,6 +938,8 @@ function _updateUserUI() {
   if (navUsers) navUsers.style.display = canManageUsers ? '' : 'none';
   const navUsage = document.getElementById('nav-usage');
   if (navUsage) navUsage.style.display = currentUser.isAdmin ? '' : 'none';
+  const navAiq = document.getElementById('nav-aiquery');
+  if (navAiq) navAiq.style.display = currentUser.isAdmin ? '' : 'none';
   const navKpi = document.getElementById('nav-kpi');
   if (navKpi) navKpi.style.display = '';
 }
@@ -1519,11 +1521,11 @@ function goScreen(name, skipPush) {
 
   // nav highlight
   document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
-  const navIds = {dashboard:'nav-dashboard',calendar:'nav-calendar',campaigns:'nav-campaigns',perf:'nav-perf',settlement:'nav-settlement',monthly:'nav-monthly',tax:'nav-tax',kpi:'nav-kpi',projectlog:'nav-projectlog',pipeline:'nav-pipeline',adreport:'nav-adreport',media:'nav-media','media-detail':'nav-media',seller:'nav-seller',users:'nav-users',usage:'nav-usage',payment:'nav-payment','payment-detail':'nav-payment'};
+  const navIds = {dashboard:'nav-dashboard',calendar:'nav-calendar',campaigns:'nav-campaigns',perf:'nav-perf',settlement:'nav-settlement',monthly:'nav-monthly',tax:'nav-tax',kpi:'nav-kpi',projectlog:'nav-projectlog',pipeline:'nav-pipeline',adreport:'nav-adreport',media:'nav-media','media-detail':'nav-media',seller:'nav-seller',users:'nav-users',usage:'nav-usage',aiquery:'nav-aiquery',payment:'nav-payment','payment-detail':'nav-payment'};
   if (navIds[name]) document.getElementById(navIds[name])?.classList.add('active');
 
   // breadcrumb
-  const labels = {dashboard:'대시보드',calendar:'캘린더',campaigns:'캠페인 목록',perf:'성과분석',settlement:'정산',monthly:'월별 발송량',tax:'세금계산서',kpi:'KPI/매출현황',projectlog:'프로젝트일지',pipeline:'영업 리포트',adreport:'광고주 리포트',media:'매체사 관리','media-detail':'매체사 상세',seller:'매출처 관리',users:'사용자 관리',usage:'사용현황',payment:'월별 지급내역','payment-detail':'월별 지급내역 상세'};
+  const labels = {dashboard:'대시보드',calendar:'캘린더',campaigns:'캠페인 목록',perf:'성과분석',settlement:'정산',monthly:'월별 발송량',tax:'세금계산서',kpi:'KPI/매출현황',projectlog:'프로젝트일지',pipeline:'영업 리포트',adreport:'광고주 리포트',media:'매체사 관리','media-detail':'매체사 상세',seller:'매출처 관리',users:'사용자 관리',usage:'사용현황',aiquery:'질의 로그',payment:'월별 지급내역','payment-detail':'월별 지급내역 상세'};
   if (labels[name]) {
     document.getElementById('breadcrumb').innerHTML = `<span class="cur">${labels[name]}</span>`;
   }
@@ -1600,6 +1602,7 @@ function goScreen(name, skipPush) {
   }
   if (name === 'users')  { _renderUserMgmtList(); }
   if (name === 'usage')  { usageSwitchTab('menu'); }
+  if (name === 'aiquery' && typeof _aiqRenderScreen === 'function') { _aiqRenderScreen(); }
   if (name === 'payment') {
     const yEl = document.getElementById('pay-year');
     const mEl = document.getElementById('pay-month');

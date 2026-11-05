@@ -107,6 +107,9 @@
       <div class="nav-item" id="nav-usage" onclick="goScreen('usage')">
         <span class="nav-icon">📊</span>사용현황
       </div>
+      <div class="nav-item" id="nav-aiquery" onclick="goScreen('aiquery')">
+        <span class="nav-icon">💬</span>질의 로그
+      </div>
     </nav>
     <div class="sidebar-user" style="flex-direction:column;align-items:flex-start;gap:10px;">
       <div
@@ -2191,6 +2194,13 @@
             </div>
           </div>
         </div>
+      </div>
+
+      <!-- ══════════════════════════════════
+         AI 질의 로그 (관리자 전용) — aichat.js의 _aiqRenderScreen이 그린다
+    ══════════════════════════════════ -->
+      <div class="screen" id="screen-aiquery">
+        <div id="aiq-screen"></div>
       </div>
 
       <!-- ══════════════════════════════════

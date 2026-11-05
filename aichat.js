@@ -397,3 +397,110 @@ function _aiInit() {
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', _aiInit);
 else _aiInit();
+
+/* ───────────────────────── 질의 로그 화면 (admin 전용) ─────────────────────────
+ * goScreen('aiquery') → _aiqRenderScreen() 호출(script.js). aiQueries 컬렉션을 읽어
+ * 질문 원문·도구·미답변 여부를 표로 보여준다. "미답변만" 필터가 다음에 만들 도구 로드맵. */
+let _aiqRows = [];
+const _aiqFilter = { scope: 'all', user: '', q: '' };
+
+function _aiqFmtTime(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (isNaN(d)) return _aiEsc(iso);
+  const p = n => String(n).padStart(2, '0');
+  return `${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+async function _aiqRenderScreen() {
+  const host = document.getElementById('aiq-screen');
+  if (!host) return;
+  if (!(typeof currentUser !== 'undefined' && currentUser && currentUser.isAdmin)) {
+    host.innerHTML = '<div style="padding:60px 20px;text-align:center;color:var(--text3);font-size:13px;">관리자 전용 화면입니다.</div>';
+    return;
+  }
+  if (!window._db) { host.innerHTML = '<div style="padding:60px 20px;text-align:center;color:var(--text3);">DB 연결이 없습니다.</div>'; return; }
+  host.innerHTML = '<div style="padding:60px 20px;text-align:center;color:var(--text3);font-size:13px;">불러오는 중…</div>';
+  try {
+    const snap = await window._db.collection('aiQueries').orderBy('createdAt', 'desc').limit(500).get();
+    _aiqRows = snap.docs.map(d => d.data());
+  } catch (e) {
+    console.error('[aichat] aiQueries 로드 실패', e);
+    host.innerHTML = '<div style="padding:60px 20px;text-align:center;color:var(--warn);font-size:13px;">로그를 불러오지 못했어요: ' + _aiEsc(e?.message || e) + '</div>';
+    return;
+  }
+  _aiqDraw();
+}
+
+function _aiqDraw() {
+  const host = document.getElementById('aiq-screen');
+  if (!host) return;
+  const users = [...new Set(_aiqRows.map(r => r.userName).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ko'));
+  const total = _aiqRows.length;
+  const unanswered = _aiqRows.filter(r => r.noToolMatch).length;
+
+  let rows = _aiqRows.slice();
+  if (_aiqFilter.scope === 'unanswered') rows = rows.filter(r => r.noToolMatch);
+  if (_aiqFilter.user) rows = rows.filter(r => r.userName === _aiqFilter.user);
+  if (_aiqFilter.q) { const q = _aiqFilter.q.toLowerCase(); rows = rows.filter(r => (r.question || '').toLowerCase().includes(q)); }
+
+  const bar = `
+    <div class="filter-bar" style="margin-bottom:14px;">
+      <span class="f-label">범위</span>
+      <select class="f-sel" id="aiq-scope">
+        <option value="all"${_aiqFilter.scope === 'all' ? ' selected' : ''}>전체</option>
+        <option value="unanswered"${_aiqFilter.scope === 'unanswered' ? ' selected' : ''}>🔴 미답변만</option>
+      </select>
+      <span class="f-div"></span>
+      <span class="f-label">사용자</span>
+      <select class="f-sel" id="aiq-user">
+        <option value="">전체</option>
+        ${users.map(u => `<option value="${_aiEsc(u)}"${_aiqFilter.user === u ? ' selected' : ''}>${_aiEsc(u)}</option>`).join('')}
+      </select>
+      <span class="f-div"></span>
+      <input class="f-search" id="aiq-q" placeholder="질문 검색…" value="${_aiEsc(_aiqFilter.q)}" style="min-width:160px;">
+      <span class="f-reset" id="aiq-reset">초기화</span>
+      <div style="margin-left:auto;display:flex;align-items:center;gap:10px;">
+        <span style="font-size:12px;color:var(--text2);">총 <b style="color:var(--text);">${total}</b>건 · 미답변 <b style="color:var(--warn);">${unanswered}</b>건</span>
+        <button class="btn btn-outline btn-sm" id="aiq-refresh">↻ 새로고침</button>
+      </div>
+    </div>`;
+
+  const body = rows.length ? rows.map(r => {
+    const status = r.error ? '<span style="color:var(--warn);">⚠️ 오류</span>'
+      : r.noToolMatch ? '<span style="color:var(--warn);font-weight:700;">🔴 미답변</span>'
+      : r.resolved ? '<span style="color:var(--ok,#2b8a3e);">✅ 처리</span>'
+      : '<span style="color:var(--text3);">· 응답</span>';
+    const args = r.toolArgs ? `<div style="font-size:10.5px;color:var(--text3);margin-top:2px;font-family:ui-monospace,monospace;">${_aiEsc(JSON.stringify(r.toolArgs))}</div>` : '';
+    return `<tr>
+      <td class="td-dim" style="white-space:nowrap;font-variant-numeric:tabular-nums;">${_aiqFmtTime(r.createdAt)}</td>
+      <td style="white-space:nowrap;">${_aiEsc(r.userName || '—')}<div style="font-size:10px;color:var(--text3);">${_aiEsc([r.bonbu, r.dept].filter(Boolean).join(' '))}</div></td>
+      <td style="min-width:220px;">${_aiEsc(r.question || '')}${args}</td>
+      <td class="td-dim" style="white-space:nowrap;">${_aiEsc(r.toolCalled || '—')}</td>
+      <td style="white-space:nowrap;">${status}</td>
+    </tr>`;
+  }).join('') : `<tr><td colspan="5" style="text-align:center;color:var(--text3);padding:40px;">${total === 0 ? '아직 질의 로그가 없습니다.' : '조건에 맞는 로그가 없습니다.'}</td></tr>`;
+
+  const table = `
+    <div class="table-card">
+      <div class="tbl-wrap" style="overflow-x:auto;">
+        <table>
+          <thead><tr>
+            <th>시각</th><th>사용자</th><th>질문</th><th>도구</th><th>상태</th>
+          </tr></thead>
+          <tbody>${body}</tbody>
+        </table>
+      </div>
+    </div>`;
+
+  host.innerHTML = bar + table;
+
+  document.getElementById('aiq-scope').onchange = e => { _aiqFilter.scope = e.target.value; _aiqDraw(); };
+  document.getElementById('aiq-user').onchange = e => { _aiqFilter.user = e.target.value; _aiqDraw(); };
+  document.getElementById('aiq-q').oninput = e => { _aiqFilter.q = e.target.value; _aiqDraw(); };
+  document.getElementById('aiq-reset').onclick = () => { _aiqFilter.scope = 'all'; _aiqFilter.user = ''; _aiqFilter.q = ''; _aiqDraw(); };
+  document.getElementById('aiq-refresh').onclick = () => _aiqRenderScreen();
+  // 검색 입력 후 재렌더되면 포커스가 날아가니 복원
+  const qEl = document.getElementById('aiq-q');
+  if (qEl && _aiqFilter.q) { qEl.focus(); qEl.setSelectionRange(qEl.value.length, qEl.value.length); }
+}
