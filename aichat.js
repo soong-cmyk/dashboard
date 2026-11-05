@@ -342,7 +342,7 @@ function _aiSeed() {
   d.innerHTML = `<div class="aic-a">안녕하세요 👋 저는 <b>캠페인·정산 데이터를 조회·집계</b>해 답하는 도우미예요. 이런 걸 물어볼 수 있어요:
     <div style="margin-top:9px;display:flex;flex-direction:column;gap:8px;">
       <div><b>📊 숫자 집계</b> — 취급고·대행료·매출·마진·발송량 등을 본부/팀/월/광고주/매체/상품별로<br><span class="mut">예: "10월 1본부 CPA 취급고", "르노 월별 마진 추이", "매체별 매출"</span></div>
-      <div><b>📋 캠페인 목록</b> — 조건에 맞는 캠페인 명단<br><span class="mut">예: "성과 안 넣은 캠페인", "온리원 10월 캠페인", "서동국 담당 캠페인"</span></div>
+      <div><b>📋 캠페인 목록</b> — 조건에 맞는 캠페인 명단<br><span class="mut">예: "성과 안 넣은 캠페인", "온리원 10월 캠페인", "ㅇㅇㅇ 담당 캠페인"</span></div>
       <div><b>🔍 캠페인 상세</b> — 개별 캠페인의 성과지표·발송문구·문구 속 링크<br><span class="mut">예: "이 캠페인 랜딩 링크 알려줘", "이 캠페인 성과 어때?"</span></div>
       <div><b>💡 성과 원인 추정</b> — 동종 평균과 비교한 가설<br><span class="mut">단, 사실이 아닌 데이터 기반 추정이에요(소재·시장 등 DB 밖 원인은 모름)</span></div>
     </div>
