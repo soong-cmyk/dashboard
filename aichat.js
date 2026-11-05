@@ -167,6 +167,7 @@ function _aiLog(d) {
       bonbu: (typeof currentUser !== 'undefined' && currentUser?.bonbu) || null,
       dept: (typeof currentUser !== 'undefined' && currentUser?.dept) || null,
       question: d.question || '',
+      answer: d.answer || null,
       conversationId: _aiConvId, turnIndex: _aiTurn++,
       toolCalled: d.toolCalled || null,
       toolArgs: d.toolArgs ? JSON.parse(JSON.stringify(d.toolArgs)) : null,
@@ -214,12 +215,14 @@ async function _aiRun(userText) {
       continue;
     }
 
-    const text = (content || []).filter(b => b.type === 'text').map(b => b.text).join('\n').trim();
-    _aiLog({ question: userText, toolCalled: lastTool, toolArgs: lastArgs, resolved: !!lastTool, noToolMatch: !lastTool, tokensIn: tin, tokensOut: tout });
-    return text || '답을 만들지 못했어요. 질문을 조금 더 구체적으로(광고주·월·상품 등) 바꿔서 다시 시도해주세요.';
+    let text = (content || []).filter(b => b.type === 'text').map(b => b.text).join('\n').trim();
+    if (!text) text = '답을 만들지 못했어요. 질문을 조금 더 구체적으로(광고주·월·상품 등) 바꿔서 다시 시도해주세요.';
+    _aiLog({ question: userText, answer: text, toolCalled: lastTool, toolArgs: lastArgs, resolved: !!lastTool, noToolMatch: !lastTool, tokensIn: tin, tokensOut: tout });
+    return text;
   }
-  _aiLog({ question: userText, toolCalled: lastTool, toolArgs: lastArgs, error: 'loop-limit' });
-  return '응답을 완성하지 못했어요. 질문을 조금 더 구체적으로 해주세요.';
+  const loopMsg = '응답을 완성하지 못했어요. 질문을 조금 더 구체적으로 해주세요.';
+  _aiLog({ question: userText, answer: loopMsg, toolCalled: lastTool, toolArgs: lastArgs, error: 'loop-limit' });
+  return loopMsg;
 }
 
 /* ───────────────────────────── 위젯 UI ───────────────────────────── */
@@ -413,8 +416,10 @@ function _aiInit() {
     const chat = document.getElementById('aic-chat');
     if (!launch || !chat) return;
     const loggedIn = (typeof currentUser !== 'undefined' && !!currentUser);
-    if (!loggedIn) { launch.style.display = 'none'; chat.style.display = 'none'; return; }
-    if (chat.style.display !== 'flex' && launch.style.display === 'none') launch.style.display = 'flex';
+    const chatOpen = chat.style.display === 'flex';
+    if (!loggedIn) { launch.style.display = 'none'; if (chatOpen) chat.style.display = 'none'; return; }
+    // 로그인 + 챗 닫힘이면 항상 아이콘 노출(인라인 style 초기값 '' 때문에 안 뜨던 버그 수정)
+    launch.style.display = chatOpen ? 'none' : 'flex';
   }, 1200);
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', _aiInit);
@@ -494,7 +499,7 @@ function _aiqDraw() {
       : r.resolved ? '<span style="color:var(--ok,#2b8a3e);">✅ 처리</span>'
       : '<span style="color:var(--text3);">· 응답</span>';
     const args = r.toolArgs ? `<div style="font-size:10.5px;color:var(--text3);margin-top:2px;font-family:ui-monospace,monospace;">${_aiEsc(JSON.stringify(r.toolArgs))}</div>` : '';
-    return `<tr>
+    return `<tr data-aiqid="${_aiEsc(r.id)}" style="cursor:pointer;">
       <td class="td-dim" style="white-space:nowrap;font-variant-numeric:tabular-nums;">${_aiqFmtTime(r.createdAt)}</td>
       <td style="white-space:nowrap;">${_aiEsc(r.userName || '—')}<div style="font-size:10px;color:var(--text3);">${_aiEsc([r.bonbu, r.dept].filter(Boolean).join(' '))}</div></td>
       <td style="min-width:220px;">${_aiEsc(r.question || '')}${args}</td>
@@ -522,7 +527,44 @@ function _aiqDraw() {
   document.getElementById('aiq-q').oninput = e => { _aiqFilter.q = e.target.value; _aiqDraw(); };
   document.getElementById('aiq-reset').onclick = () => { _aiqFilter.scope = 'all'; _aiqFilter.user = ''; _aiqFilter.q = ''; _aiqDraw(); };
   document.getElementById('aiq-refresh').onclick = () => _aiqRenderScreen();
+  host.querySelectorAll('tr[data-aiqid]').forEach(tr => tr.onclick = () => _aiqOpenDetail(tr.dataset.aiqid));
   // 검색 입력 후 재렌더되면 포커스가 날아가니 복원
   const qEl = document.getElementById('aiq-q');
   if (qEl && _aiqFilter.q) { qEl.focus(); qEl.setSelectionRange(qEl.value.length, qEl.value.length); }
 }
+
+// 행 클릭 → 질문·답변·메타 상세 모달 (답변이 잘 됐는지 확인용)
+function _aiqOpenDetail(id) {
+  const r = _aiqRows.find(x => x.id === id);
+  if (!r) return;
+  let ov = document.getElementById('aiq-detail-modal');
+  if (!ov) { ov = document.createElement('div'); ov.className = 'modal-overlay'; ov.id = 'aiq-detail-modal'; ov.style.zIndex = '9100'; document.body.appendChild(ov); }
+  const status = r.error ? `<span style="color:var(--warn);">⚠️ 오류 (${_aiEsc(r.error)})</span>`
+    : r.noToolMatch ? '<span style="color:var(--warn);font-weight:700;">🔴 미답변(도구 미사용)</span>'
+    : r.resolved ? '<span style="color:var(--ok,#2b8a3e);">✅ 도구로 처리</span>' : '· 응답';
+  const metaRow = (k, v) => `<div style="display:flex;gap:10px;font-size:12px;padding:3px 0;"><span style="color:var(--text3);min-width:68px;flex-shrink:0;">${k}</span><span style="color:var(--text);word-break:break-all;">${v}</span></div>`;
+  const answerHtml = r.answer
+    ? `<div style="font-size:13px;line-height:1.65;color:var(--text);background:var(--surface2);border:1px solid var(--border);border-left:3px solid var(--accent);border-radius:7px;padding:12px 14px;white-space:pre-wrap;">${_aiFmt(r.answer)}</div>`
+    : `<div style="font-size:12px;color:var(--text3);padding:12px 14px;background:var(--surface2);border:1px dashed var(--border2);border-radius:7px;">이 질문은 답변 저장 기능 추가 전에 기록되어 답변 내용이 없습니다.</div>`;
+  ov.innerHTML = `
+    <div class="modal" style="width:620px;max-width:96vw;">
+      <div class="modal-head"><span class="modal-title">💬 질의 상세</span><button class="modal-close" onclick="_aiqCloseDetail()">✕</button></div>
+      <div class="modal-body" style="max-height:70vh;overflow-y:auto;background:var(--bg);">
+        <div style="margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid var(--border);">
+          ${metaRow('사용자', `${_aiEsc(r.userName || '—')} <span style="color:var(--text3);font-size:11px;">${_aiEsc([r.bonbu, r.dept].filter(Boolean).join(' '))}</span>`)}
+          ${metaRow('시각', _aiEsc(r.createdAt || ''))}
+          ${metaRow('도구', _aiEsc(r.toolCalled || '— (도구 미사용)'))}
+          ${r.toolArgs ? metaRow('조건', `<span style="font-family:ui-monospace,monospace;font-size:11px;">${_aiEsc(JSON.stringify(r.toolArgs))}</span>`) : ''}
+          ${metaRow('상태', status)}
+          ${metaRow('토큰', `입력 ${r.tokensIn || 0} · 출력 ${r.tokensOut || 0}`)}
+        </div>
+        <div style="font-size:11px;font-weight:700;color:var(--text3);letter-spacing:.04em;text-transform:uppercase;margin-bottom:5px;">질문</div>
+        <div style="font-size:13.5px;font-weight:600;margin-bottom:16px;">${_aiEsc(r.question || '')}</div>
+        <div style="font-size:11px;font-weight:700;color:var(--text3);letter-spacing:.04em;text-transform:uppercase;margin-bottom:5px;">AI 답변</div>
+        ${answerHtml}
+      </div>
+      <div class="modal-foot"><button class="btn btn-primary" onclick="_aiqCloseDetail()">닫기</button></div>
+    </div>`;
+  ov.style.display = 'flex';
+}
+function _aiqCloseDetail() { const ov = document.getElementById('aiq-detail-modal'); if (ov) ov.style.display = 'none'; }
