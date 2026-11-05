@@ -1,6 +1,11 @@
 # AI 데이터 질의 챗봇 — 설계
 
-자연어로 캠페인·정산 데이터를 묻는 **tool-calling 챗봇**. 상태: 설계 합의, 미구현(2026-11-05).
+자연어로 캠페인·정산 데이터를 묻는 **tool-calling 챗봇**.
+
+**구현 현황(2026-11-05):** 1차 구현 완료·미배포.
+- Functions `aiQuery`(dashboard-functions, 커밋 478a429) / 클라 `aichat.js`+`index.html`(커밋 d429997).
+- 도구 **3종 노출**: `queryCampaigns`·`listCampaigns`·`getCampaign`. **`queryTax`는 다음 단계로 보류**(세금계산서 공급가액 기준이 아직 미결 — `project_tax_supply_basis`. 금액 틀릴 위험이라 뺌).
+- **배포 전 필요:** ① `firebase functions:secrets:set ANTHROPIC_API_KEY` ② functions 배포 ③ 대시보드 Netlify 수동 배포.
 
 > 핵심 한 줄: **AI는 "어떤 집계함수를 어떤 조건으로 부를지"만 판단하고, 숫자 계산은 기존 검증 함수가 한다.** → 정산탭과 100% 일치, 금액 환각 불가.
 
