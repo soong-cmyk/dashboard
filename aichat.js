@@ -13,6 +13,7 @@ let _aiMessages = [];                 // Anthropic 포맷 대화(사용자/어�
 let _aiConvId = _aiNewConvId();
 let _aiTurn = 0;
 let _aiBusy = false;
+let _aiAutoTried = false;             // 최초 로그인 1회 자동 열기 시도 여부(세션 내)
 const _AI_WINDOW_TURNS = 5;           // 슬라이딩 윈도우: 최근 N개 사용자 텍스트 턴만 유지
 
 function _aiNewConvId() { return 'conv_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6); }
@@ -133,6 +134,8 @@ function _aiToolGetCampaign(a) {
   const amt = _stlAmt(c);
   const msg = c.msgFinal || c.msg || '';
   const links = msg.match(/https?:\/\/[^\s"'<>]+/g) || [];
+  // 토큰 절감: 링크는 이미 추출링크로 따로 주므로, 긴 발송문구는 1000자에서 자른다(대개 그 안에 다 들어감)
+  const msgOut = msg.length > 1000 ? msg.slice(0, 1000) + '…(이하 생략)' : msg;
   return {
     id: c.id, 캠페인: _cName(c), 상품: c.product, 발송일: c.date || null, 종료일: c.dateEnd || null,
     담당: c.ops || null, 광고주: c.seller || c.adv || null, 브랜드: c.content || null, 매체: c.media || null,
@@ -141,7 +144,7 @@ function _aiToolGetCampaign(a) {
     타겟조건: c.target || null,
     취급고: Math.round(_campTurnover(c)), 대행료: Math.round(amt.agFee || 0), 매출: Math.round(_campNetSales(c)), 마진: Math.round(amt.prf || 0),
     성과입력완료: _stlPerfEntered(c),
-    발송문구: msg || null, 추출링크: links,
+    발송문구: msgOut || null, 추출링크: links,
   };
 }
 
@@ -284,7 +287,7 @@ function _aiBuild() {
   const launch = document.createElement('button');
   launch.className = 'aic-launch';
   launch.id = 'aic-launch';
-  launch.title = '데이터 질문';
+  launch.title = '대시보드 Assistant (beta)';
   launch.innerHTML = '✦<span class="aic-dot" id="aic-dot"></span>';
   launch.onclick = _aiOpen;
   document.body.appendChild(launch);
@@ -295,7 +298,7 @@ function _aiBuild() {
   chat.innerHTML = `
     <div class="aic-head">
       <span class="ic">✦</span>
-      <div><div class="t">데이터 질문</div><div class="s">캠페인·정산 조회</div></div>
+      <div><div class="t">대시보드 Assistant (beta)</div><div class="s">캠페인·정산 조회</div></div>
       <div class="sp">
         <button class="aic-hbtn" id="aic-new">+ 새 대화</button>
         <button class="aic-hbtn" id="aic-min">—</button>
@@ -418,6 +421,13 @@ function _aiInit() {
     const loggedIn = (typeof currentUser !== 'undefined' && !!currentUser);
     const chatOpen = chat.style.display === 'flex';
     if (!loggedIn) { launch.style.display = 'none'; if (chatOpen) chat.style.display = 'none'; return; }
+    // 최초 로그인(이 브라우저에서 처음)엔 챗을 한 번 열어 사용법을 보여준다 — 프로젝트일지 온보딩과 동일 패턴.
+    if (!_aiAutoTried) {
+      _aiAutoTried = true;
+      let seen = false;
+      try { seen = !!localStorage.getItem('_aicSeen'); } catch (e) {}
+      if (!seen) { try { localStorage.setItem('_aicSeen', '1'); } catch (e) {} _aiOpen(); return; }
+    }
     // 로그인 + 챗 닫힘이면 항상 아이콘 노출(인라인 style 초기값 '' 때문에 안 뜨던 버그 수정)
     launch.style.display = chatOpen ? 'none' : 'flex';
   }, 1200);
