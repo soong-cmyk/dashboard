@@ -175,6 +175,8 @@ function _aiLog(d) {
       toolCalled: d.toolCalled || null,
       toolArgs: d.toolArgs ? JSON.parse(JSON.stringify(d.toolArgs)) : null,
       resolved: !!d.resolved, noToolMatch: !!d.noToolMatch,
+      // '미답변'은 '도구 안 씀'이 아니라 봇이 실제로 못 답한 경우 — 프롬프트가 답변불가 시 붙이는 '📝' 마커로 판정
+      unanswered: (d.answer || '').includes('📝'),
       tokensIn: d.tokensIn || 0, tokensOut: d.tokensOut || 0,
       error: d.error || null,
       createdAt: new Date().toISOString(), logDate: new Date().toISOString().slice(0, 10),
@@ -287,7 +289,7 @@ function _aiBuild() {
   const launch = document.createElement('button');
   launch.className = 'aic-launch';
   launch.id = 'aic-launch';
-  launch.title = '대시보드 Assistant (beta)';
+  launch.title = '캠페인 Assistant (beta)';
   launch.innerHTML = '✦<span class="aic-dot" id="aic-dot"></span>';
   launch.onclick = _aiOpen;
   document.body.appendChild(launch);
@@ -298,7 +300,7 @@ function _aiBuild() {
   chat.innerHTML = `
     <div class="aic-head">
       <span class="ic">✦</span>
-      <div><div class="t">대시보드 Assistant (beta)</div><div class="s">캠페인·정산 조회</div></div>
+      <div><div class="t">캠페인 Assistant (beta)</div><div class="s">캠페인·정산 조회</div></div>
       <div class="sp">
         <button class="aic-hbtn" id="aic-new">+ 새 대화</button>
         <button class="aic-hbtn" id="aic-min">—</button>
@@ -468,15 +470,23 @@ async function _aiqRenderScreen() {
   _aiqDraw();
 }
 
+// '미답변' 판정: 봇이 도구를 썼냐가 아니라 '실제로 못 답했냐'. 프롬프트가 답변불가 시 붙이는 '📝' 마커로 본다.
+// (신규 로그엔 unanswered 필드가 있고, 그 전 로그는 답변 본문으로 재판정, 아주 옛 로그는 noToolMatch로 폴백)
+function _aiqUnanswered(r) {
+  if (typeof r.unanswered === 'boolean') return r.unanswered;
+  if (r.answer) return r.answer.includes('📝');
+  return !!r.noToolMatch;
+}
+
 function _aiqDraw() {
   const host = document.getElementById('aiq-screen');
   if (!host) return;
   const users = [...new Set(_aiqRows.map(r => r.userName).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ko'));
   const total = _aiqRows.length;
-  const unanswered = _aiqRows.filter(r => r.noToolMatch).length;
+  const unanswered = _aiqRows.filter(_aiqUnanswered).length;
 
   let rows = _aiqRows.slice();
-  if (_aiqFilter.scope === 'unanswered') rows = rows.filter(r => r.noToolMatch);
+  if (_aiqFilter.scope === 'unanswered') rows = rows.filter(_aiqUnanswered);
   if (_aiqFilter.user) rows = rows.filter(r => r.userName === _aiqFilter.user);
   if (_aiqFilter.q) { const q = _aiqFilter.q.toLowerCase(); rows = rows.filter(r => (r.question || '').toLowerCase().includes(q)); }
 
@@ -504,9 +514,9 @@ function _aiqDraw() {
 
   const body = rows.length ? rows.map(r => {
     const status = r.error ? '<span style="color:var(--warn);">⚠️ 오류</span>'
-      : r.noToolMatch ? '<span style="color:var(--warn);font-weight:700;">🔴 미답변</span>'
-      : r.resolved ? '<span style="color:var(--ok,#2b8a3e);">✅ 처리</span>'
-      : '<span style="color:var(--text3);">· 응답</span>';
+      : _aiqUnanswered(r) ? '<span style="color:var(--warn);font-weight:700;">🔴 미답변</span>'
+      : r.toolCalled ? '<span style="color:var(--ok,#2b8a3e);">✅ 처리</span>'
+      : '<span style="color:var(--text3);">💬 응답</span>';
     const args = r.toolArgs ? `<div style="font-size:10.5px;color:var(--text3);margin-top:2px;font-family:ui-monospace,monospace;">${_aiEsc(JSON.stringify(r.toolArgs))}</div>` : '';
     return `<tr data-aiqid="${_aiEsc(r.id)}" style="cursor:pointer;">
       <td class="td-dim" style="white-space:nowrap;font-variant-numeric:tabular-nums;">${_aiqFmtTime(r.createdAt)}</td>
@@ -549,8 +559,8 @@ function _aiqOpenDetail(id) {
   let ov = document.getElementById('aiq-detail-modal');
   if (!ov) { ov = document.createElement('div'); ov.className = 'modal-overlay'; ov.id = 'aiq-detail-modal'; ov.style.zIndex = '9100'; document.body.appendChild(ov); }
   const status = r.error ? `<span style="color:var(--warn);">⚠️ 오류 (${_aiEsc(r.error)})</span>`
-    : r.noToolMatch ? '<span style="color:var(--warn);font-weight:700;">🔴 미답변(도구 미사용)</span>'
-    : r.resolved ? '<span style="color:var(--ok,#2b8a3e);">✅ 도구로 처리</span>' : '· 응답';
+    : _aiqUnanswered(r) ? '<span style="color:var(--warn);font-weight:700;">🔴 미답변(기록됨)</span>'
+    : r.toolCalled ? '<span style="color:var(--ok,#2b8a3e);">✅ 도구로 처리</span>' : '<span style="color:var(--text3);">💬 응답</span>';
   const metaRow = (k, v) => `<div style="display:flex;gap:10px;font-size:12px;padding:3px 0;"><span style="color:var(--text3);min-width:68px;flex-shrink:0;">${k}</span><span style="color:var(--text);word-break:break-all;">${v}</span></div>`;
   const answerHtml = r.answer
     ? `<div style="font-size:13px;line-height:1.65;color:var(--text);background:var(--surface2);border:1px solid var(--border);border-left:3px solid var(--accent);border-radius:7px;padding:12px 14px;white-space:pre-wrap;">${_aiFmt(r.answer)}</div>`
