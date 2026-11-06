@@ -5036,7 +5036,11 @@ async function plSaveLog() {
     _plDraft = { blocks: [] };
     closeModal('pl-modal-write');
     toast(`✓ 일지 ${savedDocs.length}건 저장되었습니다`, 'ok');
-    plSwitchTab('lognew'); // plRenderLogNewTab()만 부르면 탭 버튼 활성화 표시가 안 바뀌어서 실제 탭과 어긋남
+    // 저장 후 '일지' 탭으로 튕기지 않고 보던 화면을 그대로 유지한다(2026-11-06, 사용자 요청).
+    // plRenderActiveTab()은 현재 PL_STATE.tab(+상세화면 상태)을 그대로 다시 그리므로,
+    // 방금 저장한 일지가 그 뷰에 반영되면서도 작성 전 보던 맥락에서 벗어나지 않는다.
+    // 탭이 바뀌지 않으니 탭 버튼 활성화 표시도 손댈 필요가 없다.
+    plRenderActiveTab();
   } catch (e) {
     console.error('[projectlog] 저장 실패', e);
     toast('저장 중 오류가 발생했습니다', 'err');
