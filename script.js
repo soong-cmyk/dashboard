@@ -8666,6 +8666,84 @@ function _kpiOpenCellCamps(company, brandKey, year, ym, metric) {
   openModal('modalKpiCellCamps');
 }
 
+// '본부 귀속' 칸 드릴다운 — 그 본부의 '본부 귀속' 버킷에 뭐가/왜 들었는지(매출귀속 설정 vs 팀없는 담당자)
+// 매출처·브랜드·사유별로 보여준다. 매출귀속을 '삼성생명만'으로 할지 '매출처 전체'로 할지 판단용.
+function _kpiOpenRevBucket(bonbu) {
+  const year = _kpiYear;
+  const camps = DATA.filter(c => {
+    if (c.status === '삭제') return false;
+    if (!_campKpiMonth(c).startsWith(year)) return false;
+    const u = _campKpiUser(c);
+    return u && u.bonbu === bonbu && _kpiTeamOf(u) === KPI_HOUSE_TEAM;
+  });
+  const won = v => (v || 0).toLocaleString('ko-KR') + '원';
+  const groups = new Map();
+  camps.forEach(c => {
+    const company = c.seller || c.adv || '(미상)';
+    const brand = c.content || '(브랜드 미지정)';
+    const ov = _campRevBonbuOverride(c);
+    let reason, rSort;
+    if (ov) {
+      const sl = SELLER_DATA.find(s => s.company === (c.seller || c.adv));
+      const brandRule = sl && Array.isArray(sl.revBonbu) && sl.revBonbu.some(s => s && s.ym && s.bonbu && s.brand === (c.content || ''));
+      reason = brandRule ? '📌 매출귀속(브랜드 지정)' : '📌 매출귀속(매출처 전체)';
+      rSort = 0;
+    } else {
+      const uu = USERS.find(x => x.name === (c.ops || ''));
+      reason = `👤 팀없는 담당자${uu ? `(${uu.bonbu || '?'})` : ''}`;
+      rSort = 1;
+    }
+    const key = company + '|' + brand + '|' + reason;
+    const g = groups.get(key) || { company, brand, reason, rSort, ops: new Set(), cnt: 0, turn: 0, net: 0 };
+    if (c.ops) g.ops.add(c.ops);
+    g.cnt++; g.turn += _campTurnover(c); g.net += _campNetSales(c);
+    groups.set(key, g);
+  });
+  const list = [...groups.values()].sort((a, b) => a.rSort - b.rSort || a.company.localeCompare(b.company, 'ko') || a.brand.localeCompare(b.brand, 'ko'));
+  const totTurn = list.reduce((s, g) => s + g.turn, 0), totNet = list.reduce((s, g) => s + g.net, 0), totCnt = list.reduce((s, g) => s + g.cnt, 0);
+
+  const titleEl = document.getElementById('kpiCellCampsTitle');
+  if (titleEl) titleEl.textContent = `${bonbu} · 본부 귀속 내역 — ${year}년 (VAT 별도)`;
+  const th = 'padding:7px 10px;border:1px solid var(--border);background:var(--surface2);font-size:11px;color:var(--text2);font-weight:600;white-space:nowrap;';
+  const td = 'padding:7px 10px;border:1px solid var(--border);font-size:12px;white-space:nowrap;';
+  let html;
+  if (!list.length) {
+    html = '<div style="text-align:center;padding:28px;color:var(--text3);font-size:13px;">이 본부에 귀속된 매출이 없습니다.</div>';
+  } else {
+    const rows = list.map(g => `<tr>
+      <td style="${td}">${_escHtml(g.company)}</td>
+      <td style="${td}">${_escHtml(g.brand)}</td>
+      <td style="${td}">${_escHtml(g.reason)}</td>
+      <td style="${td}">${_escHtml([...g.ops].join(', ') || '—')}</td>
+      <td style="${td}text-align:right;">${g.cnt}</td>
+      <td style="${td}text-align:right;color:var(--text2);">${won(g.turn)}</td>
+      <td style="${td}text-align:right;font-weight:600;">${won(g.net)}</td>
+    </tr>`).join('');
+    html = `<div style="font-size:12px;color:var(--text2);padding:12px 0 10px;">총 <b>${totCnt}</b>건 · 취급고 <b>${won(totTurn)}</b> · 매출 <b>${won(totNet)}</b><br><span style="color:var(--text3);font-size:11px;">📌 매출귀속 설정분 / 👤 팀없는 담당자(본부장·실장 등) 매출</span></div>
+      <div style="overflow-x:auto;"><table style="border-collapse:collapse;width:100%;">
+        <thead><tr>
+          <th style="${th}text-align:left;">매출처</th>
+          <th style="${th}text-align:left;">브랜드</th>
+          <th style="${th}text-align:left;">사유</th>
+          <th style="${th}text-align:left;">운영 담당자</th>
+          <th style="${th}text-align:right;">캠페인수</th>
+          <th style="${th}text-align:right;">취급고</th>
+          <th style="${th}text-align:right;">매출</th>
+        </tr></thead>
+        <tbody>${rows}</tbody>
+        <tfoot><tr>
+          <td style="${td}font-weight:700;background:var(--surface2);" colspan="4">합계</td>
+          <td style="${td}font-weight:700;text-align:right;background:var(--surface2);">${totCnt}</td>
+          <td style="${td}font-weight:700;text-align:right;background:var(--surface2);color:var(--text2);">${won(totTurn)}</td>
+          <td style="${td}font-weight:700;text-align:right;background:var(--surface2);">${won(totNet)}</td>
+        </tr></tfoot>
+      </table></div>`;
+  }
+  const bodyEl = document.getElementById('kpiCellCampsBody');
+  if (bodyEl) bodyEl.innerHTML = html;
+  openModal('modalKpiCellCamps');
+}
+
 /** 정산 동적 필터 드롭다운 채우기 (매출처·담당자·본부·팀) */
 function _stlPopulateDynFilters() {
   // 광고주/대행사 — 본부/팀·담당자 선택 시 해당 범위 캠페인의 광고주만 표시
@@ -14856,7 +14934,9 @@ function renderKpiOrgTable(targetId, orgFilterOverride) {
       const validTRates = _KPI_MONTHS.map(m => tClientRate[m]).filter(r => r != null);
       const totTClientRate = validTRates.length ? Math.round(validTRates.reduce((s, r) => s + r, 0) / validTRates.length) : null;
 
-      const teamLabel = _escHtml(t.name);
+      const teamLabel = (t.name === KPI_HOUSE_TEAM)
+        ? `<span style="color:var(--accent);cursor:pointer;font-weight:600;" title="본부 귀속 내역 보기" onclick="_kpiOpenRevBucket('${_escHtml(t.bonbuName)}')">${_escHtml(t.name)} 🔍</span>`
+        : _escHtml(t.name);
 
       const actCell = (col, vals = acts) => {
         if (col.startsWith('Q')) return isFutureQ(col) ? `<td style="${tdQ}">${nd}</td>` : `<td style="${tdQ}">${_fmtKpi(qSum(vals,col))}</td>`;
