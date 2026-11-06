@@ -7590,7 +7590,7 @@ function renderSellerList() {
       (s.brands || []).forEach(b => {
         rows += `<tr onclick="openSellerModal(${i})" style="background:var(--surface2);cursor:pointer;">
           <td></td><td></td>
-          <td style="padding-left:20px;font-size:12px;color:var(--text2);">└ ${_plHighlight(b.name||b, q)}${b.cat?`<span style="color:var(--text3);margin-left:4px;">(${b.cat})</span>`:''}</td>
+          <td style="padding-left:20px;font-size:12px;color:var(--text2);">└ ${_plHighlight(b.name||b, q)}${b.cat?`<span style="color:var(--text3);margin-left:4px;">(${b.cat})</span>`:''}${_sellerBrandRevBadge(s, b.name||b)}</td>
           <td></td><td></td>
         </tr>`;
       });
@@ -7617,7 +7617,7 @@ function renderSellerList() {
       (s.brands || []).forEach(b => {
         advRows += `<tr onclick="openSellerModal(${i})" style="background:var(--surface2);cursor:pointer;">
           <td></td>
-          <td style="padding-left:20px;font-size:12px;color:var(--text2);">└ ${_escHtml(b.name||b)}${b.cat?`<span style="color:var(--text3);margin-left:4px;">(${b.cat})</span>`:''}</td>
+          <td style="padding-left:20px;font-size:12px;color:var(--text2);">└ ${_escHtml(b.name||b)}${b.cat?`<span style="color:var(--text3);margin-left:4px;">(${b.cat})</span>`:''}${_sellerBrandRevBadge(s, b.name||b)}</td>
           <td></td>
         </tr>`;
       });
@@ -7640,7 +7640,7 @@ function renderSellerList() {
       (s.brands || []).forEach(b => {
         labRows += `<tr onclick="openSellerModal(${i})" style="background:var(--surface2);cursor:pointer;">
           <td></td>
-          <td style="padding-left:20px;font-size:12px;color:var(--text2);">└ ${_escHtml(b.name||b)}${b.cat?`<span style="color:var(--text3);margin-left:4px;">(${b.cat})</span>`:''}</td>
+          <td style="padding-left:20px;font-size:12px;color:var(--text2);">└ ${_escHtml(b.name||b)}${b.cat?`<span style="color:var(--text3);margin-left:4px;">(${b.cat})</span>`:''}${_sellerBrandRevBadge(s, b.name||b)}</td>
           <td></td><td></td>
         </tr>`;
       });
@@ -7663,7 +7663,7 @@ function renderSellerList() {
       (s.brands || []).forEach(b => {
         agencyRows += `<tr onclick="openSellerModal(${i})" style="background:var(--surface2);cursor:pointer;">
           <td></td>
-          <td style="padding-left:20px;font-size:12px;color:var(--text2);">└ ${_escHtml(b.name||b)}${b.cat?`<span style="color:var(--text3);margin-left:4px;">(${b.cat})</span>`:''}</td>
+          <td style="padding-left:20px;font-size:12px;color:var(--text2);">└ ${_escHtml(b.name||b)}${b.cat?`<span style="color:var(--text3);margin-left:4px;">(${b.cat})</span>`:''}${_sellerBrandRevBadge(s, b.name||b)}</td>
           <td></td><td></td>
         </tr>`;
       });
@@ -7719,7 +7719,7 @@ function openSellerModal(idx, defaultType) {
   const d = {type: defaultType || '광고주', company:'', agrate:0, brands:[]};
   const s = idx != null ? SELLER_DATA[idx] : d;
   sellerBrands = (s.brands || []).map(b => ({ name: b.name || b, cat: b.cat || '', contractYm: b.contractYm || '', _origName: b.name || b }));
-  sellerRevBonbu = (s.revBonbu || []).map(x => ({ ym: x.ym || '', bonbu: x.bonbu || '' }));
+  sellerRevBonbu = (s.revBonbu || []).map(x => ({ brand: x.brand || '', ym: x.ym || '', bonbu: x.bonbu || '' }));
   document.getElementById('sel-title').textContent = idx != null ? '매출처 수정' : '매출처 등록';
   document.getElementById('sel-del-btn').style.display = idx != null ? '' : 'none';
   document.getElementById('sel-type').value    = s.type || defaultType || '광고주';
@@ -7810,24 +7810,27 @@ function renderSellerRevBonbu() {
     return;
   }
   const bonbus = ORG_STRUCTURE.map(o => o.bonbu);
-  const segs = sellerRevBonbu.slice().sort((a, b) => (a.ym || '').localeCompare(b.ym || ''));
+  const segs = sellerRevBonbu.slice().sort((a, b) => (a.brand || '').localeCompare(b.brand || '', 'ko') || (a.ym || '').localeCompare(b.ym || ''));
   // 정렬된 순서로 다시 저장(인덱스 핸들러가 정렬 결과를 가리키게)
   sellerRevBonbu = segs;
+  const brandOpts = (seg) => `<option value="" ${!seg.brand ? 'selected' : ''}>(매출처 전체)</option>` +
+    sellerBrands.map(b => `<option value="${_escHtml(b.name)}" ${seg.brand === b.name ? 'selected' : ''}>${_escHtml(b.name)}</option>`).join('');
   el.innerHTML = segs.map((seg, i) => canEdit ? `
     <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px;">
-      <input type="month" max="9999-12" class="form-input" value="${_escHtml(seg.ym || '')}" onchange="sellerRevBonbu[${i}].ym=this.value;" style="width:140px;">
-      <span style="color:var(--text3);font-size:12px;flex-shrink:0;">부터</span>
-      <select class="form-sel" onchange="sellerRevBonbu[${i}].bonbu=this.value;" style="flex:1;">
+      <select class="form-sel" onchange="sellerRevBonbu[${i}].brand=this.value;" style="width:130px;flex-shrink:0;">${brandOpts(seg)}</select>
+      <input type="month" max="9999-12" class="form-input" value="${_escHtml(seg.ym || '')}" onchange="sellerRevBonbu[${i}].ym=this.value;" style="width:120px;flex-shrink:0;">
+      <span style="color:var(--text3);font-size:12px;flex-shrink:0;">→</span>
+      <select class="form-sel" onchange="sellerRevBonbu[${i}].bonbu=this.value;" style="flex:1;min-width:70px;">
         ${bonbus.map(b => `<option value="${_escHtml(b)}" ${seg.bonbu === b ? 'selected' : ''}>${_escHtml(b)}</option>`).join('')}
       </select>
       <span style="cursor:pointer;color:var(--text2);font-size:14px;flex-shrink:0;" title="삭제" onclick="removeSellerRevSeg(${i})">×</span>
     </div>` : `
-    <div style="font-size:12.5px;padding:3px 2px;color:var(--text2);">${_escHtml(seg.ym || '—')} 부터 → <b style="color:var(--text);">${_escHtml(seg.bonbu || '—')}</b></div>`).join('');
+    <div style="font-size:12.5px;padding:3px 2px;color:var(--text2);"><b style="color:var(--text);">${_escHtml(seg.brand || '매출처 전체')}</b> · ${_escHtml(seg.ym || '—')}부터 → <b style="color:var(--text);">${_escHtml(seg.bonbu || '—')}</b></div>`).join('');
 }
 function addSellerRevSeg() {
   if (!_sellerRevCanEdit()) return;
   const bonbus = ORG_STRUCTURE.map(o => o.bonbu);
-  sellerRevBonbu.push({ ym: '', bonbu: bonbus[0] || '' });
+  sellerRevBonbu.push({ brand: (sellerBrands[0] && sellerBrands[0].name) || '', ym: '', bonbu: bonbus[0] || '' });
   renderSellerRevBonbu();
 }
 function removeSellerRevSeg(i) {
@@ -7835,13 +7838,24 @@ function removeSellerRevSeg(i) {
   sellerRevBonbu.splice(i, 1);
   renderSellerRevBonbu();
 }
-// 매출처 목록에서 회사명 옆에 붙는 '매출귀속본부' 뱃지 (현재 적용값 = 가장 최근 구간)
+function _revPill(bonbu, title) {
+  return ` <span style="display:inline-block;font-size:10px;font-weight:700;padding:1px 7px;border-radius:10px;background:var(--accent-light);color:var(--accent);vertical-align:middle;" title="${_escHtml(title || '매출귀속본부')}">💰${_escHtml(bonbu)}</span>`;
+}
+// 회사명 옆 뱃지 — '매출처 전체(브랜드 빈값)' 규칙만 표시(브랜드별 규칙은 브랜드 줄에 따로 표시).
 function _sellerRevBadge(s) {
-  const segs = (s && Array.isArray(s.revBonbu)) ? s.revBonbu.filter(x => x && x.ym && x.bonbu) : [];
-  if (!segs.length) return '';
-  const latest = segs.slice().sort((a, b) => a.ym.localeCompare(b.ym))[segs.length - 1];
-  const more = segs.length > 1 ? `<span style="color:var(--text3);font-size:9px;margin-left:2px;">+${segs.length}</span>` : '';
-  return ` <span style="display:inline-block;font-size:10px;font-weight:700;padding:1px 7px;border-radius:10px;background:var(--accent-light);color:var(--accent);vertical-align:middle;" title="매출귀속본부">💰${_escHtml(latest.bonbu)}${more}</span>`;
+  const wide = (s && Array.isArray(s.revBonbu)) ? s.revBonbu.filter(x => x && x.ym && x.bonbu && !x.brand) : [];
+  if (!wide.length) return '';
+  const latest = wide.slice().sort((a, b) => a.ym.localeCompare(b.ym))[wide.length - 1];
+  return _revPill(latest.bonbu, '매출귀속본부(매출처 전체)');
+}
+// 브랜드 하위 줄 뱃지 — 그 브랜드 전용 규칙 우선, 없으면 매출처 전체 규칙(상속) 표시.
+function _sellerBrandRevBadge(s, brandName) {
+  const all = (s && Array.isArray(s.revBonbu)) ? s.revBonbu.filter(x => x && x.ym && x.bonbu) : [];
+  if (!all.length) return '';
+  const own = all.filter(x => x.brand === brandName);
+  if (!own.length) return ''; // 전체 규칙은 회사 줄에만 표시(중복 방지)
+  const latest = own.slice().sort((a, b) => a.ym.localeCompare(b.ym))[own.length - 1];
+  return _revPill(latest.bonbu, '매출귀속본부');
 }
 
 function addSellerBrand() {
@@ -7877,7 +7891,7 @@ async function saveSeller() {
   }
   const agrate  = +document.getElementById('sel-agrate').value || 0;
   const brandRenames = sellerBrands.filter(b => b._origName && b._origName !== b.name).map(b => ({ old: b._origName, new: b.name }));
-  const revBonbu = sellerRevBonbu.filter(x => x.ym && x.bonbu).sort((a, b) => a.ym.localeCompare(b.ym)).map(x => ({ ym: x.ym, bonbu: x.bonbu }));
+  const revBonbu = sellerRevBonbu.filter(x => x.ym && x.bonbu).sort((a, b) => (a.brand || '').localeCompare(b.brand || '', 'ko') || a.ym.localeCompare(b.ym)).map(x => ({ brand: x.brand || '', ym: x.ym, bonbu: x.bonbu }));
   const obj = { type, company, agrate, brands: sellerBrands.map(b => ({ name: b.name, cat: b.cat, contractYm: b.contractYm || null })), revBonbu };
   const oldObj = sellerEditIdx != null ? Object.assign({}, SELLER_DATA[sellerEditIdx]) : null;
   const oldCompany = oldObj?.company || null;
@@ -13784,17 +13798,23 @@ function _kpiOpsMatch(u, bonbu, team) {
 
 // ── 매출귀속본부 ──────────────────────────────────────────────────────────
 // 매출처관리에서 지정한 '매출 귀속 본부' override. 담당자(운영축)와 분리된 매출 집계축이다.
-// 규칙은 SELLER_DATA[].revBonbu = [{ym:'YYYY-MM', bonbu:'2본부'}, ...] (적용 시작월 이력). 캠페인엔 저장 안 함.
-// 집계 시 캠페인 집행월(CPA는 정산월, _campKpiMonth)이 속한 구간의 본부를 쓴다. KPI/매출현황에만 반영.
-// 층 구조(미래 확장 자리): 캠페인 예외 → 브랜드 예외 → 광고주(매출처) 규칙 → (없으면 담당자 소속 = null).
+// 규칙은 SELLER_DATA[].revBonbu = [{brand, ym:'YYYY-MM', bonbu:'2본부'}, ...] (브랜드별 적용 시작월 이력).
+// brand가 빈값이면 그 매출처 전체에 적용. 캠페인엔 저장 안 함. 집계 시 캠페인 집행월(CPA는 정산월,
+// _campKpiMonth)이 속한 구간의 본부를 쓴다. KPI/매출현황에만 반영.
+// 매칭 우선순위(층 구조): (미래) 캠페인 예외 → 브랜드 전용 규칙 → 매출처 전체 규칙 → (없으면 담당자 소속 = null).
 function _campRevBonbuOverride(c) {
   if (!c) return null;
-  // (미래) 캠페인/브랜드 예외 자리: if (c.revBonbu) return c.revBonbu; 등
+  // (미래) 캠페인 예외 자리: if (c.revBonbu) return c.revBonbu;
   const company = c.seller || c.adv;
   if (!company) return null;
   const sl = SELLER_DATA.find(s => s.company === company);
-  const segs = sl && Array.isArray(sl.revBonbu) ? sl.revBonbu.filter(s => s && s.ym && s.bonbu) : null;
-  if (!segs || !segs.length) return null;
+  const all = sl && Array.isArray(sl.revBonbu) ? sl.revBonbu.filter(s => s && s.ym && s.bonbu) : null;
+  if (!all || !all.length) return null;
+  const brand = c.content || '';
+  const brandSegs = all.filter(s => s.brand && s.brand === brand); // 브랜드 전용 규칙 우선
+  const wideSegs  = all.filter(s => !s.brand);                      // 없으면 매출처 전체 규칙
+  const segs = brandSegs.length ? brandSegs : wideSegs;
+  if (!segs.length) return null;
   const ym = _campKpiMonth(c);
   let pick = null;
   segs.slice().sort((a, b) => a.ym.localeCompare(b.ym)).forEach(s => { if (s.ym <= ym) pick = s; });
