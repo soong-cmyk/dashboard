@@ -148,7 +148,52 @@ function _aiToolGetCampaign(a) {
   };
 }
 
-const _AI_TOOLS = { queryCampaigns: _aiToolQueryCampaigns, listCampaigns: _aiToolListCampaigns, getCampaign: _aiToolGetCampaign };
+// ── 도구 ④: summarizeProjectLogs (프로젝트일지 조회·요약) ──
+// 일지(projectLogs)는 PL_LOGS 구독이 '프로젝트일지 화면'을 열어야 시작되므로, 챗봇을 다른 화면에서
+// 열었을 때 PL_LOGS가 비어있을 수 있다. 그래서 메모리 배열에 기대지 않고 Firestore에서 날짜 범위로
+// 직접 .get() 한다(요청 날짜만 읽어 가벼움). 비동기라 _aiRun 루프가 await로 실행한다.
+async function _aiToolSummarizeProjectLogs(a) {
+  a = a || {};
+  if (!window._db) return { error: '데이터 연결이 안 돼 있어요.' };
+  // 기본 '오늘'은 사용자 로컬(KST) 기준 — 일지 logDate(작성폼이 로컬 날짜로 찍음)와 맞춘다.
+  const d = new Date();
+  const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  let start, end;
+  if (Array.isArray(a.dateRange) && a.dateRange.length === 2) { start = a.dateRange[0]; end = a.dateRange[1]; }
+  else if (a.date) { start = end = a.date; }
+  else { start = end = today; }
+  if (start > end) { const t = start; start = end; end = t; }
+  let snap;
+  try {
+    snap = await window._db.collection('projectLogs')
+      .where('logDate', '>=', start).where('logDate', '<=', end).get();
+  } catch (e) { return { error: String(e?.message || e) }; }
+  let logs = snap.docs.map(x => x.data());
+  if (a.bonbu) logs = logs.filter(l => (l.bonbu || '') === a.bonbu);
+  if (a.team) logs = logs.filter(l => (l.dept || '') === a.team);
+  if (a.writer) logs = logs.filter(l => (l.writer || '') === a.writer);
+  if (a.advertiser) logs = logs.filter(l => (l.seller || '') === a.advertiser);
+  if (a.logType) logs = logs.filter(l => (l.logType || '') === a.logType);
+  if (a.scope) logs = logs.filter(l => (l.scope || '') === a.scope);
+  logs.sort((x, y) => (x.logDate || '').localeCompare(y.logDate || '') || (x.createdAt || '').localeCompare(y.createdAt || ''));
+  const total = logs.length;
+  const limit = Math.min(Math.max(+a.limit || 60, 1), 120);
+  const rows = logs.slice(0, limit).map(l => {
+    const body = (l.detail || []).filter(x => (x.text || '').trim())
+      .map(x => (x.label ? x.label + ': ' : '') + x.text.trim()).join(' / ');
+    return {
+      일자: l.logDate || null, 작성자: l.writer || null, 본부: l.bonbu || null, 팀: l.dept || null,
+      구분: l.logType || null, 분류: l.scope || null,
+      광고주: l.seller || null, 브랜드: l.content || null, 매체: l.media || null,
+      제목: l.summary || null, 진척률: l.progress == null ? null : l.progress,
+      내용: body ? (body.length > 300 ? body.slice(0, 300) + '…' : body) : null,
+      공동작업자: (l.collaborators || []).map(c => c.name).filter(Boolean),
+    };
+  });
+  return { 기간: start === end ? start : `${start}~${end}`, 총건수: total, shown: rows.length, rows };
+}
+
+const _AI_TOOLS = { queryCampaigns: _aiToolQueryCampaigns, listCampaigns: _aiToolListCampaigns, getCampaign: _aiToolGetCampaign, summarizeProjectLogs: _aiToolSummarizeProjectLogs };
 
 // ── 슬라이딩 윈도우 ──
 function _aiTrimmed() {
@@ -245,7 +290,7 @@ async function _aiRun(userText) {
       for (const b of toolBlocks) {
         lastTool = b.name; lastArgs = b.input || {};
         let out;
-        try { out = (_AI_TOOLS[b.name] || (() => ({ error: 'unknown tool: ' + b.name })))(b.input || {}); }
+        try { out = await (_AI_TOOLS[b.name] || (() => ({ error: 'unknown tool: ' + b.name })))(b.input || {}); }
         catch (e) { out = { error: String(e?.message || e) }; }
         results.push({ type: 'tool_result', tool_use_id: b.id, content: JSON.stringify(out) });
       }
@@ -377,21 +422,23 @@ function _aiSeed() {
   const t = document.getElementById('aic-thread');
   const d = document.createElement('div');
   d.className = 'aic-msg a';
-  d.innerHTML = `<div class="aic-a">안녕하세요 👋 저는 <b>캠페인·정산 데이터를 조회·집계</b>해 답하는 도우미예요. 이런 걸 물어볼 수 있어요:
+  d.innerHTML = `<div class="aic-a">안녕하세요 👋 저는 <b>캠페인·정산 데이터와 프로젝트일지를 조회·집계</b>해 답하는 도우미예요. 이런 걸 물어볼 수 있어요:
     <div style="margin-top:9px;display:flex;flex-direction:column;gap:8px;">
       <div><b>📊 숫자 집계</b> — 취급고·대행료·매출·마진·발송량 등을 본부/팀/월/광고주/매체/상품별로<br><span class="mut">예: "10월 1본부 CPA 취급고", "르노 월별 마진 추이", "매체별 매출"</span></div>
       <div><b>📋 캠페인 목록</b> — 조건에 맞는 캠페인 명단<br><span class="mut">예: "성과 안 넣은 캠페인", "온리원 10월 캠페인", "ㅇㅇㅇ 담당 캠페인"</span></div>
       <div><b>🔍 캠페인 상세</b> — 개별 캠페인의 성과지표·발송문구·문구 속 링크<br><span class="mut">예: "이 캠페인 랜딩 링크 알려줘", "이 캠페인 성과 어때?"</span></div>
+      <div><b>📝 일지 요약</b> — 프로젝트일지를 날짜·본부·작성자별로 묶어 보고형식으로<br><span class="mut">예: "오늘 작성된 일지 정리해줘", "이번 주 2본부 일지 요약"</span></div>
       <div><b>💡 성과 원인 추정</b> — 동종 평균과 비교한 가설<br><span class="mut">단, 사실이 아닌 데이터 기반 추정이에요(소재·시장 등 DB 밖 원인은 모름)</span></div>
     </div>
     <div class="mut" style="margin-top:9px;padding-top:8px;border-top:1px solid var(--border);font-size:11px;line-height:1.5;">
-      ℹ️ 월 기준은 집행월(CPA만 정산월) · <b>조회만</b> 가능해요(등록·수정·삭제는 해당 화면 버튼으로) · "잘 나가는 광고주"처럼 모호하면 기준을 되물어요<br>
-      💡 관리자에게 요청·건의가 있으면 메시지에 <b>@관리자</b>를 붙여 보내세요
-    </div>
-    <div class="aic-sugg" style="margin-top:10px;">
+      ℹ️ 월 기준은 집행월(CPA만 정산월)이에요· "잘 나가는 광고주"처럼 모호하면 기준을 되물어요<br>
+      </div>
+      <div class="aic-sugg" style="margin-top:10px;">
       <span class="aic-sug" data-q="10월 1본부 CPA 취급고 얼마야?">10월 1본부 CPA 취급고?</span>
       <span class="aic-sug" data-q="성과 아직 안 넣은 캠페인 보여줘">성과 안 넣은 캠페인</span>
-    </div></div>`;
+      </div>
+    <div>  💡 관리자에게 요청·건의가 있으면 메시지에 <b>@관리자</b>를 붙여 보내세요 </div>
+      </div>`;
   t.appendChild(d);
   d.querySelectorAll('.aic-sug').forEach(el => el.onclick = () => { document.getElementById('aic-in').value = el.dataset.q; _aiSubmit(); });
 }
