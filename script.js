@@ -8668,6 +8668,18 @@ function _kpiOpenCellCamps(company, brandKey, year, ym, metric) {
 // '본부 귀속' 칸 드릴다운 — 그 본부의 '본부 귀속' 버킷에 뭐가/왜 들었는지(매출귀속 설정 vs 팀없는 담당자)
 // 매출처·브랜드·사유별로 보여준다. 매출귀속을 '삼성생명만'으로 할지 '매출처 전체'로 할지 판단용.
 function _kpiOpenRevBucket(bonbu) {
+  const titleEl = document.getElementById('kpiCellCampsTitle');
+  if (titleEl) titleEl.textContent = `${bonbu} · 본부 귀속 내역 — ${_kpiYear}년 (VAT 별도)`;
+  const bodyEl = document.getElementById('kpiCellCampsBody');
+  if (bodyEl) { bodyEl.innerHTML = ''; bodyEl.style.minHeight = '180px'; _showDataLoading(bodyEl); }
+  openModal('modalKpiCellCamps');
+  // rAF 두 번 + setTimeout: 흐림·스피너가 실제로 칠해진 뒤 무거운 집계를 돌려 모달이 바로 뜨고 로딩이 보이게
+  requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => {
+    try { _kpiRenderRevBucket(bonbu); }
+    finally { if (bodyEl) { _hideDataLoading(bodyEl); bodyEl.style.minHeight = ''; } }
+  }, 0)));
+}
+function _kpiRenderRevBucket(bonbu) {
   const year = _kpiYear;
   const camps = DATA.filter(c => {
     if (c.status === '삭제') return false;
@@ -8675,7 +8687,7 @@ function _kpiOpenRevBucket(bonbu) {
     const u = _campKpiUser(c);
     return u && u.bonbu === bonbu && _kpiTeamOf(u) === KPI_HOUSE_TEAM;
   });
-  const won = v => (v || 0).toLocaleString('ko-KR') + '원';
+  const won = v => Math.round(v || 0).toLocaleString('ko-KR') + '원';
   const groups = new Map();
   camps.forEach(c => {
     const company = c.seller || c.adv || '(미상)';
@@ -8709,15 +8721,22 @@ function _kpiOpenRevBucket(bonbu) {
   if (!list.length) {
     html = '<div style="text-align:center;padding:28px;color:var(--text3);font-size:13px;">이 본부에 귀속된 매출이 없습니다.</div>';
   } else {
-    const rows = list.map(g => `<tr>
-      <td style="${td}">${_escHtml(g.company)}</td>
+    const rows = list.map((g, i) => {
+      // 같은 매출처가 연속된 행이면 첫 행에서만 매출처 셀을 rowspan으로 묶어 1번만 표기(가운데 정렬).
+      const first = i === 0 || list[i - 1].company !== g.company;
+      let span = 1;
+      if (first) { let j = i + 1; while (j < list.length && list[j].company === g.company) { span++; j++; } }
+      const companyCell = first ? `<td style="${td}vertical-align:middle;text-align:center;font-weight:600;" rowspan="${span}">${_escHtml(g.company)}</td>` : '';
+      return `<tr>
+      ${companyCell}
       <td style="${td}">${_escHtml(g.brand)}</td>
       <td style="${td}">${_escHtml(g.reason)}</td>
       <td style="${td}">${_escHtml([...g.ops].join(', ') || '—')}</td>
       <td style="${td}text-align:right;">${g.cnt}</td>
       <td style="${td}text-align:right;color:var(--text2);">${won(g.turn)}</td>
       <td style="${td}text-align:right;font-weight:600;">${won(g.net)}</td>
-    </tr>`).join('');
+    </tr>`;
+    }).join('');
     html = `<div style="font-size:12px;color:var(--text2);padding:12px 0 10px;">총 <b>${totCnt}</b>건 · 취급고 <b>${won(totTurn)}</b> · 매출 <b>${won(totNet)}</b><br><span style="color:var(--text3);font-size:11px;">📌 매출귀속 설정분 / 👤 팀없는 담당자(본부장·실장 등) 매출</span></div>
       <div style="overflow-x:auto;"><table style="border-collapse:collapse;width:100%;">
         <thead><tr>
