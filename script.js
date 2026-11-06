@@ -7830,7 +7830,7 @@ function renderSellerRevBonbu() {
 function addSellerRevSeg() {
   if (!_sellerRevCanEdit()) return;
   const bonbus = ORG_STRUCTURE.map(o => o.bonbu);
-  sellerRevBonbu.push({ brand: (sellerBrands[0] && sellerBrands[0].name) || '', ym: '', bonbu: bonbus[0] || '' });
+  sellerRevBonbu.push({ brand: '', ym: '', bonbu: bonbus[0] || '' });
   renderSellerRevBonbu();
 }
 function removeSellerRevSeg(i) {
