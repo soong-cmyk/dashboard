@@ -7537,6 +7537,7 @@ async function deleteMedia() {
 let sellerEditIdx = null;
 let sellerPendingCombo = null;
 let sellerBrands = []; // {name, cat, _origName} — _origName은 저장 시 브랜드명 변경분(rename) 판별용, Firestore에는 안 씀
+let sellerRevBonbu = []; // 매출귀속본부 적용 시작월 이력 [{ym:'YYYY-MM', bonbu}]
 let _sellerTab = 'adv'; // 'adv' | 'agency'
 
 function switchSellerTab(tab) {
@@ -7582,7 +7583,7 @@ function renderSellerList() {
       rows += `<tr onclick="openSellerModal(${i})" style="cursor:pointer;">
         <td class="td-dim">${rowNum + 1}</td>
         <td>${typeBadge}</td>
-        <td style="font-weight:600;">${_plHighlight(s.company, q)}</td>
+        <td style="font-weight:600;">${_plHighlight(s.company, q)}${_sellerRevBadge(s)}</td>
         <td class="td-r">${(s.type === '대행사' || s.type === '랩사') && s.agrate ? s.agrate + '%' : nd}</td>
         <td class="td-dim td-r">${s.brands.length ? s.brands.length + '개' : nd}</td>
       </tr>`;
@@ -7610,7 +7611,7 @@ function renderSellerList() {
     advList.forEach(({s, i}, rowNum) => {
       advRows += `<tr onclick="openSellerModal(${i})" style="cursor:pointer;">
         <td class="td-dim">${rowNum + 1}</td>
-        <td style="font-weight:600;">${_escHtml(s.company)}</td>
+        <td style="font-weight:600;">${_escHtml(s.company)}${_sellerRevBadge(s)}</td>
         <td class="td-dim td-r">${s.brands.length ? s.brands.length + '개' : nd}</td>
       </tr>`;
       (s.brands || []).forEach(b => {
@@ -7632,7 +7633,7 @@ function renderSellerList() {
     labList.forEach(({s, i}, rowNum) => {
       labRows += `<tr onclick="openSellerModal(${i})" style="cursor:pointer;">
         <td class="td-dim">${rowNum + 1}</td>
-        <td style="font-weight:600;">${_escHtml(s.company)}</td>
+        <td style="font-weight:600;">${_escHtml(s.company)}${_sellerRevBadge(s)}</td>
         <td class="td-r">${s.agrate ? s.agrate + '%' : nd}</td>
         <td class="td-dim td-r">${s.brands.length ? s.brands.length + '개' : nd}</td>
       </tr>`;
@@ -7655,7 +7656,7 @@ function renderSellerList() {
     agencyList.forEach(({s, i}, rowNum) => {
       agencyRows += `<tr onclick="openSellerModal(${i})" style="cursor:pointer;">
         <td class="td-dim">${rowNum + 1}</td>
-        <td style="font-weight:600;">${_escHtml(s.company)}</td>
+        <td style="font-weight:600;">${_escHtml(s.company)}${_sellerRevBadge(s)}</td>
         <td class="td-r">${s.agrate ? s.agrate + '%' : nd}</td>
         <td class="td-dim td-r">${s.brands.length ? s.brands.length + '개' : nd}</td>
       </tr>`;
@@ -7718,6 +7719,7 @@ function openSellerModal(idx, defaultType) {
   const d = {type: defaultType || '광고주', company:'', agrate:0, brands:[]};
   const s = idx != null ? SELLER_DATA[idx] : d;
   sellerBrands = (s.brands || []).map(b => ({ name: b.name || b, cat: b.cat || '', contractYm: b.contractYm || '', _origName: b.name || b }));
+  sellerRevBonbu = (s.revBonbu || []).map(x => ({ ym: x.ym || '', bonbu: x.bonbu || '' }));
   document.getElementById('sel-title').textContent = idx != null ? '매출처 수정' : '매출처 등록';
   document.getElementById('sel-del-btn').style.display = idx != null ? '' : 'none';
   document.getElementById('sel-type').value    = s.type || defaultType || '광고주';
@@ -7727,6 +7729,7 @@ function openSellerModal(idx, defaultType) {
   document.getElementById('sel-brand-ym').value = '';
   selTypeChange();
   renderSellerBrands();
+  renderSellerRevBonbu();
   _sellerSyncSaveBtn();
   openModal('modalSeller');
 }
@@ -7791,6 +7794,56 @@ function _sellerBrandYmChange(i, val) {
   if (sellerBrands[i]) sellerBrands[i].contractYm = val;
 }
 
+// ── 매출귀속본부 이력 편집 (매출처 수정 모달) ──
+// 변경은 실적에 영향 → 관리자/본부장급(_kpiCanEdit)만 편집 가능, 그 외엔 읽기전용.
+function _sellerRevCanEdit() {
+  return (typeof _kpiCanEdit === 'function') ? _kpiCanEdit() : !!(currentUser && currentUser.isAdmin);
+}
+function renderSellerRevBonbu() {
+  const el = document.getElementById('sel-revbonbu-list');
+  if (!el) return;
+  const canEdit = _sellerRevCanEdit();
+  const addBtn = document.getElementById('sel-revbonbu-add-btn');
+  if (addBtn) addBtn.style.display = canEdit ? '' : 'none';
+  if (!sellerRevBonbu.length) {
+    el.innerHTML = `<div style="font-size:12px;color:var(--text3);padding:6px 2px;">설정 없음 — 담당자 소속 본부로 집계됩니다.${canEdit ? '' : ' (변경은 관리자/본부장만)'}</div>`;
+    return;
+  }
+  const bonbus = ORG_STRUCTURE.map(o => o.bonbu);
+  const segs = sellerRevBonbu.slice().sort((a, b) => (a.ym || '').localeCompare(b.ym || ''));
+  // 정렬된 순서로 다시 저장(인덱스 핸들러가 정렬 결과를 가리키게)
+  sellerRevBonbu = segs;
+  el.innerHTML = segs.map((seg, i) => canEdit ? `
+    <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px;">
+      <input type="month" max="9999-12" class="form-input" value="${_escHtml(seg.ym || '')}" onchange="sellerRevBonbu[${i}].ym=this.value;" style="width:140px;">
+      <span style="color:var(--text3);font-size:12px;flex-shrink:0;">부터</span>
+      <select class="form-sel" onchange="sellerRevBonbu[${i}].bonbu=this.value;" style="flex:1;">
+        ${bonbus.map(b => `<option value="${_escHtml(b)}" ${seg.bonbu === b ? 'selected' : ''}>${_escHtml(b)}</option>`).join('')}
+      </select>
+      <span style="cursor:pointer;color:var(--text2);font-size:14px;flex-shrink:0;" title="삭제" onclick="removeSellerRevSeg(${i})">×</span>
+    </div>` : `
+    <div style="font-size:12.5px;padding:3px 2px;color:var(--text2);">${_escHtml(seg.ym || '—')} 부터 → <b style="color:var(--text);">${_escHtml(seg.bonbu || '—')}</b></div>`).join('');
+}
+function addSellerRevSeg() {
+  if (!_sellerRevCanEdit()) return;
+  const bonbus = ORG_STRUCTURE.map(o => o.bonbu);
+  sellerRevBonbu.push({ ym: '', bonbu: bonbus[0] || '' });
+  renderSellerRevBonbu();
+}
+function removeSellerRevSeg(i) {
+  if (!_sellerRevCanEdit()) return;
+  sellerRevBonbu.splice(i, 1);
+  renderSellerRevBonbu();
+}
+// 매출처 목록에서 회사명 옆에 붙는 '매출귀속본부' 뱃지 (현재 적용값 = 가장 최근 구간)
+function _sellerRevBadge(s) {
+  const segs = (s && Array.isArray(s.revBonbu)) ? s.revBonbu.filter(x => x && x.ym && x.bonbu) : [];
+  if (!segs.length) return '';
+  const latest = segs.slice().sort((a, b) => a.ym.localeCompare(b.ym))[segs.length - 1];
+  const more = segs.length > 1 ? `<span style="color:var(--text3);font-size:9px;margin-left:2px;">+${segs.length}</span>` : '';
+  return ` <span style="display:inline-block;font-size:10px;font-weight:700;padding:1px 7px;border-radius:10px;background:var(--accent-light);color:var(--accent);vertical-align:middle;" title="매출귀속본부">💰${_escHtml(latest.bonbu)}${more}</span>`;
+}
+
 function addSellerBrand() {
   const inp = document.getElementById('sel-brand-input');
   const cat = document.getElementById('sel-brand-cat')?.value || '';
@@ -7824,7 +7877,8 @@ async function saveSeller() {
   }
   const agrate  = +document.getElementById('sel-agrate').value || 0;
   const brandRenames = sellerBrands.filter(b => b._origName && b._origName !== b.name).map(b => ({ old: b._origName, new: b.name }));
-  const obj = { type, company, agrate, brands: sellerBrands.map(b => ({ name: b.name, cat: b.cat, contractYm: b.contractYm || null })) };
+  const revBonbu = sellerRevBonbu.filter(x => x.ym && x.bonbu).sort((a, b) => a.ym.localeCompare(b.ym)).map(x => ({ ym: x.ym, bonbu: x.bonbu }));
+  const obj = { type, company, agrate, brands: sellerBrands.map(b => ({ name: b.name, cat: b.cat, contractYm: b.contractYm || null })), revBonbu };
   const oldObj = sellerEditIdx != null ? Object.assign({}, SELLER_DATA[sellerEditIdx]) : null;
   const oldCompany = oldObj?.company || null;
   if (sellerEditIdx != null) SELLER_DATA[sellerEditIdx] = obj;
@@ -13727,12 +13781,42 @@ function _kpiOpsMatch(u, bonbu, team) {
   if (team && _kpiTeamOf(u) !== team) return false;
   return true;
 }
+
+// ── 매출귀속본부 ──────────────────────────────────────────────────────────
+// 매출처관리에서 지정한 '매출 귀속 본부' override. 담당자(운영축)와 분리된 매출 집계축이다.
+// 규칙은 SELLER_DATA[].revBonbu = [{ym:'YYYY-MM', bonbu:'2본부'}, ...] (적용 시작월 이력). 캠페인엔 저장 안 함.
+// 집계 시 캠페인 집행월(CPA는 정산월, _campKpiMonth)이 속한 구간의 본부를 쓴다. KPI/매출현황에만 반영.
+// 층 구조(미래 확장 자리): 캠페인 예외 → 브랜드 예외 → 광고주(매출처) 규칙 → (없으면 담당자 소속 = null).
+function _campRevBonbuOverride(c) {
+  if (!c) return null;
+  // (미래) 캠페인/브랜드 예외 자리: if (c.revBonbu) return c.revBonbu; 등
+  const company = c.seller || c.adv;
+  if (!company) return null;
+  const sl = SELLER_DATA.find(s => s.company === company);
+  const segs = sl && Array.isArray(sl.revBonbu) ? sl.revBonbu.filter(s => s && s.ym && s.bonbu) : null;
+  if (!segs || !segs.length) return null;
+  const ym = _campKpiMonth(c);
+  let pick = null;
+  segs.slice().sort((a, b) => a.ym.localeCompare(b.ym)).forEach(s => { if (s.ym <= ym) pick = s; });
+  return pick ? pick.bonbu : null; // 적용 시작월 이전이면 null(= 담당자 소속)
+}
+// KPI/매출현황 집계용 '가상 담당자'. 매출귀속 override가 있으면 본부를 그걸로 바꾸고,
+// 팀은 "운영자가 그 본부 소속이면 그 팀 그대로, 아니면 본부직속"으로 둔다(팀합=본부합 유지).
+// override가 없으면 실제 담당자(USERS)를 그대로 돌려줘 기존 동작과 100% 동일.
+function _campKpiUser(c) {
+  const u = USERS.find(x => x.name === (c && c.ops || ''));
+  const ov = _campRevBonbuOverride(c);
+  if (!ov) return u;
+  if (u && u.bonbu === ov) return u; // 운영자가 이미 귀속본부 소속 → 팀 그대로
+  return { bonbu: ov, dept: KPI_HOUSE_TEAM, name: u ? u.name : ((c && c.ops) || ''), _revOverride: true };
+}
+
 // '본부 직속' 가상팀을 둬야 하는 본부(= 팀 없는 담당자 캠페인이 하나라도 있는 본부)
 function _kpiHouseBonbus() {
   const set = new Set();
   DATA.forEach(c => {
     if (c.status === '삭제') return;
-    const u = USERS.find(x => x.name === (c.ops || ''));
+    const u = _campKpiUser(c);
     if (!u) return;
     const org = ORG_STRUCTURE.find(o => o.bonbu === u.bonbu);
     if (!org) return;
@@ -13749,7 +13833,7 @@ function _kpiCalcActual(year, bonbu, team, month, basis) {
     const d = _campKpiMonth(c);
     if (!d.startsWith(month ? `${year}-${month}` : year)) return false;
     if (bonbu || team) {
-      const u = USERS.find(u => u.name === (c.ops || ''));
+      const u = _campKpiUser(c);
       if (!_kpiOpsMatch(u, bonbu, team)) return false;
     }
     return true;
@@ -13773,7 +13857,7 @@ function _kpiBonbuAdvKpiRateAvg(bonbu, ym, team) {
     if (!_campKpiMonth(c).startsWith(year)) return;
     const company = c.seller || c.adv;
     if (!company) return;
-    const u = USERS.find(x => x.name === (c.ops || ''));
+    const u = _campKpiUser(c);
     if (!_kpiOpsMatch(u, bonbu, team)) return;
     pairs.add(company + '|' + (c.content || ''));
   });
@@ -13799,7 +13883,7 @@ function _kpiCalcClientList(year, bonbu, team, month) {
     const d = _campKpiMonth(c);
     if (!d.startsWith(month ? `${year}-${month}` : year)) return false;
     if (bonbu || team) {
-      const u = USERS.find(u => u.name === (c.ops || ''));
+      const u = _campKpiUser(c);
       if (!_kpiOpsMatch(u, bonbu, team)) return false;
     }
     return true;
@@ -13822,7 +13906,7 @@ function _kpiCalcClientsQuarter(year, bonbu, team, qMonths) {
     const d = _campKpiMonth(c);
     if (!qMonths.some(m => d.startsWith(`${year}-${m}`))) return false;
     if (bonbu || team) {
-      const u = USERS.find(u => u.name === (c.ops || ''));
+      const u = _campKpiUser(c);
       if (!_kpiOpsMatch(u, bonbu, team)) return false;
     }
     return true;
@@ -13969,7 +14053,7 @@ function _kpiOrgSalesAdvertisers(bonbu) {
     if (!_campKpiMonth(c).startsWith(year)) return;
     const company = c.seller || c.adv;
     if (!company) return;
-    const u = USERS.find(x => x.name === (c.ops || ''));
+    const u = _campKpiUser(c);
     if (!u || u.bonbu !== bonbu) return;
     const brand = c.content || '';
     const key = company + '|' + brand;
