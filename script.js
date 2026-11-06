@@ -13768,7 +13768,7 @@ function _kpiCanEdit() {
 // ORG_STRUCTURE의 실제 팀에 속하지 않는 담당자는 전부 소속 본부의 '본부 직속'으로 귀속시켜,
 // KPI/매출현황의 팀별 뷰·광고주 목록에서 누락되지 않게 한다(2026-10-30). 전사·본부 합계엔 원래부터
 // 포함돼 있었고(ops 필터가 '팀 지정 시'에만 걸림), 이 가상팀으로 본부합계=팀합산 일치도 회복된다.
-const KPI_HOUSE_TEAM = '본부 직속';
+const KPI_HOUSE_TEAM = '본부 귀속'; // 팀에 안 매인 본부 레벨 매출 — 팀없는 담당자(본부장·실장) + 매출귀속 설정분(2026-11-06 '본부 직속'에서 개명)
 function _kpiTeamOf(u) {
   if (!u) return null;
   const org = ORG_STRUCTURE.find(o => o.bonbu === u.bonbu);
@@ -13800,14 +13800,14 @@ function _campRevBonbuOverride(c) {
   segs.slice().sort((a, b) => a.ym.localeCompare(b.ym)).forEach(s => { if (s.ym <= ym) pick = s; });
   return pick ? pick.bonbu : null; // 적용 시작월 이전이면 null(= 담당자 소속)
 }
-// KPI/매출현황 집계용 '가상 담당자'. 매출귀속 override가 있으면 본부를 그걸로 바꾸고,
-// 팀은 "운영자가 그 본부 소속이면 그 팀 그대로, 아니면 본부직속"으로 둔다(팀합=본부합 유지).
-// override가 없으면 실제 담당자(USERS)를 그대로 돌려줘 기존 동작과 100% 동일.
+// KPI/매출현황 집계용 '가상 담당자'. 매출귀속 override가 있으면 그 매출처의 모든 캠페인을(운영자가
+// 어느 본부든) 귀속본부의 '본부 귀속' 칸(KPI_HOUSE_TEAM)에 통째로 모은다 — 같은 매출처가 팀과
+// 본부귀속으로 쪼개지지 않게(X안, 2026-11-06 사용자 합의). override가 없으면 실제 담당자(USERS)를
+// 그대로 돌려줘 기존 동작과 100% 동일.
 function _campKpiUser(c) {
   const u = USERS.find(x => x.name === (c && c.ops || ''));
   const ov = _campRevBonbuOverride(c);
   if (!ov) return u;
-  if (u && u.bonbu === ov) return u; // 운영자가 이미 귀속본부 소속 → 팀 그대로
   return { bonbu: ov, dept: KPI_HOUSE_TEAM, name: u ? u.name : ((c && c.ops) || ''), _revOverride: true };
 }
 
