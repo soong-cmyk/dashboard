@@ -107,7 +107,7 @@ function _aiToolListCampaigns(a) {
   const limit = Math.min(Math.max(+a.limit || 20, 1), 50);
   const camps = _aiFilterCampaigns(a).slice().sort((x, y) => (y.date || '').localeCompare(x.date || ''));
   const rows = camps.slice(0, limit).map(c => ({
-    id: c.id, 캠페인: _cName(c), 상품: c.product, 발송일: c.date || null, 종료일: c.dateEnd || null,
+    id: c.id, 캠페인: _cName(c), 상품: c.product, 발송일시: c.date || null, 종료일: c.dateEnd || null,
     담당: c.ops || null, 광고주: c.seller || c.adv || null, 브랜드: c.content || null, 매체: c.media || null,
     상태: c.status || null, 취급고: Math.round(_campTurnover(c)), 성과입력: _stlPerfEntered(c),
     발송량: c.sent ?? null, 클릭: c.clicks ?? null, CTR: c.ctr ?? null, 전환DB수: c.product === 'CPA' ? (c.db ?? null) : null,
@@ -137,7 +137,7 @@ function _aiToolGetCampaign(a) {
   // 토큰 절감: 링크는 이미 추출링크로 따로 주므로, 긴 발송문구는 1000자에서 자른다(대개 그 안에 다 들어감)
   const msgOut = msg.length > 1000 ? msg.slice(0, 1000) + '…(이하 생략)' : msg;
   return {
-    id: c.id, 캠페인: _cName(c), 상품: c.product, 발송일: c.date || null, 종료일: c.dateEnd || null,
+    id: c.id, 캠페인: _cName(c), 상품: c.product, 발송일시: c.date || null, 종료일: c.dateEnd || null,
     담당: c.ops || null, 광고주: c.seller || c.adv || null, 브랜드: c.content || null, 매체: c.media || null,
     상태: c.status || null,
     발송량: c.sent ?? null, 클릭: c.clicks ?? null, CTR: c.ctr ?? null, 전환DB수: c.product === 'CPA' ? (c.db ?? null) : null,
@@ -355,7 +355,6 @@ function _aiSeed() {
     <div class="aic-sugg" style="margin-top:10px;">
       <span class="aic-sug" data-q="10월 1본부 CPA 취급고 얼마야?">10월 1본부 CPA 취급고?</span>
       <span class="aic-sug" data-q="성과 아직 안 넣은 캠페인 보여줘">성과 안 넣은 캠페인</span>
-      <span class="aic-sug" data-q="르노코리아 최근 3개월 마진 추이 보여줘">르노 마진 추이</span>
     </div></div>`;
   t.appendChild(d);
   d.querySelectorAll('.aic-sug').forEach(el => el.onclick = () => { document.getElementById('aic-in').value = el.dataset.q; _aiSubmit(); });
