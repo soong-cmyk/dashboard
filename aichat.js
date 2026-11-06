@@ -177,11 +177,44 @@ function _aiLog(d) {
       resolved: !!d.resolved, noToolMatch: !!d.noToolMatch,
       // '미답변'은 '도구 안 씀'이 아니라 봇이 실제로 못 답한 경우 — 프롬프트가 답변불가 시 붙이는 '📝' 마커로 판정
       unanswered: (d.answer || '').includes('📝'),
+      adminRequest: !!d.adminRequest,
       tokensIn: d.tokensIn || 0, tokensOut: d.tokensOut || 0,
       error: d.error || null,
       createdAt: new Date().toISOString(), logDate: new Date().toISOString().slice(0, 10),
     });
   } catch (e) { console.warn('[aichat] 로그 저장 실패', e); }
+}
+
+// ── '@관리자' 요청 전달 (인앱 알림만, Claude 미사용) ──
+// isAdmin 사용자 각각에게 notifications 문서 생성. inAppOnly:true 라 notifyToSlack이 슬랙은 건너뜀.
+async function _aiSendAdminRequest(rawText) {
+  const content = rawText.replace(/@관리자/g, '').trim();
+  if (!content) return '요청 내용을 같이 적어주세요. 예: "@관리자 매체별 집행 리포트도 보고 싶어요"';
+  const admins = (typeof USERS !== 'undefined' ? USERS : []).filter(u => u && u.isAdmin && u.id);
+  if (!window._db || !admins.length) {
+    _aiLog({ question: rawText, answer: '(전달 실패)', adminRequest: true, error: 'no-admin-or-db' });
+    return '지금은 요청을 전달할 수 없어요. (관리자 계정/연결 상태를 확인해주세요)';
+  }
+  const from = (typeof currentUser !== 'undefined' && currentUser?.name) || '사용자';
+  const body = `[챗봇 요청] ${from}: ${content}`;
+  const now = new Date().toISOString();
+  try {
+    await Promise.all(admins.map(a => {
+      const id = 'notif_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+      return window._db.collection('notifications').doc(id).set({
+        id, toUserId: a.id, type: 'ai_request', body,
+        meta: { from: (typeof currentUser !== 'undefined' && currentUser?.id) || null, request: content },
+        inAppOnly: true, createdAt: now, read: false,
+      });
+    }));
+  } catch (e) {
+    console.error('[aichat] 관리자 요청 전달 실패', e);
+    _aiLog({ question: rawText, answer: '(전달 실패)', adminRequest: true, error: String(e?.message || e) });
+    return '전달 중 오류가 발생했어요. 잠시 후 다시 시도해주세요.';
+  }
+  const reply = '관리자에게 전달 완료됐어요 ✅';
+  _aiLog({ question: rawText, answer: reply, adminRequest: true, resolved: true });
+  return reply;
 }
 
 // ── 에이전트 루프 ──
@@ -352,7 +385,8 @@ function _aiSeed() {
       <div><b>💡 성과 원인 추정</b> — 동종 평균과 비교한 가설<br><span class="mut">단, 사실이 아닌 데이터 기반 추정이에요(소재·시장 등 DB 밖 원인은 모름)</span></div>
     </div>
     <div class="mut" style="margin-top:9px;padding-top:8px;border-top:1px solid var(--border);font-size:11px;line-height:1.5;">
-      ℹ️ 월 기준은 집행월(CPA만 정산월) · <b>조회만</b> 가능해요(등록·수정·삭제는 해당 화면 버튼으로) · "잘 나가는 광고주"처럼 모호하면 기준을 되물어요
+      ℹ️ 월 기준은 집행월(CPA만 정산월) · <b>조회만</b> 가능해요(등록·수정·삭제는 해당 화면 버튼으로) · "잘 나가는 광고주"처럼 모호하면 기준을 되물어요<br>
+      💡 관리자에게 요청·건의가 있으면 메시지에 <b>@관리자</b>를 붙여 보내세요
     </div>
     <div class="aic-sugg" style="margin-top:10px;">
       <span class="aic-sug" data-q="10월 1본부 CPA 취급고 얼마야?">10월 1본부 CPA 취급고?</span>
@@ -399,6 +433,17 @@ async function _aiSubmit() {
   _aiBusy = true;
   document.getElementById('aic-send').disabled = true;
   _aiAddUser(text);
+  // '@관리자'가 들어오면 데이터 질의가 아니라 관리자에게 요청 전달(인앱 알림) — Claude 안 거침(토큰 0)
+  if (/@관리자/.test(text)) {
+    _aiAddTyping();
+    let r;
+    try { r = await _aiSendAdminRequest(text); } catch (e) { r = '전달 중 오류가 발생했어요: ' + (e?.message || e); }
+    _aiAddBot(r);
+    _aiBusy = false;
+    document.getElementById('aic-send').disabled = false;
+    document.getElementById('aic-in').focus();
+    return;
+  }
   _aiAddTyping();
   let answer;
   try { answer = await _aiRun(text); }
@@ -485,8 +530,10 @@ function _aiqDraw() {
   const total = _aiqRows.length;
   const unanswered = _aiqRows.filter(_aiqUnanswered).length;
 
+  const adminReqCount = _aiqRows.filter(r => r.adminRequest).length;
   let rows = _aiqRows.slice();
   if (_aiqFilter.scope === 'unanswered') rows = rows.filter(_aiqUnanswered);
+  else if (_aiqFilter.scope === 'request') rows = rows.filter(r => r.adminRequest);
   if (_aiqFilter.user) rows = rows.filter(r => r.userName === _aiqFilter.user);
   if (_aiqFilter.q) { const q = _aiqFilter.q.toLowerCase(); rows = rows.filter(r => (r.question || '').toLowerCase().includes(q)); }
 
@@ -496,6 +543,7 @@ function _aiqDraw() {
       <select class="f-sel" id="aiq-scope">
         <option value="all"${_aiqFilter.scope === 'all' ? ' selected' : ''}>전체</option>
         <option value="unanswered"${_aiqFilter.scope === 'unanswered' ? ' selected' : ''}>🔴 미답변만</option>
+        <option value="request"${_aiqFilter.scope === 'request' ? ' selected' : ''}>📨 관리자요청만</option>
       </select>
       <span class="f-div"></span>
       <span class="f-label">사용자</span>
@@ -507,13 +555,14 @@ function _aiqDraw() {
       <input class="f-search" id="aiq-q" placeholder="질문 검색…" value="${_aiEsc(_aiqFilter.q)}" style="min-width:160px;">
       <span class="f-reset" id="aiq-reset">초기화</span>
       <div style="margin-left:auto;display:flex;align-items:center;gap:10px;">
-        <span style="font-size:12px;color:var(--text2);">총 <b style="color:var(--text);">${total}</b>건 · 미답변 <b style="color:var(--warn);">${unanswered}</b>건</span>
+        <span style="font-size:12px;color:var(--text2);">총 <b style="color:var(--text);">${total}</b>건 · 미답변 <b style="color:var(--warn);">${unanswered}</b>건 · 요청 <b style="color:var(--accent);">${adminReqCount}</b>건</span>
         <button class="btn btn-outline btn-sm" id="aiq-refresh">↻ 새로고침</button>
       </div>
     </div>`;
 
   const body = rows.length ? rows.map(r => {
     const status = r.error ? '<span style="color:var(--warn);">⚠️ 오류</span>'
+      : r.adminRequest ? '<span style="color:var(--accent);font-weight:700;">📨 관리자요청</span>'
       : _aiqUnanswered(r) ? '<span style="color:var(--warn);font-weight:700;">🔴 미답변</span>'
       : r.toolCalled ? '<span style="color:var(--ok,#2b8a3e);">✅ 처리</span>'
       : '<span style="color:var(--text3);">💬 응답</span>';
@@ -559,6 +608,7 @@ function _aiqOpenDetail(id) {
   let ov = document.getElementById('aiq-detail-modal');
   if (!ov) { ov = document.createElement('div'); ov.className = 'modal-overlay'; ov.id = 'aiq-detail-modal'; ov.style.zIndex = '9100'; document.body.appendChild(ov); }
   const status = r.error ? `<span style="color:var(--warn);">⚠️ 오류 (${_aiEsc(r.error)})</span>`
+    : r.adminRequest ? '<span style="color:var(--accent);font-weight:700;">📨 관리자 요청(인앱 알림 전송)</span>'
     : _aiqUnanswered(r) ? '<span style="color:var(--warn);font-weight:700;">🔴 미답변(기록됨)</span>'
     : r.toolCalled ? '<span style="color:var(--ok,#2b8a3e);">✅ 도구로 처리</span>' : '<span style="color:var(--text3);">💬 응답</span>';
   const metaRow = (k, v) => `<div style="display:flex;gap:10px;font-size:12px;padding:3px 0;"><span style="color:var(--text3);min-width:68px;flex-shrink:0;">${k}</span><span style="color:var(--text);word-break:break-all;">${v}</span></div>`;
