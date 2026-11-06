@@ -418,6 +418,13 @@ async function login() {
   currentUser = user;
   localStorage.setItem('cu', JSON.stringify(user));
   localStorage.setItem('_loginAt', Date.now());
+  // 마지막 로그인 시각 — 사용자관리 목록에 표시한다. users 문서에 바로 기록(merge)하고,
+  // 세션의 user 객체에도 즉시 반영해 두어 onSnapshot 반영 전에도 UI가 맞게 보이게 한다.
+  if (window._db && user.id) {
+    const _nowIso = new Date().toISOString();
+    user.lastLoginAt = _nowIso;
+    window._db.collection('users').doc(user.id).set({ lastLoginAt: _nowIso }, { merge: true }).catch(() => {});
+  }
   if (window._db && user.id !== 'admin') {
     window._db.collection('loginHistory').add({
       userId: user.id, name: user.name,
@@ -1007,6 +1014,19 @@ async function submitChangePw() {
 function openUserMgmt() {
   goScreen('users');
 }
+// 마지막 로그인 시각 표시용 — ISO 문자열(로그인 시 기록)이 기본이지만, 혹시 Firestore
+// Timestamp나 {seconds} 형태가 와도 안전하게 'YYYY-MM-DD HH:MM'(로컬=KST)로 포맷한다.
+function _fmtLastLogin(v) {
+  if (!v) return '—';
+  let d;
+  if (typeof v === 'string') d = new Date(v);
+  else if (v && typeof v.toDate === 'function') d = v.toDate();
+  else if (v && v.seconds != null) d = new Date(v.seconds * 1000);
+  else d = new Date(v);
+  if (isNaN(d.getTime())) return '—';
+  const p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
 function _renderUserMgmtList() {
   const tb = document.getElementById('users-tbody');
   if (!tb) return;
@@ -1038,12 +1058,13 @@ function _renderUserMgmtList() {
       <td id="ubonbu-cell-${u.id}"><span style="color:var(--text2);font-size:12px;">${u.bonbu || '—'}</span></td>
       <td id="udept-cell-${u.id}"><span style="color:var(--text2);font-size:12px;">${u.dept || '—'}</span></td>
       <td id="uslack-cell-${u.id}" style="display:none;"><span style="color:var(--text2);font-size:12px;">—</span></td>
+      <td style="white-space:nowrap;color:var(--text2);font-size:12px;" title="마지막 로그인 시각">${_fmtLastLogin(u.lastLoginAt)}</td>
       <td style="white-space:nowrap;" id="uact-${u.id}">
         <button class="btn btn-outline btn-sm" onclick="enterUserEdit('${u.id}')">수정</button>
         <button class="btn btn-outline btn-sm" style="margin-left:6px;${isActive ? '' : 'color:var(--accent);'}" onclick="toggleUserActive('${u.id}')">${isActive ? '퇴사 처리' : '재직 복귀'}</button>
       </td>
     </tr>`;
-  }).join('') || '<tr><td colspan="7" style="padding:32px;text-align:center;color:var(--text3);">등록된 사용자가 없습니다.</td></tr>';
+  }).join('') || '<tr><td colspan="8" style="padding:32px;text-align:center;color:var(--text3);">등록된 사용자가 없습니다.</td></tr>';
 }
 function enterUserEdit(uid) {
   const u = USERS.find(x => x.id === uid);
