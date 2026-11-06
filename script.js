@@ -7810,9 +7810,8 @@ function renderSellerRevBonbu() {
     return;
   }
   const bonbus = ORG_STRUCTURE.map(o => o.bonbu);
-  const segs = sellerRevBonbu.slice().sort((a, b) => (a.brand || '').localeCompare(b.brand || '', 'ko') || (a.ym || '').localeCompare(b.ym || ''));
-  // 정렬된 순서로 다시 저장(인덱스 핸들러가 정렬 결과를 가리키게)
-  sellerRevBonbu = segs;
+  // 화면에선 추가한 순서 그대로 둔다(새 구간이 맨 아래로) — 정렬은 저장 시에만(saveSeller).
+  const segs = sellerRevBonbu;
   const brandOpts = (seg) => `<option value="" ${!seg.brand ? 'selected' : ''}>(매출처 전체)</option>` +
     sellerBrands.map(b => `<option value="${_escHtml(b.name)}" ${seg.brand === b.name ? 'selected' : ''}>${_escHtml(b.name)}</option>`).join('');
   el.innerHTML = segs.map((seg, i) => canEdit ? `
