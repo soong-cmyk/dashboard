@@ -300,7 +300,7 @@ function checkAuth() {
 // 새로고침하던 예전 방식은 12시간 세션 만료 때문에 불필요한 Firestore 재구독(읽기 낭비)을 유발했음.
 // script.js만 보면 projectlog.js/report.js/index.html/style.css만 바뀐 배포는 감지를 못 하므로
 // 실제 배포되는 정적 파일을 전부 감시한다.
-const _DEPLOY_WATCH_FILES = ['index.html', 'script.js', 'report.js', 'projectlog.js', 'style.css'];
+const _DEPLOY_WATCH_FILES = ['index.html', 'script.js', 'report.js', 'projectlog.js', 'style.css', 'aichat.js'];
 // 새로고침 직전 console.log는 개발자도구 "Preserve log"가 꺼져있으면(기본값) 새로고침과 동시에
 // 지워져버려서 못 본다 — localStorage에도 같이 남기고, 다음 로드 때 한 번 콘솔에 다시 찍어준다
 // (2026-09-14, 사용자 요청 — 배포감지 새로고침 기록을 나중에도 확인하고 싶다는 요청).
