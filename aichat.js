@@ -300,6 +300,9 @@ async function _aiRun(userText) {
 
     let text = (content || []).filter(b => b.type === 'text').map(b => b.text).join('\n').trim();
     if (!text) text = '답을 만들지 못했어요. 질문을 조금 더 구체적으로(광고주·월·상품 등) 바꿔서 다시 시도해주세요.';
+    // 출력 상한에 걸려 답이 중간에 잘린 경우(stop_reason='max_tokens') — 사용자에게 안내 꼬리말을
+    // 붙여, 문장이 뚝 끊긴 채로 끝나지 않게 한다(범위를 좁혀 다시 물으면 전체를 볼 수 있음).
+    if (stop_reason === 'max_tokens') text += '\n\n⚠️ 답변이 길어 일부가 잘렸어요. 범위를 좁혀(기간·본부·상품 등) 다시 물어보면 전체를 볼 수 있어요.';
     _aiLog({ question: userText, answer: text, toolCalled: lastTool, toolArgs: lastArgs, resolved: !!lastTool, noToolMatch: !lastTool, tokensIn: tin, tokensOut: tout });
     return text;
   }
