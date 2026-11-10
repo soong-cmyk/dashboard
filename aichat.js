@@ -165,6 +165,9 @@ async function _aiToolSummarizeProjectLogs(a) {
   // 기본 '오늘'은 사용자 로컬(KST) 기준 — 일지 logDate(작성폼이 로컬 날짜로 찍음)와 맞춘다.
   const d = new Date();
   const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const hasDate = !!(a.date || (Array.isArray(a.dateRange) && a.dateRange.length === 2));
+  // 브랜드/키워드로 찾을 땐 날짜가 없으면 전체 기간을 본다(안 그러면 오늘치만 봐서 과거 일지가 다 누락됨)
+  const wide = !hasDate && !!(a.brand || a.keyword);
   let start, end;
   if (Array.isArray(a.dateRange) && a.dateRange.length === 2) { start = a.dateRange[0]; end = a.dateRange[1]; }
   else if (a.date) { start = end = a.date; }
@@ -172,14 +175,24 @@ async function _aiToolSummarizeProjectLogs(a) {
   if (start > end) { const t = start; start = end; end = t; }
   let snap;
   try {
-    snap = await window._db.collection('projectLogs')
-      .where('logDate', '>=', start).where('logDate', '<=', end).get();
+    let q = window._db.collection('projectLogs');
+    if (!wide) q = q.where('logDate', '>=', start).where('logDate', '<=', end);
+    snap = await q.get();
   } catch (e) { return { error: String(e?.message || e) }; }
   let logs = snap.docs.map(x => x.data());
   if (a.bonbu) logs = logs.filter(l => (l.bonbu || '') === a.bonbu);
   if (a.team) logs = logs.filter(l => (l.dept || '') === a.team);
   if (a.writer) logs = logs.filter(l => (l.writer || '') === a.writer);
   if (a.advertiser) logs = logs.filter(l => (l.seller || '') === a.advertiser);
+  if (a.brand) logs = logs.filter(l => (l.content || '') === a.brand);
+  if (a.keyword) {
+    const kw = String(a.keyword).toLowerCase();
+    logs = logs.filter(l => {
+      const body = (l.detail || []).map(x => (x.label || '') + ' ' + (x.text || '')).join(' ');
+      const hay = [l.content, l.seller, l.summary, l.media, l.writer, body].map(x => String(x || '')).join(' ').toLowerCase();
+      return hay.includes(kw);
+    });
+  }
   if (a.logType) logs = logs.filter(l => (l.logType || '') === a.logType);
   if (a.scope) logs = logs.filter(l => (l.scope || '') === a.scope);
   logs.sort((x, y) => (x.logDate || '').localeCompare(y.logDate || '') || (x.createdAt || '').localeCompare(y.createdAt || ''));
@@ -197,7 +210,7 @@ async function _aiToolSummarizeProjectLogs(a) {
       공동작업자: (l.collaborators || []).map(c => c.name).filter(Boolean),
     };
   });
-  return { 기간: start === end ? start : `${start}~${end}`, 총건수: total, shown: rows.length, rows };
+  return { 기간: wide ? '전체기간' : (start === end ? start : `${start}~${end}`), 총건수: total, shown: rows.length, rows };
 }
 
 // ── 도구 ⑤: searchCampaignTargets (타겟조건 문구 검색 — '재료'만 제공, 판단은 AI) ──
