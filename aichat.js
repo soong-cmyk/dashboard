@@ -280,7 +280,75 @@ function _aiToolListMedia(a) {
   return { 총매체수: list.length, 구분별_개수: catCounts, shown: rows.length, rows };
 }
 
-const _AI_TOOLS = { queryCampaigns: _aiToolQueryCampaigns, listCampaigns: _aiToolListCampaigns, getCampaign: _aiToolGetCampaign, summarizeProjectLogs: _aiToolSummarizeProjectLogs, searchCampaignTargets: _aiToolSearchCampaignTargets, listMedia: _aiToolListMedia };
+// 매출처/광고주 명부 조회 (SELLER_DATA = 광고주/대행사/랩사)
+function _aiToolListSellers(a) {
+  a = a || {};
+  const all = (typeof SELLER_DATA !== 'undefined' ? SELLER_DATA : []);
+  const list = all.filter(s => {
+    if (a.type && (s.type || '') !== a.type) return false;
+    if (a.company && (s.company || '') !== a.company) return false;
+    if (a.cat) { const has = (s.brands || []).some(b => (b.cat || '') === a.cat); if (!has) return false; }
+    if (a.q) { const q = String(a.q).toLowerCase(); const hay = ((s.company || '') + ' ' + (s.brands || []).map(b => (b.name || b || '') + ' ' + (b.cat || '')).join(' ')).toLowerCase(); if (!hay.includes(q)) return false; }
+    return true;
+  });
+  const byType = {};
+  list.forEach(s => { const k = s.type || '(미지정)'; byType[k] = (byType[k] || 0) + 1; });
+  const typeCounts = Object.entries(byType).sort((x, y) => y[1] - x[1]).map(([유형, 개수]) => ({ 유형, 개수 }));
+  if (a.groupByType) return { 총업체수: list.length, 유형별_개수: typeCounts };
+  const limit = Math.min(Math.max(+a.limit || 100, 1), 300);
+  const rows = list.slice(0, limit).map(s => {
+    const brands = (s.brands || []).map(b => ({ 브랜드: b.name || b || null, 카테고리: b.cat || null }));
+    const r = { 업체: s.company || null, 유형: s.type || null, 브랜드수: brands.length, 브랜드: brands };
+    if (s.type === '대행사' || s.type === '랩사') r.수수료율 = (s.agrate != null ? s.agrate : null);
+    return r;
+  });
+  return { 총업체수: list.length, 유형별_개수: typeCounts, shown: rows.length, rows };
+}
+
+// 세금계산서 조회 (TAX_DATA). 저장된 값을 그대로 보고(발행완료=스냅샷, 미완료=라이브 재계산 _taxRefSupplyAmt)
+function _aiToolQueryTax(a) {
+  a = a || {};
+  const all = (typeof TAX_DATA !== 'undefined' ? TAX_DATA : []);
+  // 수정발행으로 대체(취소)된 원본 제외
+  const superseded = new Set(all.filter(t => t.correctionOf != null).map(t => t.correctionOf));
+  const typeMap = { '광고주': 'adv', '매체': 'media', '매체사': 'media' };
+  const wantType = a.taxType ? (typeMap[a.taxType] || a.taxType) : null;
+  const supplyOf = (typeof _taxRefSupplyAmt === 'function') ? _taxRefSupplyAmt : (t => t.supplyAmt || 0);
+  const list = all.filter(t => {
+    if (superseded.has(t.groupId != null ? t.groupId : t.id)) return false;
+    if (wantType && (t.taxType || 'adv') !== wantType) return false;
+    if (a.company && (t.company || '') !== a.company) return false;
+    if (a.month && (t.month || '') !== a.month) return false;
+    if (a.status === '완료' && t.taxStatus !== '완료') return false;
+    if (a.status === '미완료' && t.taxStatus === '완료') return false;
+    if (a.paid === '완료' && t.paid !== '완료') return false;
+    if (a.paid === '미입금' && t.paid === '완료') return false;
+    return true;
+  });
+  const sum = arr => arr.reduce((s, t) => s + (supplyOf(t) || 0), 0);
+  const total = { 건수: list.length, 공급가액: sum(list), 부가세포함: list.reduce((s, t) => s + (t.vatAmt || Math.round(supplyOf(t) * 1.1)), 0) };
+  const gb = a.groupBy;
+  const keyFn = gb === 'month' ? (t => t.month || '(미지정)')
+    : gb === 'company' ? (t => t.company || '(미지정)')
+    : gb === 'taxType' ? (t => (t.taxType === 'media' ? '매체(매입)' : '광고주(매출)'))
+    : null;
+  let groups = null;
+  if (keyFn) {
+    const m = {};
+    list.forEach(t => { const k = keyFn(t); (m[k] = m[k] || []).push(t); });
+    groups = Object.entries(m).map(([키, arr]) => ({ 키, 건수: arr.length, 공급가액: sum(arr) })).sort((x, y) => y.공급가액 - x.공급가액);
+  }
+  const limit = Math.min(Math.max(+a.limit || 50, 1), 200);
+  const rows = list.slice(0, limit).map(t => ({
+    발행구분: t.taxType === 'media' ? '매체(매입)' : '광고주(매출)',
+    업체: t.company || null, 상호: t.bizName || null, 집행월: t.month || null,
+    품목: t.content || null, 공급가액: supplyOf(t), 부가세포함: t.vatAmt || Math.round(supplyOf(t) * 1.1),
+    발행상태: t.taxStatus === '완료' ? '발행완료' : '미발행', 입금: t.paid === '완료' ? '완료' : '미입금',
+  }));
+  return { 합계: total, 구분: groups, shown: rows.length, rows, 참고: '미완료 건의 공급가액은 연결 캠페인의 현재 정산값(라이브), 발행완료 건은 발행 당시 스냅샷. 아예 등록 안 된 미발행 예정분은 집계에 없음.' };
+}
+
+const _AI_TOOLS = { queryCampaigns: _aiToolQueryCampaigns, listCampaigns: _aiToolListCampaigns, getCampaign: _aiToolGetCampaign, summarizeProjectLogs: _aiToolSummarizeProjectLogs, searchCampaignTargets: _aiToolSearchCampaignTargets, listMedia: _aiToolListMedia, listSellers: _aiToolListSellers, queryTax: _aiToolQueryTax };
 
 // ── 슬라이딩 윈도우 ──
 function _aiTrimmed() {
