@@ -7317,7 +7317,7 @@ function renderMediaList() {
     if (q && ![(m.company||''),(m.contact||''),(m.tel||''),(m.invoiceTo||'')].some(s => s.toLowerCase().includes(q))) return false;
     return true;
   });
-  const colspan = isAdmin ? 20 : 19;
+  const colspan = isAdmin ? 21 : 20;
   document.getElementById('media-tbody').innerHTML = list.map(({m, realIdx}, i) => {
     const isOn = m.active !== false;
     const toggleCell = isAdmin
@@ -7328,6 +7328,7 @@ function renderMediaList() {
     return `<tr onclick="openMediaDetail(${realIdx})" style="cursor:pointer;${isOn ? '' : 'opacity:.45;'}">
       <td class="td-dim" style="border-right:1px solid var(--border);">${i+1}</td>
       ${toggleCell}
+      <td>${v(m.category)}</td>
       <td style="font-weight:600;">${v(m.company)}</td>
       <td>${v(m.invoiceTo)}</td>
       <td class="td-r" style="border-right:1px solid var(--border);">${m.unit ? m.unit.toLocaleString()+'원' : nd}</td>
@@ -7394,6 +7395,7 @@ function renderMediaDetail() {
     : nd;
   document.getElementById('med-detail-basic').innerHTML =
     `<div class="field"><span class="f-label">매체명</span><span class="f-val" style="font-weight:600;">${v(m.company)}</span></div>
+    <div class="field"><span class="f-label">구분</span><span class="f-val">${v(m.category)}</span></div>
     <div class="field"><span class="f-label">매입처 (청구)</span><span class="f-val">${v(m.invoiceTo)}</span></div>
     <div class="field"><span class="f-label">단가 (원/건)</span><span class="f-val f-mono">${m.unit ? m.unit.toLocaleString()+'원' : nd}</span></div>
     <div class="field"><span class="f-label">담당자</span><span class="f-val">${v(m.contact)}</span></div>
@@ -7470,7 +7472,7 @@ function openMediaModal(idx) {
   document.getElementById('med-type').value = m.type || '매체사';
   medTypeChange();
   const _medNumKeys = ['unit','c1Base','c1Req','c1Adj','c2Base','c2Req','c2Adj','cpsRate','naverCpsRate'];
-  ['company','invoiceTo','unit','contact','tel','bankHolder','bankName','bankAccount','c1Base','c1Req','c1Adj','c1Reason','note1','c2Base','c2Req','c2Adj','c2Reason','note2','excTarget','excAdj','payDay','createdAt','cpsRate','naverCpsRate']
+  ['category','company','invoiceTo','unit','contact','tel','bankHolder','bankName','bankAccount','c1Base','c1Req','c1Adj','c1Reason','note1','c2Base','c2Req','c2Adj','c2Reason','note2','excTarget','excAdj','payDay','createdAt','cpsRate','naverCpsRate']
     .forEach(k => { const el=document.getElementById('med-'+k); if(el) el.value = _medNumKeys.includes(k) ? (m[k] || '') : (m[k] ?? ''); });
   const taxYnEl = document.getElementById('med-taxYn');
   if (taxYnEl) taxYnEl.checked = m.taxYn !== false; // 기본값 true
@@ -7486,7 +7488,7 @@ async function saveMedia() {
     toast(`⚠ '${company}'은(는) 이미 등록된 매체입니다. 목록에서 찾아 수정해주세요.`, 'err');
     return;
   }
-  const keys = ['company','invoiceTo','unit','contact','tel','bankHolder','bankName','bankAccount','c1Base','c1Req','c1Adj','c1Reason','note1','c2Base','c2Req','c2Adj','c2Reason','note2','excTarget','excAdj','payDay','cpsRate','naverCpsRate'];
+  const keys = ['category','company','invoiceTo','unit','contact','tel','bankHolder','bankName','bankAccount','c1Base','c1Req','c1Adj','c1Reason','note1','c2Base','c2Req','c2Adj','c2Reason','note2','excTarget','excAdj','payDay','cpsRate','naverCpsRate'];
   const obj = { type: document.getElementById('med-type').value || '매체사' };
   keys.forEach(k => {
     const v = document.getElementById('med-'+k)?.value ?? '';

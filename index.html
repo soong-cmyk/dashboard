@@ -1850,7 +1850,7 @@
                 <tr>
                   <th rowspan="2" style="min-width:36px;border-right:1px solid var(--border);">No</th>
                   <th rowspan="2" id="media-th-active" style="display:none;min-width:60px;text-align:center;">활성화</th>
-                  <th colspan="3"
+                  <th colspan="4"
                     style="text-align:center;border-bottom:1px solid var(--border);border-right:1px solid var(--border);">
                     광고매체</th>
                   <th colspan="4" style="text-align:center;border-bottom:1px solid var(--border);">수수료1 (브레인큐브 수수료)</th>
@@ -1860,6 +1860,7 @@
                   <th colspan="3" style="text-align:center;border-bottom:1px solid var(--border);">예외사항</th>
                 </tr>
                 <tr>
+                  <th style="min-width:64px;">구분</th>
                   <th>매체명</th>
                   <th style="max-width:90px;">매입처</th>
                   <th class="td-r" style="border-right:1px solid var(--border);">단가</th>
@@ -3252,6 +3253,13 @@
         <div class="rg-sec">광고매체</div>
         <input type="hidden" id="med-type" value="매체사">
         <div style="display:flex;gap:10px;">
+          <div class="fg" style="flex:1;"><label class="form-label">구분</label><select class="form-input" id="med-category">
+              <option value="">—</option>
+              <option value="멤버십">멤버십</option>
+              <option value="통신사">통신사</option>
+              <option value="카드사">카드사</option>
+              <option value="버티컬">버티컬</option>
+            </select></div>
           <div class="fg" style="flex:2;"><label class="form-label">매체명 <span class="req">*</span></label><input
               type="text" class="form-input" id="med-company" placeholder="KT, 신한카드 등"></div>
           <div class="fg" style="flex:2;"><label class="form-label">매입처 (청구)</label><input type="text"
