@@ -416,10 +416,10 @@ function _aiInjectStyle() {
 .aic-typing i:nth-child(2){animation-delay:.2s}.aic-typing i:nth-child(3){animation-delay:.4s}
 @keyframes aicbl{0%,60%,100%{opacity:.25}30%{opacity:1}}
 @media (prefers-reduced-motion:reduce){.aic-typing i{animation:none;opacity:.6}}
-.aic-foot{padding:11px 13px;border-top:1px solid var(--border);background:var(--surface);display:flex;gap:8px;}
-.aic-foot input{flex:1;min-width:0;background:var(--surface2);border:1.5px solid var(--border);color:var(--text);padding:9px 12px;border-radius:7px;font-size:13px;font-family:inherit;outline:none;}
-.aic-foot input:focus{border-color:var(--accent);}
-.aic-foot .send{background:var(--accent);color:#fff;border:none;border-radius:7px;width:40px;font-size:15px;cursor:pointer;}
+.aic-foot{padding:11px 13px;border-top:1px solid var(--border);background:var(--surface);display:flex;gap:8px;align-items:flex-end;}
+.aic-foot textarea{flex:1;min-width:0;background:var(--surface2);border:1.5px solid var(--border);color:var(--text);padding:9px 12px;border-radius:7px;font-size:13px;font-family:inherit;outline:none;resize:none;line-height:1.45;max-height:112px;overflow-y:auto;}
+.aic-foot textarea:focus{border-color:var(--accent);}
+.aic-foot .send{background:var(--accent);color:#fff;border:none;border-radius:7px;width:40px;height:38px;flex:none;font-size:15px;cursor:pointer;}
 .aic-foot .send:disabled{opacity:.4;cursor:default;}
 `;
   document.head.appendChild(s);
@@ -452,7 +452,7 @@ function _aiBuild() {
     <div class="aic-ctx" id="aic-ctx">새 대화 · 최근 5턴 기억</div>
     <div class="aic-body" id="aic-thread"></div>
     <div class="aic-foot">
-      <input id="aic-in" placeholder="질문…" autocomplete="off">
+      <textarea id="aic-in" placeholder="질문…  (Shift+Enter 줄바꿈)" rows="1" autocomplete="off"></textarea>
       <button class="send" id="aic-send">➤</button>
     </div>`;
   document.body.appendChild(chat);
@@ -460,7 +460,13 @@ function _aiBuild() {
   document.getElementById('aic-new').onclick = _aiReset;
   document.getElementById('aic-min').onclick = _aiClose;
   document.getElementById('aic-send').onclick = _aiSubmit;
-  document.getElementById('aic-in').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) _aiSubmit(); });
+  const _aicIn = document.getElementById('aic-in');
+  // Enter=전송, Shift+Enter=줄바꿈. IME 조합 중(e.isComposing)엔 전송하지 않는다(한글 입력 중 보호).
+  _aicIn.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); _aiSubmit(); }
+  });
+  // 여러 줄 입력 시 높이 자동 확장(최대 높이는 CSS max-height가 제한, 넘으면 스크롤)
+  _aicIn.addEventListener('input', () => { _aicIn.style.height = 'auto'; _aicIn.style.height = _aicIn.scrollHeight + 'px'; });
 
   _aiSeed();
 }
@@ -543,6 +549,7 @@ async function _aiSubmit() {
   const text = (input.value || '').trim();
   if (!text) return;
   input.value = '';
+  input.style.height = 'auto'; // 전송 후 한 줄 높이로 복귀
   _aiBusy = true;
   document.getElementById('aic-send').disabled = true;
   _aiAddUser(text);
