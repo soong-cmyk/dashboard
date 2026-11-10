@@ -3656,6 +3656,11 @@
             <input class="form-input" id="ureg-slack" placeholder="U0123ABC456 (선택)">
           </div>
         </div>
+        <div style="display:flex;flex-direction:column;gap:4px;border-top:1px solid var(--border);padding-top:12px;">
+          <label class="form-label">관리자 비밀번호 확인 <span class="req">*</span></label>
+          <input class="form-input" type="password" id="ureg-admin-pw" placeholder="본인(관리자) 비밀번호 입력">
+          <div id="ureg-error" style="display:none;color:var(--red);font-size:12px;"></div>
+        </div>
       </div>
       <div class="modal-foot">
         <button class="btn btn-outline" onclick="closeModal('modalUserReg')">취소</button>
@@ -3703,6 +3708,11 @@
       <div class="modal-body">
         <p style="font-size:13px;line-height:1.7;"><strong id="reset-pw-name"></strong> 의 비밀번호를 <strong>1234</strong>로
           초기화하시겠습니까?</p>
+        <div style="display:flex;flex-direction:column;gap:4px;margin-top:12px;">
+          <label class="form-label">관리자 비밀번호 확인 <span class="req">*</span></label>
+          <input class="form-input" type="password" id="reset-admin-pw" placeholder="본인(관리자) 비밀번호 입력">
+          <div id="reset-pw-error" style="display:none;color:var(--red);font-size:12px;"></div>
+        </div>
       </div>
       <div class="modal-foot">
         <button class="btn btn-outline" onclick="closeModal('modalResetPw')">취소</button>

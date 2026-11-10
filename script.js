@@ -290,6 +290,8 @@ function checkAuth() {
       localStorage.removeItem('_loginAt');
       return false;
     }
+    // 예전 세션에 평문 비번이 남아 있으면 즉시 지우고 정리본으로 다시 저장한다(2026-11-10, B2).
+    if (u.pw != null) { delete u.pw; try { localStorage.setItem('cu', JSON.stringify(u)); } catch(e) {} }
     currentUser = u;
     return true;
   } catch(e) { return false; }
@@ -393,7 +395,8 @@ async function login() {
     try {
       const res = await window._fbFns.httpsCallable('verifyLogin')({ id, pw });
       user = res.data && res.data.user ? res.data.user : null;
-      if (user) user.pw = pw; // 전환 과도기: 비번변경·초기화 등에서 쓰도록 세션에만 보관
+      // 평문 비밀번호는 더 이상 세션/로컬스토리지에 보관하지 않는다(2026-11-10, B2).
+      // 관리자 인증이 필요한 작업(비번 초기화·사용자 등록)은 그 순간 관리자가 비번을 직접 입력한다.
     } catch (e) {
       const code = (e && e.code) || '';
       const AUTH_ERRS = ['functions/unauthenticated', 'functions/permission-denied', 'functions/invalid-argument', 'functions/resource-exhausted'];
@@ -1005,8 +1008,7 @@ async function submitChangePw() {
     if (code === 'functions/invalid-argument') return showErr(e.message || '입력값을 확인해주세요.');
     return showErr('비밀번호 변경 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.');
   }
-  // 세션 값만 갱신(다음 로그인 때 다시 세팅됨) — DB엔 평문을 쓰지 않는다.
-  if (currentUser) currentUser.pw = next;
+  // 평문은 세션에도 남기지 않는다(2026-11-10, B2) — DB·로컬 어디에도 저장 안 함.
   closeModal('modalChangePw');
   toast('✓ 비밀번호가 변경되었습니다', 'ok');
 }
@@ -1127,20 +1129,26 @@ function openResetPwModal(uid) {
   if (!u) return;
   _pendingResetUid = uid;
   document.getElementById('reset-pw-name').textContent = u.name;
+  const _ap = document.getElementById('reset-admin-pw'); if (_ap) _ap.value = '';
+  const _er = document.getElementById('reset-pw-error'); if (_er) _er.style.display = 'none';
   openModal('modalResetPw');
 }
 async function confirmResetPw() {
   const u = USERS.find(x => x.id === _pendingResetUid);
+  const errEl = document.getElementById('reset-pw-error');
+  const showErr = (msg) => { if (errEl) { errEl.textContent = msg; errEl.style.display = ''; } else toast(msg, 'err'); };
   if (u) {
     // 서버(Cloud Function)에서 관리자 확인 후 대상 비번을 1234 해시로 저장 — 평문은 저장하지 않는다(2026-10-23).
-    if (!window._fbFns) { toast('로그인 서버에 연결할 수 없습니다. 잠시 후 다시 시도해주세요.', 'err'); return; }
+    // 관리자 비번은 저장해두지 않고 이 순간 입력받는다(2026-11-10, B2).
+    const adminPw = document.getElementById('reset-admin-pw')?.value || '';
+    if (!adminPw) return showErr('관리자 비밀번호를 입력해주세요.');
+    if (!window._fbFns) return showErr('로그인 서버에 연결할 수 없습니다. 잠시 후 다시 시도해주세요.');
     try {
-      await window._fbFns.httpsCallable('adminResetPassword')({ adminId: currentUser.id, adminPw: currentUser.pw, targetId: u.id, newPw: '1234' });
+      await window._fbFns.httpsCallable('adminResetPassword')({ adminId: currentUser.id, adminPw, targetId: u.id, newPw: '1234' });
       toast(`✓ ${u.name} 비밀번호가 1234로 초기화되었습니다`, 'ok');
     } catch (e) {
       const code = (e && e.code) || '';
-      toast(code === 'functions/permission-denied' ? '관리자 인증에 실패했습니다. 다시 로그인 후 시도해주세요.' : '초기화 중 오류가 발생했습니다.', 'err');
-      return;
+      return showErr(code === 'functions/permission-denied' ? (e.message || '관리자 비밀번호가 올바르지 않습니다.') : '초기화 중 오류가 발생했습니다.');
     }
   }
   _pendingResetUid = null;
@@ -1169,9 +1177,10 @@ function togglePerm(uid, perm, val) {
   _fbSaveUser(u);
 }
 function openUserRegModal() {
-  ['ureg-name','ureg-id','ureg-pw','ureg-slack'].forEach(id => {
+  ['ureg-name','ureg-id','ureg-pw','ureg-slack','ureg-admin-pw'].forEach(id => {
     const el = document.getElementById(id); if (el) el.value = '';
   });
+  const _ue = document.getElementById('ureg-error'); if (_ue) _ue.style.display = 'none';
   // 본부/직급 select 초기화
   const bonbuSel = document.getElementById('ureg-bonbu');
   if (bonbuSel) { bonbuSel.value = ''; _syncRegDeptOpts(); }
@@ -1192,16 +1201,21 @@ async function submitUserReg() {
   const dept  = document.getElementById('ureg-dept')?.value.trim() || '';
   const rank  = document.getElementById('ureg-rank')?.value || '일반';
   const slackId = document.getElementById('ureg-slack')?.value.trim() || null;
-  if (!name || !id || !pw) { toast('⚠ 이름, 아이디, 비밀번호는 필수입니다', 'warn'); return; }
-  if (USERS.find(u => u.id === id)) { toast('⚠ 이미 사용 중인 아이디입니다', 'warn'); return; }
-  if (!window._fbFns) { toast('로그인 서버에 연결할 수 없습니다. 잠시 후 다시 시도해주세요.', 'err'); return; }
+  const adminPw = document.getElementById('ureg-admin-pw')?.value || '';
+  const errEl = document.getElementById('ureg-error');
+  const showErr = (msg) => { if (errEl) { errEl.textContent = msg; errEl.style.display = ''; } else toast(msg, 'err'); };
+  if (!name || !id || !pw) { showErr('⚠ 이름, 아이디, 비밀번호는 필수입니다'); return; }
+  if (USERS.find(u => u.id === id)) { showErr('⚠ 이미 사용 중인 아이디입니다'); return; }
+  if (!adminPw) { showErr('관리자 비밀번호를 입력해주세요.'); return; }
+  if (!window._fbFns) { showErr('로그인 서버에 연결할 수 없습니다. 잠시 후 다시 시도해주세요.'); return; }
   // 비밀번호는 users에 저장하지 않고, 서버 함수가 userAuth에 해시로 저장한다(2026-10-23).
+  // 관리자 비번은 저장해두지 않고 이 순간 입력받는다(2026-11-10, B2).
   const newUser = { id, name, bonbu, dept, rank, slackId, isAdmin: false, perms: { ops: true } };
   try {
-    await window._fbFns.httpsCallable('adminResetPassword')({ adminId: currentUser.id, adminPw: currentUser.pw, targetId: id, newPw: pw });
+    await window._fbFns.httpsCallable('adminResetPassword')({ adminId: currentUser.id, adminPw, targetId: id, newPw: pw });
   } catch (e) {
     const code = (e && e.code) || '';
-    toast(code === 'functions/permission-denied' ? '관리자 인증에 실패했습니다. 다시 로그인 후 시도해주세요.' : '비밀번호 설정 중 오류가 발생했습니다.', 'err');
+    showErr(code === 'functions/permission-denied' ? (e.message || '관리자 비밀번호가 올바르지 않습니다.') : '비밀번호 설정 중 오류가 발생했습니다.');
     return;
   }
   USERS.push(newUser);
