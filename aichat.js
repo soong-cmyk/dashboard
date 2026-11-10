@@ -607,6 +607,115 @@ else _aiInit();
 let _aiqRows = [];
 const _aiqFilter = { scope: 'all', user: '', q: '' };
 
+/* ── 챗봇 규칙(aiRules) — 배포 없이 챗봇 동작을 보정. 질의로그 화면 상단에서 관리(관리자 전용) ── */
+let _aiRules = [];              // 저장된 규칙들
+let _aiRuleSuggestions = [];    // AI가 제안한 규칙 초안(승인 전)
+let _aiRulesBusy = false;       // 추천 요청 중
+
+async function _aiRulesLoad() {
+  if (!window._db) return;
+  try {
+    const snap = await window._db.collection('aiRules').orderBy('createdAt', 'desc').get();
+    _aiRules = snap.docs.map(d => d.data());
+  } catch (e) { console.warn('[aichat] aiRules 로드 실패', e); _aiRules = []; }
+}
+async function _aiRulesAdd(text, source) {
+  text = (text || '').trim();
+  if (!text) return;
+  const id = 'rule_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+  const doc = {
+    id, text, enabled: true, source: source || 'manual',
+    createdBy: (typeof currentUser !== 'undefined' && currentUser?.id) || null,
+    createdByName: (typeof currentUser !== 'undefined' && currentUser?.name) || '—',
+    createdAt: new Date().toISOString(),
+  };
+  try { await window._db.collection('aiRules').doc(id).set(doc); _aiRules.unshift(doc); }
+  catch (e) { alert('규칙 저장 실패: ' + (e?.message || e)); }
+}
+async function _aiRulesToggle(id) {
+  const r = _aiRules.find(x => x.id === id); if (!r) return;
+  r.enabled = !r.enabled;
+  try { await window._db.collection('aiRules').doc(id).update({ enabled: r.enabled }); }
+  catch (e) { r.enabled = !r.enabled; alert('변경 실패: ' + (e?.message || e)); }
+  _aiqDraw();
+}
+async function _aiRulesDelete(id) {
+  if (!confirm('이 규칙을 삭제할까요?')) return;
+  try { await window._db.collection('aiRules').doc(id).delete(); _aiRules = _aiRules.filter(x => x.id !== id); }
+  catch (e) { alert('삭제 실패: ' + (e?.message || e)); }
+  _aiqDraw();
+}
+async function _aiRulesSuggest() {
+  if (_aiRulesBusy) return;
+  if (!window._fbFns) { alert('서버 연결이 없어요.'); return; }
+  _aiRulesBusy = true; _aiqDraw();
+  // 샘플: 미답변 우선 + 최근 전체. 같은 질문은 한 번만.
+  const seen = new Set(); const pick = [];
+  const push = r => { const q = (r.question || '').trim(); if (q && !seen.has(q)) { seen.add(q); pick.push({ question: q, answer: (r.answer || '').slice(0, 400), unanswered: _aiqUnanswered(r) }); } };
+  _aiqRows.filter(_aiqUnanswered).forEach(push);
+  _aiqRows.forEach(push);
+  try {
+    const res = await window._fbFns.httpsCallable('suggestAiRules')({
+      adminId: (typeof currentUser !== 'undefined' && currentUser?.id) || null,
+      samples: pick.slice(0, 50),
+      existingRules: _aiRules.map(r => r.text),
+    });
+    _aiRuleSuggestions = (res.data && res.data.suggestions) || [];
+    if (!_aiRuleSuggestions.length) alert('추천할 규칙을 찾지 못했어요. (로그가 적거나 이미 규칙에 반영됨)');
+  } catch (e) {
+    const code = (e && e.code) || '';
+    alert(code === 'functions/permission-denied' ? '관리자만 사용할 수 있어요.' : '추천 실패: ' + (e?.message || e));
+  }
+  _aiRulesBusy = false; _aiqDraw();
+}
+function _aiRulesPanelHtml() {
+  const list = _aiRules.length ? _aiRules.map(r => `
+    <div style="display:flex;gap:8px;align-items:flex-start;padding:7px 0;border-top:1px solid var(--border);">
+      <input type="checkbox" ${r.enabled ? 'checked' : ''} data-rule-toggle="${_aiEsc(r.id)}" style="margin-top:2px;cursor:pointer;" title="켜기/끄기">
+      <div style="flex:1;font-size:12.5px;line-height:1.5;${r.enabled ? '' : 'opacity:.4;text-decoration:line-through;'}">${_aiEsc(r.text)}
+        <span style="font-size:10px;color:var(--text3);white-space:nowrap;"> · ${r.source === 'suggested' ? 'AI제안' : '직접'} · ${_aiEsc(r.createdByName || '')}</span></div>
+      <button data-rule-del="${_aiEsc(r.id)}" style="color:var(--warn);background:none;border:none;cursor:pointer;font-size:12px;">삭제</button>
+    </div>`).join('') : '<div style="padding:10px 0;color:var(--text3);font-size:12px;">아직 규칙이 없어요. 아래에 직접 추가하거나 "로그로 규칙 추천받기"를 눌러보세요.</div>';
+
+  const sugg = _aiRuleSuggestions.length ? `
+    <div style="margin-top:10px;padding:10px 12px;background:var(--surface2);border-radius:8px;">
+      <div style="font-size:12px;font-weight:700;margin-bottom:4px;">💡 AI 추천 규칙 — '저장' 눌러 반영, '버림'으로 제거</div>
+      ${_aiRuleSuggestions.map((s, i) => `
+        <div style="display:flex;gap:8px;align-items:flex-start;padding:5px 0;">
+          <div style="flex:1;font-size:12.5px;line-height:1.5;">${_aiEsc(s)}</div>
+          <button class="btn btn-primary btn-sm" data-rule-accept="${i}">저장</button>
+          <button class="btn btn-outline btn-sm" data-rule-reject="${i}">버림</button>
+        </div>`).join('')}
+    </div>` : '';
+
+  return `
+    <div class="table-card" style="padding:14px 16px;margin-bottom:14px;">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:4px;">
+        <span style="font-weight:700;font-size:14px;">📌 챗봇 규칙</span>
+        <span style="font-size:11px;color:var(--text3);">저장하면 배포 없이 챗봇에 바로 반영돼요(켜진 것만)</span>
+        <button class="btn btn-outline btn-sm" id="airule-suggest" style="margin-left:auto;" ${_aiRulesBusy ? 'disabled' : ''}>${_aiRulesBusy ? '분석 중…' : '✨ 로그로 규칙 추천받기'}</button>
+      </div>
+      ${list}
+      ${sugg}
+      <div style="display:flex;gap:8px;margin-top:10px;">
+        <input id="airule-input" placeholder="새 규칙을 한 줄로… (예: 학년 표기는 연생과 같은 축으로 본다)" style="flex:1;min-width:0;background:var(--surface2);border:1.5px solid var(--border);color:var(--text);padding:8px 11px;border-radius:7px;font-size:12.5px;outline:none;">
+        <button class="btn btn-primary btn-sm" id="airule-add">+ 추가</button>
+      </div>
+    </div>`;
+}
+function _aiRulesWire(host) {
+  const addBtn = document.getElementById('airule-add');
+  const inp = document.getElementById('airule-input');
+  if (addBtn) addBtn.onclick = async () => { const t = inp ? inp.value : ''; if (!t.trim()) return; await _aiRulesAdd(t, 'manual'); _aiqDraw(); };
+  if (inp) inp.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); addBtn && addBtn.onclick(); } });
+  const sg = document.getElementById('airule-suggest');
+  if (sg) sg.onclick = _aiRulesSuggest;
+  host.querySelectorAll('[data-rule-toggle]').forEach(el => el.onchange = () => _aiRulesToggle(el.dataset.ruleToggle));
+  host.querySelectorAll('[data-rule-del]').forEach(el => el.onclick = () => _aiRulesDelete(el.dataset.ruleDel));
+  host.querySelectorAll('[data-rule-accept]').forEach(el => el.onclick = async () => { const i = +el.dataset.ruleAccept; const s = _aiRuleSuggestions[i]; if (s != null) { await _aiRulesAdd(s, 'suggested'); _aiRuleSuggestions.splice(i, 1); _aiqDraw(); } });
+  host.querySelectorAll('[data-rule-reject]').forEach(el => el.onclick = () => { _aiRuleSuggestions.splice(+el.dataset.ruleReject, 1); _aiqDraw(); });
+}
+
 function _aiqFmtTime(iso) {
   if (!iso) return '';
   const d = new Date(iso);
@@ -632,6 +741,7 @@ async function _aiqRenderScreen() {
     host.innerHTML = '<div style="padding:60px 20px;text-align:center;color:var(--warn);font-size:13px;">로그를 불러오지 못했어요: ' + _aiEsc(e?.message || e) + '</div>';
     return;
   }
+  await _aiRulesLoad();
   _aiqDraw();
 }
 
@@ -708,7 +818,8 @@ function _aiqDraw() {
       </div>
     </div>`;
 
-  host.innerHTML = bar + table;
+  host.innerHTML = _aiRulesPanelHtml() + bar + table;
+  _aiRulesWire(host);
 
   document.getElementById('aiq-scope').onchange = e => { _aiqFilter.scope = e.target.value; _aiqDraw(); };
   document.getElementById('aiq-user').onchange = e => { _aiqFilter.user = e.target.value; _aiqDraw(); };
