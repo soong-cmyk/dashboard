@@ -255,7 +255,32 @@ function _aiToolSearchCampaignTargets(a) {
   };
 }
 
-const _AI_TOOLS = { queryCampaigns: _aiToolQueryCampaigns, listCampaigns: _aiToolListCampaigns, getCampaign: _aiToolGetCampaign, summarizeProjectLogs: _aiToolSummarizeProjectLogs, searchCampaignTargets: _aiToolSearchCampaignTargets };
+// ── 도구 ⑥: listMedia (매체 명부 — 매체관리/MEDIA_DATA 직접 조회) ──
+// 다른 도구는 전부 캠페인(DATA) 기반이라 '캠페인이 있는 매체'만 보인다. 이건 등록된 매체 자체를
+// 캠페인 유무와 무관하게 읽어, 구분별 개수·목록·활성여부를 돌려준다. "버티컬 매체 몇 개" 류 전용.
+function _aiToolListMedia(a) {
+  a = a || {};
+  const all = (typeof MEDIA_DATA !== 'undefined' ? MEDIA_DATA : []);
+  const list = all.filter(m => {
+    if (a.type && (m.type || '매체사') !== a.type) return false;
+    if (a.category && (m.category || '') !== a.category) return false;
+    if (a.activeOnly && m.active === false) return false;
+    if (a.q) { const q = String(a.q).toLowerCase(); if (!((m.company || '') + ' ' + (m.invoiceTo || '')).toLowerCase().includes(q)) return false; }
+    return true;
+  });
+  const byCat = {};
+  list.forEach(m => { const k = m.category || '(미지정)'; byCat[k] = (byCat[k] || 0) + 1; });
+  const catCounts = Object.entries(byCat).sort((x, y) => y[1] - x[1]).map(([구분, 개수]) => ({ 구분, 개수 }));
+  if (a.groupByCategory) return { 총매체수: list.length, 구분별_개수: catCounts };
+  const limit = Math.min(Math.max(+a.limit || 100, 1), 300);
+  const rows = list.slice(0, limit).map(m => ({
+    매체: m.company || null, 구분: m.category || null, 유형: m.type || '매체사',
+    활성: m.active !== false, 단가: m.unit || null, 매입처: m.invoiceTo || null,
+  }));
+  return { 총매체수: list.length, 구분별_개수: catCounts, shown: rows.length, rows };
+}
+
+const _AI_TOOLS = { queryCampaigns: _aiToolQueryCampaigns, listCampaigns: _aiToolListCampaigns, getCampaign: _aiToolGetCampaign, summarizeProjectLogs: _aiToolSummarizeProjectLogs, searchCampaignTargets: _aiToolSearchCampaignTargets, listMedia: _aiToolListMedia };
 
 // ── 슬라이딩 윈도우 ──
 function _aiTrimmed() {
