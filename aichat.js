@@ -34,6 +34,7 @@ function _aiFilterCampaigns(a) {
     if (!_aiCampMonthMatch(c, a)) return false;
     if (a.product && c.product !== a.product) return false;
     if (a.media && c.media !== a.media) return false;
+    if (a.mediaCategory && _aiMediaCat(c.media) !== a.mediaCategory) return false;
     if (a.advertiser && (c.seller || c.adv) !== a.advertiser) return false;
     if (a.brand && c.content !== a.brand) return false;
     if (a.manager && c.ops !== a.manager) return false;
@@ -52,6 +53,11 @@ function _aiTeamLabel(c) {
   const u = USERS.find(x => x.name === (c.ops || ''));
   return u ? `${u.bonbu || '?'} ${_kpiTeamOf(u)}` : '(소속미상)';
 }
+// 캠페인의 매체 구분(멤버십/통신사/카드사/버티컬) — MEDIA_DATA에서 매체명으로 조회. 미등록/미태깅은 null.
+function _aiMediaCat(name) {
+  const m = (typeof MEDIA_DATA !== 'undefined' ? MEDIA_DATA : []).find(x => x.company === name);
+  return (m && m.category) ? m.category : null;
+}
 
 // ── 도구 ①: queryCampaigns (집계) ──
 function _aiToolQueryCampaigns(a) {
@@ -63,6 +69,7 @@ function _aiToolQueryCampaigns(a) {
     month: c => _campKpiMonth(c),
     advertiser: c => (c.seller || c.adv || '(미지정)'),
     media: c => (c.media || '(미지정)'),
+    mediaCategory: c => (_aiMediaCat(c.media) || '(미지정)'),
     product: c => (c.product || '(미지정)'),
     none: () => '전체',
   }[groupBy] || (() => '전체');
@@ -108,7 +115,7 @@ function _aiToolListCampaigns(a) {
   const camps = _aiFilterCampaigns(a).slice().sort((x, y) => (y.date || '').localeCompare(x.date || ''));
   const rows = camps.slice(0, limit).map(c => ({
     id: c.id, 캠페인: _cName(c), 상품: c.product, 발송일시: c.date || null, 종료일: c.dateEnd || null,
-    담당: c.ops || null, 광고주: c.seller || c.adv || null, 브랜드: c.content || null, 매체: c.media || null,
+    담당: c.ops || null, 광고주: c.seller || c.adv || null, 브랜드: c.content || null, 매체: c.media || null, 매체구분: _aiMediaCat(c.media),
     상태: c.status || null, 취급고: Math.round(_campTurnover(c)), 성과입력: _stlPerfEntered(c),
     발송량: c.sent ?? null, 클릭: c.clicks ?? null, CTR: c.ctr ?? null, 전환DB수: c.product === 'CPA' ? (c.db ?? null) : null,
   }));
@@ -208,6 +215,7 @@ function _aiToolSearchCampaignTargets(a) {
     if (c.status === '삭제') return false;
     if (!_aiCampMonthMatch(c, a)) return false;
     if (a.media && c.media !== a.media) return false;
+    if (a.mediaCategory && _aiMediaCat(c.media) !== a.mediaCategory) return false;
     if (a.advertiser && (c.seller || c.adv) !== a.advertiser) return false;
     if (a.brand && c.content !== a.brand) return false;
     if (a.cat && (c.cat || '') !== a.cat) return false;
@@ -223,15 +231,18 @@ function _aiToolSearchCampaignTargets(a) {
   const rows = sorted.slice(0, limit).map(c => ({
     id: c.id, 캠페인: _cName(c), 상품: c.product || null, 카테고리: c.cat || null,
     등록연월일: c.regDate || null, 집행일: c.date || null,
-    광고주: c.seller || c.adv || null, 브랜드: c.content || null, 매체: c.media || null,
+    광고주: c.seller || c.adv || null, 브랜드: c.content || null, 매체: c.media || null, 매체구분: _aiMediaCat(c.media),
     타겟조건: c.target || null, DA타겟: c.dtarget || null,
   }));
   // 매체별 건수(어떤 매체로 그런 타겟을 집행했나) — 추정 매체 후보로 바로 활용
   const byMedia = {};
   camps.forEach(c => { const m = c.media || '(미지정)'; byMedia[m] = (byMedia[m] || 0) + 1; });
   const mediaCounts = Object.entries(byMedia).sort((x, y) => y[1] - x[1]).map(([매체, 건수]) => ({ 매체, 건수 }));
+  const byCat = {};
+  camps.forEach(c => { const k = _aiMediaCat(c.media) || '(미지정)'; byCat[k] = (byCat[k] || 0) + 1; });
+  const catCounts = Object.entries(byCat).sort((x, y) => y[1] - x[1]).map(([구분, 건수]) => ({ 구분, 건수 }));
   return {
-    총건수: camps.length, shown: rows.length, 매체별_건수: mediaCounts, rows,
+    총건수: camps.length, shown: rows.length, 구분별_건수: catCounts, 매체별_건수: mediaCounts, rows,
     참고: '매체의 타겟팅 "지원" 정보는 DB에 없음. 이건 과거 그 타겟으로 집행했던 캠페인·매체일 뿐(추정 재료). 나이 환산은 각 행의 등록연월일 기준. 자녀/본인 판별은 타겟조건 문구에 단서 있을 때만, 모든 해석엔 "추정" 꼬리표.',
   };
 }
