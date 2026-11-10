@@ -193,7 +193,50 @@ async function _aiToolSummarizeProjectLogs(a) {
   return { 기간: start === end ? start : `${start}~${end}`, 총건수: total, shown: rows.length, rows };
 }
 
-const _AI_TOOLS = { queryCampaigns: _aiToolQueryCampaigns, listCampaigns: _aiToolListCampaigns, getCampaign: _aiToolGetCampaign, summarizeProjectLogs: _aiToolSummarizeProjectLogs };
+// ── 도구 ⑤: searchCampaignTargets (타겟조건 문구 검색 — '재료'만 제공, 판단은 AI) ──
+// "자녀연생 타겟 가능한 매체" 류 질문용. 매체의 타겟팅 '지원' 정보는 DB에 없으므로, 과거 캠페인의
+// 타겟조건(c.target/dtarget) 글자를 긁어와 AI가 해석하게 한다. 이 도구는 판정하지 않고 재료만 준다:
+//   - keyword 주면 그 글자 포함 캠페인, 없으면 preset으로 연령/자녀 관련 패턴을 가진 캠페인을 모은다.
+//   - 각 캠페인의 타겟조건 문구·카테고리·등록연월일·매체를 그대로 돌려줘, AI가 '등록연월일 기준 나이환산 +
+//     단서 있을 때만 자녀/본인 판정 + 추정 꼬리표' 규칙(프롬프트)으로 해석하게 한다.
+// 연령/자녀 추정 패턴(preset 'ageChild'): 'NN년생', 'N세', 연령/나이/자녀/아이/초등~고등/유아/키즈/학부모 등.
+const _AI_AGE_CHILD_RE = /\d{2,4}\s*년\s*생|\d{1,2}\s*세|연령|나이|자녀|아이|우리\s*아이|초등|중등|중학|고등|유아|영유아|미취학|키즈|학부모|엄마|아빠/;
+function _aiToolSearchCampaignTargets(a) {
+  a = a || {};
+  const kw = (a.keyword || '').trim();
+  const camps = DATA.filter(c => {
+    if (c.status === '삭제') return false;
+    if (!_aiCampMonthMatch(c, a)) return false;
+    if (a.media && c.media !== a.media) return false;
+    if (a.advertiser && (c.seller || c.adv) !== a.advertiser) return false;
+    if (a.brand && c.content !== a.brand) return false;
+    if (a.cat && (c.cat || '') !== a.cat) return false;
+    if (a.product && c.product !== a.product) return false;
+    if (a.bonbu || a.team) { const u = USERS.find(x => x.name === (c.ops || '')); if (!_kpiOpsMatch(u, a.bonbu, a.team)) return false; }
+    const hay = [c.target, c.dtarget, c.promo].filter(Boolean).join(' ');
+    if (kw) return hay.includes(kw);
+    if (a.preset === 'all') return true;
+    return _AI_AGE_CHILD_RE.test(hay); // 기본: 연령/자녀 관련 패턴
+  });
+  const limit = Math.min(Math.max(+a.limit || 40, 1), 100);
+  const sorted = camps.slice().sort((x, y) => (y.date || y.regDate || '').localeCompare(x.date || x.regDate || ''));
+  const rows = sorted.slice(0, limit).map(c => ({
+    id: c.id, 캠페인: _cName(c), 상품: c.product || null, 카테고리: c.cat || null,
+    등록연월일: c.regDate || null, 집행일: c.date || null,
+    광고주: c.seller || c.adv || null, 브랜드: c.content || null, 매체: c.media || null,
+    타겟조건: c.target || null, DA타겟: c.dtarget || null,
+  }));
+  // 매체별 건수(어떤 매체로 그런 타겟을 집행했나) — 추정 매체 후보로 바로 활용
+  const byMedia = {};
+  camps.forEach(c => { const m = c.media || '(미지정)'; byMedia[m] = (byMedia[m] || 0) + 1; });
+  const mediaCounts = Object.entries(byMedia).sort((x, y) => y[1] - x[1]).map(([매체, 건수]) => ({ 매체, 건수 }));
+  return {
+    총건수: camps.length, shown: rows.length, 매체별_건수: mediaCounts, rows,
+    참고: '매체의 타겟팅 "지원" 정보는 DB에 없음. 이건 과거 그 타겟으로 집행했던 캠페인·매체일 뿐(추정 재료). 나이 환산은 각 행의 등록연월일 기준. 자녀/본인 판별은 타겟조건 문구에 단서 있을 때만, 모든 해석엔 "추정" 꼬리표.',
+  };
+}
+
+const _AI_TOOLS = { queryCampaigns: _aiToolQueryCampaigns, listCampaigns: _aiToolListCampaigns, getCampaign: _aiToolGetCampaign, summarizeProjectLogs: _aiToolSummarizeProjectLogs, searchCampaignTargets: _aiToolSearchCampaignTargets };
 
 // ── 슬라이딩 윈도우 ──
 function _aiTrimmed() {
@@ -431,6 +474,7 @@ function _aiSeed() {
       <div><b>📋 캠페인 목록</b> — 조건에 맞는 캠페인 명단<br><span class="mut">예: "성과 안 넣은 캠페인", "온리원 10월 캠페인", "ㅇㅇㅇ 담당 캠페인"</span></div>
       <div><b>🔍 캠페인 상세</b> — 개별 캠페인의 성과지표·발송문구·문구 속 링크<br><span class="mut">예: "이 캠페인 랜딩 링크 알려줘", "이 캠페인 성과 어때?"</span></div>
       <div><b>📝 일지 요약</b> — 프로젝트일지를 날짜·본부·작성자별로 묶어 보고형식으로<br><span class="mut">예: "오늘 작성된 일지 정리해줘", "이번 주 2본부 일지 요약"</span></div>
+      <div><b>🎯 타겟 캠페인 찾기</b> — 타겟조건 문구로 과거 캠페인·매체 찾기(추정)<br><span class="mut">예: "자녀연생 타겟으로 집행한 매체", "15년생 타겟 캠페인" — 매체 '지원'이 아닌 과거 집행 기록 기반 추정</span></div>
       <div><b>💡 성과 원인 추정</b> — 동종 평균과 비교한 가설<br><span class="mut">단, 사실이 아닌 데이터 기반 추정이에요(소재·시장 등 DB 밖 원인은 모름)</span></div>
     </div>
     <div class="mut" style="margin-top:9px;padding-top:8px;border-top:1px solid var(--border);font-size:11px;line-height:1.5;">
