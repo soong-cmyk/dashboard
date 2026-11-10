@@ -234,16 +234,24 @@ function _aiToolSearchCampaignTargets(a) {
     광고주: c.seller || c.adv || null, 브랜드: c.content || null, 매체: c.media || null, 매체구분: _aiMediaCat(c.media),
     타겟조건: c.target || null, DA타겟: c.dtarget || null,
   }));
-  // 매체별 건수(어떤 매체로 그런 타겟을 집행했나) — 추정 매체 후보로 바로 활용
+  // 매체별 집계 — '매칭된 전체'를 담고(상위 40행에 안 들어간 매체도 포함), 각 매체의 예시 타겟문구를
+  // 최대 3개까지 붙인다. 그래서 "어떤 매체가 되나"를 건수+예시로 빠짐없이 답할 수 있다(40행 캡과 무관).
   const byMedia = {};
-  camps.forEach(c => { const m = c.media || '(미지정)'; byMedia[m] = (byMedia[m] || 0) + 1; });
-  const mediaCounts = Object.entries(byMedia).sort((x, y) => y[1] - x[1]).map(([매체, 건수]) => ({ 매체, 건수 }));
+  camps.forEach(c => {
+    const m = c.media || '(미지정)';
+    const g = byMedia[m] || (byMedia[m] = { 매체: m, 구분: _aiMediaCat(c.media), 건수: 0, 예시타겟: [] });
+    g.건수++;
+    const t = (c.target || c.dtarget || '').trim();
+    if (t && g.예시타겟.length < 3 && !g.예시타겟.includes(t)) g.예시타겟.push(t);
+  });
+  const mediaCounts = Object.values(byMedia).sort((x, y) => y.건수 - x.건수);
   const byCat = {};
   camps.forEach(c => { const k = _aiMediaCat(c.media) || '(미지정)'; byCat[k] = (byCat[k] || 0) + 1; });
   const catCounts = Object.entries(byCat).sort((x, y) => y[1] - x[1]).map(([구분, 건수]) => ({ 구분, 건수 }));
   return {
-    총건수: camps.length, shown: rows.length, 구분별_건수: catCounts, 매체별_건수: mediaCounts, rows,
-    참고: '매체의 타겟팅 "지원" 정보는 DB에 없음. 이건 과거 그 타겟으로 집행했던 캠페인·매체일 뿐(추정 재료). 나이 환산은 각 행의 등록연월일 기준. 자녀/본인 판별은 타겟조건 문구에 단서 있을 때만, 모든 해석엔 "추정" 꼬리표.',
+    총건수: camps.length, 매체수: mediaCounts.length, shown: rows.length,
+    구분별_건수: catCounts, 매체별: mediaCounts, rows,
+    참고: '매체별은 매칭된 전체 매체를 담았다(각 매체의 예시타겟 포함) — "어떤 매체가 되나"는 이걸로 빠짐없이 답할 것. rows는 상위 일부 상세 예시일 뿐. 매체의 타겟팅 "지원" 여부가 아니라 "과거 그 타겟으로 실제 집행한 이력"이다(=그 타겟팅이 실제로 됐다는 사실). 나이 환산은 등록연월일 기준.',
   };
 }
 
