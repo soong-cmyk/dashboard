@@ -393,6 +393,9 @@ function _aiInjectStyle() {
 @keyframes aicpop{from{transform:scale(0)}to{transform:scale(1)}}
 @media (prefers-reduced-motion:reduce){.aic-dot{animation:none}}
 .aic-chat{position:fixed;right:max(20px,env(safe-area-inset-right,0px));bottom:max(20px,env(safe-area-inset-bottom,0px));z-index:9001;width:380px;max-width:calc(100vw - 32px);height:560px;max-height:calc(100vh - 40px);background:var(--surface);border:1px solid var(--border);border-radius:16px;box-shadow:var(--shadow-md);display:none;flex-direction:column;overflow:hidden;}
+.aic-rz{position:absolute;top:0;left:0;width:20px;height:20px;cursor:nwse-resize;z-index:6;}
+.aic-rz::before{content:'';position:absolute;top:6px;left:6px;width:7px;height:7px;border-top:2px solid var(--text3);border-left:2px solid var(--text3);border-radius:3px 0 0 0;opacity:.55;}
+.aic-rz:hover::before{opacity:1;border-color:var(--accent);}
 .aic-head{padding:13px 15px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:9px;background:var(--surface);}
 .aic-head .ic{width:30px;height:30px;border-radius:8px;background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;display:flex;align-items:center;justify-content:center;font-size:15px;flex-shrink:0;}
 .aic-head .t{font-size:13.5px;font-weight:700;}
@@ -441,6 +444,7 @@ function _aiBuild() {
   chat.className = 'aic-chat';
   chat.id = 'aic-chat';
   chat.innerHTML = `
+    <div class="aic-rz" id="aic-rz" title="드래그로 크기 조절"></div>
     <div class="aic-head">
       <span class="ic">✦</span>
       <div><div class="t">캠페인 Assistant (beta)</div><div class="s">캠페인·정산 조회</div></div>
@@ -468,7 +472,43 @@ function _aiBuild() {
   // 여러 줄 입력 시 높이 자동 확장(최대 높이는 CSS max-height가 제한, 넘으면 스크롤)
   _aicIn.addEventListener('input', () => { _aicIn.style.height = 'auto'; _aicIn.style.height = _aicIn.scrollHeight + 'px'; });
 
+  _aiInitResize(chat);
   _aiSeed();
+}
+
+// 챗봇 창은 우하단 고정이라, 좌상단(↖) 모서리를 끌어 너비·높이를 함께 키운다. 크기는 localStorage에 기억.
+function _aiInitResize(chat) {
+  try {
+    const s = JSON.parse(localStorage.getItem('aic-size') || 'null');
+    if (s && s.w && s.h) { chat.style.width = s.w + 'px'; chat.style.height = s.h + 'px'; }
+  } catch (e) {}
+  const handle = document.getElementById('aic-rz');
+  if (!handle) return;
+  let sx, sy, sw, sh, dragging = false;
+  const onMove = e => {
+    if (!dragging) return;
+    const dx = sx - e.clientX, dy = sy - e.clientY; // 좌상단 방향(왼쪽·위)으로 끌면 양수 → 커짐
+    const maxW = Math.min(window.innerWidth - 32, 920);
+    const maxH = Math.min(window.innerHeight - 40, 920);
+    chat.style.width = Math.max(320, Math.min(maxW, sw + dx)) + 'px';
+    chat.style.height = Math.max(380, Math.min(maxH, sh + dy)) + 'px';
+  };
+  const onUp = () => {
+    if (!dragging) return;
+    dragging = false;
+    document.removeEventListener('pointermove', onMove);
+    document.removeEventListener('pointerup', onUp);
+    document.body.style.userSelect = '';
+    try { localStorage.setItem('aic-size', JSON.stringify({ w: chat.offsetWidth, h: chat.offsetHeight })); } catch (e) {}
+  };
+  handle.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    dragging = true;
+    sx = e.clientX; sy = e.clientY; sw = chat.offsetWidth; sh = chat.offsetHeight;
+    document.body.style.userSelect = 'none';
+    document.addEventListener('pointermove', onMove);
+    document.addEventListener('pointerup', onUp);
+  });
 }
 
 function _aiOpen() {
