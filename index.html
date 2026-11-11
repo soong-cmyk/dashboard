@@ -2099,6 +2099,7 @@
       <div class="screen" id="screen-usage">
         <div class="view-tabs" id="usage-tabs" style="margin-bottom:14px;">
           <button class="view-tab active" id="usage-tab-menu" onclick="usageSwitchTab('menu')">메뉴 이용</button>
+          <button class="view-tab" id="usage-tab-people" onclick="usageSwitchTab('people')">사용자·팀</button>
           <button class="view-tab" id="usage-tab-error" onclick="usageSwitchTab('error')">에러 현황</button>
           <button class="view-tab" id="usage-tab-action" onclick="usageSwitchTab('action')">기능 시도</button>
           <button class="view-tab" id="usage-tab-filter" onclick="usageSwitchTab('filter')">필터 이용</button>
@@ -2148,6 +2149,18 @@
                 </tbody>
               </table>
             </div>
+          </div>
+        </div>
+        <div class="usage-pane" id="usage-pane-people" style="display:none;">
+          <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;flex-wrap:wrap;">
+            <div class="view-tabs" style="margin:0;">
+              <button class="view-tab" id="usage-people-d7" onclick="usageSetPeopleDays(7)">최근 7일</button>
+              <button class="view-tab active" id="usage-people-d30" onclick="usageSetPeopleDays(30)">최근 30일</button>
+            </div>
+            <span style="font-size:11px;color:var(--text3);">※ 기능 개선을 위한 집계예요 (개인 평가용이 아닙니다)</span>
+          </div>
+          <div id="usage-people-body">
+            <div class="table-card"><div style="padding:40px;text-align:center;color:var(--text3);font-size:13px;">불러오는 중...</div></div>
           </div>
         </div>
         <div class="usage-pane" id="usage-pane-error" style="display:none;">

@@ -527,6 +527,7 @@ function usageSwitchTab(tab) {
   if (pane) pane.style.display = '';
   if (tab === 'login') renderUsageLoginPattern();
   if (tab === 'menu')  { _usagePopulateUserSel(); renderUsageMenuStats(); }
+  if (tab === 'people') renderUsagePeople();
   if (tab === 'error') renderUsageErrorStats();
   if (tab === 'filter') renderUsageFilterStats();
   if (tab === 'action') renderUsageActionStats();
@@ -645,6 +646,139 @@ async function renderUsageMenuStats() {
   } catch(e) {
     tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;color:var(--red);padding:24px;">불러오기 실패</td></tr>';
     console.error('[사용현황] 메뉴 이용 통계 로드 실패:', e);
+  }
+}
+
+// ── 사용자·팀 뷰 + 리텐션 (screenVisits 원시데이터 기반) ──
+let _usagePeopleDays = 30;
+function usageSetPeopleDays(n) {
+  _usagePeopleDays = n;
+  document.getElementById('usage-people-d7')?.classList.toggle('active', n === 7);
+  document.getElementById('usage-people-d30')?.classList.toggle('active', n === 30);
+  renderUsagePeople();
+}
+
+async function renderUsagePeople() {
+  const body = document.getElementById('usage-people-body');
+  if (!body || !window._db) return;
+  body.innerHTML = '<div class="table-card"><div style="padding:40px;text-align:center;color:var(--text3);font-size:13px;">불러오는 중...</div></div>';
+  const days = _usagePeopleDays;
+  const since = new Date(); since.setHours(0, 0, 0, 0); since.setDate(since.getDate() - (days - 1));
+  const startStr = _usageDateStr(since);
+  try {
+    const snap = await window._db.collection('screenVisits').where('date', '>=', startStr).get();
+    const uMap = {}; USERS.forEach(u => uMap[u.id] = u);
+    const excluded = uid => { const u = uMap[uid]; return !uid || (u && (u.isAdmin || uid === 'user')); };
+    const perUser = {};            // uid -> {visits,dur,days:Set,last,screens}
+    const dau = {};                // date -> Set(uid)
+    const heat = Array.from({ length: 7 }, () => new Array(24).fill(0)); // [getDay()][hour]
+    const screenUsers = {};        // screen -> Set(uid)
+    snap.forEach(d => {
+      const v = d.data(); const uid = v.userId;
+      if (excluded(uid)) return;
+      const p = perUser[uid] || (perUser[uid] = { visits: 0, dur: 0, days: new Set(), last: null, screens: {} });
+      p.visits++; p.dur += v.durationSec || 0; if (v.date) p.days.add(v.date);
+      const at = v.enterAt?.toDate ? v.enterAt.toDate() : (v.enterAt ? new Date(v.enterAt) : null);
+      if (at && (!p.last || at > p.last)) p.last = at;
+      p.screens[v.screen] = (p.screens[v.screen] || 0) + 1;
+      if (v.date) (dau[v.date] = dau[v.date] || new Set()).add(uid);
+      if (at) heat[at.getDay()][at.getHours()]++;
+      (screenUsers[v.screen] = screenUsers[v.screen] || new Set()).add(uid);
+    });
+    const userIds = Object.keys(perUser);
+    const activeCount = userIds.length;
+    if (!activeCount) { body.innerHTML = '<div class="table-card"><div style="padding:40px;text-align:center;color:var(--text3);font-size:13px;">해당 기간 사용 기록이 없습니다.</div></div>'; return; }
+
+    const nowT = Date.now();
+    const fmtDur = s => s >= 3600 ? (s / 3600).toFixed(1) + '시간' : Math.round(s / 60) + '분';
+    const fmtDate = dt => dt ? `${dt.getMonth() + 1}/${dt.getDate()}` : '—';
+    const top3 = scr => Object.entries(scr).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([s]) => USAGE_SCREEN_LABELS[s] || s).join(', ') || '—';
+
+    // ① 사람별
+    const people = userIds.map(uid => {
+      const p = perUser[uid], u = uMap[uid] || {};
+      const dormant = p.last ? (nowT - p.last.getTime()) > 7 * 86400000 : true;
+      return { name: u.name || uid, org: [u.bonbu, u.dept].filter(Boolean).join(' ') || '—', visits: p.visits, dur: p.dur, activeDays: p.days.size, last: p.last, top: top3(p.screens), dormant };
+    }).sort((a, b) => b.visits - a.visits);
+    const peopleTable = `<div class="table-card">
+      <div class="table-header"><span class="card-title" style="font-size:15px;font-weight:600;">사람별 사용량</span>
+        <span style="font-size:11px;color:var(--text3);margin-left:8px;">활동 사용자 ${activeCount}명 · 최근 7일+ 미접속=휴면</span></div>
+      <div class="table-wrap"><table class="data-table" style="font-size:12.5px;"><thead><tr>
+        <th>사용자</th><th>소속</th><th style="text-align:right;">방문</th><th style="text-align:right;">체류</th>
+        <th style="text-align:right;">활동일</th><th style="white-space:nowrap;">마지막 접속</th><th>최다 이용 화면 TOP3</th>
+      </tr></thead><tbody>${people.map(r => `<tr${r.dormant ? ' style="opacity:.55;"' : ''}>
+        <td>${_escHtml(r.name)}${r.dormant ? ' <span style="font-size:10px;color:var(--warn);">휴면</span>' : ''}</td>
+        <td>${_escHtml(r.org)}</td>
+        <td style="text-align:right;font-weight:600;">${r.visits.toLocaleString()}</td>
+        <td style="text-align:right;">${fmtDur(r.dur)}</td>
+        <td style="text-align:right;">${r.activeDays}일</td>
+        <td style="white-space:nowrap;color:var(--text2);">${fmtDate(r.last)}</td>
+        <td style="color:var(--text2);">${_escHtml(r.top)}</td></tr>`).join('')}</tbody></table></div></div>`;
+
+    // ② 팀/본부 롤업
+    const orgs = {};
+    userIds.forEach(uid => {
+      const p = perUser[uid], u = uMap[uid] || {};
+      const key = [u.bonbu || '(미지정)', u.dept || ''].filter(Boolean).join(' ');
+      const o = orgs[key] || (orgs[key] = { visits: 0, dur: 0, users: 0 });
+      o.visits += p.visits; o.dur += p.dur; o.users++;
+    });
+    const orgRows = Object.entries(orgs).sort((a, b) => b[1].visits - a[1].visits);
+    const orgTable = `<div class="table-card" style="margin-top:16px;">
+      <div class="table-header"><span class="card-title" style="font-size:15px;font-weight:600;">팀·본부별 사용량</span></div>
+      <div class="table-wrap"><table class="data-table" style="font-size:12.5px;"><thead><tr>
+        <th>소속</th><th style="text-align:right;">인원</th><th style="text-align:right;">방문</th>
+        <th style="text-align:right;">인당 평균 방문</th><th style="text-align:right;">총 체류</th>
+      </tr></thead><tbody>${orgRows.map(([k, o]) => `<tr>
+        <td>${_escHtml(k)}</td><td style="text-align:right;">${o.users}명</td>
+        <td style="text-align:right;font-weight:600;">${o.visits.toLocaleString()}</td>
+        <td style="text-align:right;">${Math.round(o.visits / o.users).toLocaleString()}</td>
+        <td style="text-align:right;">${fmtDur(o.dur)}</td></tr>`).join('')}</tbody></table></div></div>`;
+
+    // ③ 리텐션 — DAU 추이
+    const dateList = [];
+    for (let i = 0; i < days; i++) { const dd = new Date(since); dd.setDate(since.getDate() + i); dateList.push(_usageDateStr(dd)); }
+    const dauMax = Math.max(1, ...dateList.map(dt => dau[dt] ? dau[dt].size : 0));
+    const dauBars = dateList.map(dt => {
+      const v = dau[dt] ? dau[dt].size : 0; const pct = Math.round(v / dauMax * 100);
+      return `<div title="${dt}: ${v}명" style="flex:1;min-width:6px;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px;height:100%;">
+        <div style="width:100%;max-width:22px;background:var(--accent);border-radius:3px 3px 0 0;height:${Math.max(v ? 3 : 0, pct)}%;"></div>
+        <span style="font-size:9px;color:var(--text3);writing-mode:vertical-rl;">${dt.slice(5).replace('-', '/')}</span></div>`;
+    }).join('');
+    const dauCard = `<div class="table-card" style="margin-top:16px;"><div class="table-header">
+      <span class="card-title" style="font-size:15px;font-weight:600;">일별 활성 사용자(DAU)</span>
+      <span style="font-size:11px;color:var(--text3);margin-left:8px;">최대 ${dauMax}명</span></div>
+      <div style="padding:16px 16px 8px;display:flex;align-items:flex-end;gap:3px;height:150px;overflow-x:auto;">${dauBars}</div></div>`;
+
+    // ③ 리텐션 — 요일×시간대 히트맵
+    const wdOrder = [1, 2, 3, 4, 5, 6, 0], wdLabel = ['월', '화', '수', '목', '금', '토', '일'];
+    const heatMax = Math.max(1, ...heat.flat());
+    const heatHead = '<th style="font-size:10px;color:var(--text3);"></th>' + Array.from({ length: 24 }, (_, h) => `<th style="font-size:9px;color:var(--text3);font-weight:400;text-align:center;">${h}</th>`).join('');
+    const heatBody = wdOrder.map((wd, i) => `<tr><td style="font-size:11px;color:var(--text2);padding-right:6px;white-space:nowrap;">${wdLabel[i]}</td>${heat[wd].map(c => {
+      const a = c ? (0.12 + 0.88 * (c / heatMax)) : 0;
+      return `<td title="${c}건" style="width:14px;height:16px;background:${c ? `rgba(90,120,245,${a.toFixed(2)})` : 'var(--surface2,transparent)'};border:1px solid var(--border);"></td>`;
+    }).join('')}</tr>`).join('');
+    const heatCard = `<div class="table-card" style="margin-top:16px;"><div class="table-header">
+      <span class="card-title" style="font-size:15px;font-weight:600;">요일 × 시간대 사용 분포</span>
+      <span style="font-size:11px;color:var(--text3);margin-left:8px;">언제 몰리는지 (진할수록 많음)</span></div>
+      <div style="padding:14px;overflow-x:auto;"><table style="border-collapse:collapse;"><thead><tr>${heatHead}</tr></thead><tbody>${heatBody}</tbody></table></div></div>`;
+
+    // ③ 메뉴 채택률
+    const adopt = Object.entries(screenUsers).map(([s, set]) => ({ s, n: set.size, pct: Math.round(set.size / activeCount * 100) })).sort((a, b) => b.n - a.n);
+    const adoptCard = `<div class="table-card" style="margin-top:16px;"><div class="table-header">
+      <span class="card-title" style="font-size:15px;font-weight:600;">메뉴 채택률</span>
+      <span style="font-size:11px;color:var(--text3);margin-left:8px;">활동 사용자 ${activeCount}명 중 1회+ 이용 비율</span></div>
+      <div class="table-wrap"><table class="data-table" style="font-size:12.5px;"><thead><tr>
+        <th>화면</th><th style="text-align:right;">이용 인원</th><th style="width:40%;">채택률</th>
+      </tr></thead><tbody>${adopt.map(r => `<tr>
+        <td>${_escHtml(USAGE_SCREEN_LABELS[r.s] || r.s)}</td>
+        <td style="text-align:right;">${r.n}명</td>
+        <td><div style="display:flex;align-items:center;gap:8px;"><div style="flex:1;height:8px;background:var(--border);border-radius:4px;overflow:hidden;"><div style="width:${r.pct}%;height:100%;background:var(--accent);"></div></div><span style="font-size:11px;color:var(--text2);width:34px;text-align:right;">${r.pct}%</span></div></td></tr>`).join('')}</tbody></table></div></div>`;
+
+    body.innerHTML = peopleTable + orgTable + dauCard + heatCard + adoptCard;
+  } catch (e) {
+    body.innerHTML = '<div class="table-card"><div style="padding:40px;text-align:center;color:var(--red);font-size:13px;">불러오기 실패 (' + _escHtml(String(e?.message || e)) + ')</div></div>';
+    console.error('[사용현황] 사용자·팀 통계 로드 실패:', e);
   }
 }
 
