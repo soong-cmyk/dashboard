@@ -560,6 +560,35 @@ async function renderUsageErrorStats() {
   } catch(e) {
     tbody.innerHTML = '<tr><td colspan="3" style="text-align:center;color:var(--red);padding:24px;">불러오기 실패</td></tr>';
   }
+  renderUsageErrorEvents();
+}
+
+// 최근 에러 '상세' — errorEvents 원시 이벤트(시각·화면·사용자·메시지)
+async function renderUsageErrorEvents() {
+  const tbody = document.getElementById('usage-errorevt-tbody');
+  if (!tbody || !window._db) return;
+  tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--text3);padding:24px;">불러오는 중...</td></tr>';
+  try {
+    const snap = await window._db.collection('errorEvents').orderBy('at', 'desc').limit(100).get();
+    if (snap.empty) { tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--text3);padding:24px;">상세 에러 기록이 없습니다. (이후 발생분부터 쌓입니다)</td></tr>'; return; }
+    const kindLabel = { uncaught: 'JS예외', promise: 'Promise' };
+    tbody.innerHTML = snap.docs.map(d => {
+      const r = d.data();
+      const at = r.at?.toDate ? r.at.toDate() : (r.at ? new Date(r.at) : null);
+      const when = at ? at.toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
+      const who = (r.userName || r.userId || '—') + (r.isAdmin ? ' (관리자)' : '');
+      return `<tr>
+        <td style="white-space:nowrap;color:var(--text2);">${_escHtml(when)}</td>
+        <td>${_escHtml(USAGE_SCREEN_LABELS[r.screen] || r.screen || '—')}</td>
+        <td>${_escHtml(who)}</td>
+        <td style="white-space:nowrap;">${_escHtml(kindLabel[r.label] || r.label || '—')}</td>
+        <td style="color:var(--red);word-break:break-word;">${_escHtml(r.message || '(메시지 없음)')}</td>
+      </tr>`;
+    }).join('');
+  } catch (e) {
+    // orderBy(at) 인덱스가 아직 없거나 로드 실패 — 조용히 안내
+    tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--red);padding:24px;">상세 불러오기 실패 (' + _escHtml(String(e?.message || e)) + ')</td></tr>';
+  }
 }
 
 const USAGE_SCREEN_LABELS = {dashboard:'대시보드',calendar:'캘린더',campaigns:'캠페인 목록',perf:'성과분석',settlement:'정산',monthly:'월별 발송량',tax:'세금계산서',kpi:'KPI/매출현황',projectlog:'프로젝트일지',pipeline:'영업 리포트',adreport:'광고주 리포트',media:'매체사 관리','media-detail':'매체사 상세',seller:'매출처 관리',users:'사용자 관리',usage:'사용현황',payment:'월별 지급내역','payment-detail':'월별 지급내역 상세'};
@@ -752,21 +781,53 @@ window.addEventListener('beforeunload', () => { _usageEndVisit(); });
     _origConsoleError(...args);
     if (typeof args[0] === 'string' && args[0].startsWith('[FB]')) {
       const label = args[0].replace(/^\[FB\]\s*/, '').replace(/\s*실패:?\s*$/, '').trim();
-      _usageLogError(label);
+      _usageLogError(label, args[1]);
     }
   };
 })();
 
-async function _usageLogError(label) {
-  if (!window._db || currentUser?.isAdmin) return;
+// 전역 에러 캡처 — [FB] 로그로 안 잡히는 uncaught 예외/Promise 거절도 집계(지금껏 안 보이던 에러들)
+window.addEventListener('error', (e) => {
+  try { const msg = e?.error?.message || e?.message; if (!msg) return; _usageLogError('uncaught', e?.error || msg); } catch (_) {}
+});
+window.addEventListener('unhandledrejection', (e) => {
+  try { _usageLogError('promise', e?.reason); } catch (_) {}
+});
+
+function _usageErrMsg(err) {
+  if (err == null) return null;
+  if (typeof err === 'string') return err.slice(0, 500);
+  return String(err.message || err).slice(0, 500);
+}
+
+let _usageLastErrSig = '', _usageLastErrAt = 0;
+async function _usageLogError(label, err) {
+  if (!window._db || !currentUser) return;
   const screen = (window.location.hash || '').replace('#', '').split('/')[0] || 'unknown';
   const date = _usageDateStr(new Date());
+  const message = _usageErrMsg(err);
+  // 중복 폭주 방지: 같은 (화면·라벨·메시지)가 4초 내 반복되면 1건만
+  const sig = screen + '|' + label + '|' + (message || '');
+  const now = Date.now();
+  if (sig === _usageLastErrSig && now - _usageLastErrAt < 4000) return;
+  _usageLastErrSig = sig; _usageLastErrAt = now;
+  const isAdmin = !!currentUser.isAdmin;
+  // 원시 이벤트(무슨 에러·언제·누가) — 디버깅용이라 관리자 포함 전원 기록
+  try {
+    await window._db.collection('errorEvents').add({
+      at: new Date(), date, screen,
+      userId: currentUser.id || null, userName: currentUser.name || null,
+      label: label || null, message, isAdmin,
+    });
+  } catch (e) { /* 무한루프 방지: 조용히 무시 */ }
+  // 일별 집계(개요) — 기존대로 관리자 제외(실사용자 에러만 카운트)
+  if (isAdmin) return;
   try {
     const inc = firebase.firestore.FieldValue.increment;
     await window._db.collection('errorStatsDaily').doc(date).set({
       [screen]: { [label]: inc(1) }
     }, { merge: true });
-  } catch(e) { /* 에러 집계 자체의 실패는 조용히 무시 (무한루프 방지) */ }
+  } catch (e) { /* 에러 집계 자체의 실패는 조용히 무시 (무한루프 방지) */ }
 }
 
 // ── 필터/검색 사용 패턴 집계 ──
