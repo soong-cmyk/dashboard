@@ -197,7 +197,7 @@ async function _aiToolSummarizeProjectLogs(a) {
   if (a.scope) logs = logs.filter(l => (l.scope || '') === a.scope);
   logs.sort((x, y) => (x.logDate || '').localeCompare(y.logDate || '') || (x.createdAt || '').localeCompare(y.createdAt || ''));
   const total = logs.length;
-  const limit = Math.min(Math.max(+a.limit || 60, 1), 120);
+  const limit = Math.min(Math.max(+a.limit || 100, 1), 300);
   const rows = logs.slice(0, limit).map(l => {
     const body = (l.detail || []).filter(x => (x.text || '').trim())
       .map(x => (x.label ? x.label + ': ' : '') + x.text.trim()).join(' / ');
