@@ -483,8 +483,12 @@ async function _aiRun(userText) {
 /* ───────────────────────────── 위젯 UI ───────────────────────────── */
 function _aiEsc(s) { return String(s == null ? '' : s).replace(/[&<>]/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[m])); }
 function _aiFmt(text) {
-  // 안전 렌더: 이스케이프 후 **굵게**·줄바꿈만. (마크다운 표는 그대로 텍스트로 보임)
+  // 안전 렌더: 이스케이프 후 내부 딥링크·**굵게**·줄바꿈만. (마크다운 표는 그대로 텍스트로 보임)
   let h = _aiEsc(text);
+  // 캠페인 등 내부 딥링크: [표시](#detail/ID) → 일반클릭=같은 탭(hashchange가 openDetail 호출),
+  // Ctrl/Shift/휠클릭=새 탭(딥링크 initRoute 복원). href는 내부 해시(detail/edit/pljump/taxjump)만 허용.
+  h = h.replace(/\[([^\]\n]+)\]\(#(detail|edit|pljump|taxjump)\/([A-Za-z0-9\-_]+)\)/g,
+    (m, label, kind, id) => `<a href="#${kind}/${id}" class="aic-link">${label}</a>`);
   h = h.replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
   h = h.replace(/\n/g, '<br>');
   return h;
@@ -518,6 +522,8 @@ function _aiInjectStyle() {
 .aic-u{background:var(--accent);color:#fff;border-radius:14px 14px 4px 14px;padding:9px 13px;font-size:13px;line-height:1.5;white-space:pre-wrap;word-break:break-word;}
 .aic-a{background:var(--surface);border:1px solid var(--border);border-left:3px solid var(--accent);border-radius:12px;padding:11px 13px;font-size:13px;line-height:1.6;color:var(--text);word-break:break-word;}
 .aic-a .mut{color:var(--text3);}
+.aic-link{color:var(--accent);text-decoration:none;border-bottom:1px dashed var(--accent);cursor:pointer;font-weight:500;}
+.aic-link:hover{text-decoration:none;border-bottom-style:solid;}
 .aic-sugg{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px;}
 .aic-sug{font-size:11.5px;color:var(--text2);background:var(--surface2);border:1px solid var(--border);border-radius:14px;padding:5px 10px;cursor:pointer;}
 .aic-sug:hover{border-color:var(--accent);color:var(--accent);}
