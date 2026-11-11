@@ -195,7 +195,8 @@ async function _aiToolSummarizeProjectLogs(a) {
   }
   if (a.logType) logs = logs.filter(l => (l.logType || '') === a.logType);
   if (a.scope) logs = logs.filter(l => (l.scope || '') === a.scope);
-  logs.sort((x, y) => (x.logDate || '').localeCompare(y.logDate || '') || (x.createdAt || '').localeCompare(y.createdAt || ''));
+  // 최신순(내림차순) — 잘릴 때 오래된 것이 아니라 최신 일지가 남도록
+  logs.sort((x, y) => (y.logDate || '').localeCompare(x.logDate || '') || (y.createdAt || '').localeCompare(x.createdAt || ''));
   const total = logs.length;
   const limit = Math.min(Math.max(+a.limit || 100, 1), 300);
   const rows = logs.slice(0, limit).map(l => {
