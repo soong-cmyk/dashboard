@@ -7292,6 +7292,11 @@ document.addEventListener('paste', function(e) {
 // ══════════════════════════════════════════
 // 월별 발송량
 // ══════════════════════════════════════════
+// 발송량 집계 대상 = 실제 '발송수량'이 있는 문자류만. DA/IPTV(노출)·CPA(노출수가 c.actual, DB가 c.qty)·
+// CPS·퍼미션콜은 단위가 달라 발송량에 섞이면 숫자가 오염되므로 제외한다(2026-11-12, 사용자 결정).
+const MLY_EXCLUDE_PRODUCTS = ['DA', 'IPTV', 'CPA', 'CPS', '퍼미션콜'];
+const _mlyIsSend = c => !MLY_EXCLUDE_PRODUCTS.includes(c.product);
+
 function renderMonthly() {
   // 연도 셀렉트 초기화 (최초 1회)
   const yearSel  = document.getElementById('mly-year');
@@ -7311,6 +7316,7 @@ function renderMonthly() {
   const month = monthSel.value; // '' or '01'~'12'
   if (year) _campEnsureYearLoaded(year, 'screen-monthly');
   const src = DATA.filter(c => {
+    if (!_mlyIsSend(c)) return false; // 문자 발송 상품만(DA·IPTV·CPA·CPS·퍼미션콜 제외)
     if (!c.date.startsWith(year)) return false;
     if (month && c.date.slice(5,7) !== month) return false;
     return true;
@@ -7454,6 +7460,7 @@ function mlySelectMedia(mediaName) {
   const year  = document.getElementById('mly-year').value;
   const month = document.getElementById('mly-month').value;
   const src = DATA.filter(c => {
+    if (!_mlyIsSend(c)) return false; // 문자 발송 상품만
     if (c.media !== mediaName) return false;
     if (!c.date.startsWith(year)) return false;
     if (month && c.date.slice(5,7) !== month) return false;
