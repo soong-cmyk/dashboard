@@ -7333,6 +7333,48 @@ function renderMonthly() {
       <span class="mly-stat-val">${val ? (customFmt ? customFmt(val) : fmt(val)+'<span class="mly-stat-unit">'+unit+'</span>') : '—'}</span>
     </div>`).join('');
 
+  // ── 부킹 vs 실발송 차이 분해 (성과 미입력 vs 실발송 미달) ──
+  const _mlyGap = totalQty - totalActual;
+  const _mlyUnentered = src.filter(c => (c.qty || 0) > 0 && (c.actual == null || c.actual === ''));
+  const _mlyUnQty = _mlyUnentered.reduce((s, c) => s + (c.qty || 0), 0);
+  const _mlyShortRemain = _mlyGap - _mlyUnQty; // 입력됐지만 실발송<부킹인 몫
+  const _mlyGapEl = document.getElementById('mly-gap');
+  if (!_mlyGapEl) {
+    // 컨테이너 없으면 스킵
+  } else if (_mlyGap <= 0) {
+    _mlyGapEl.innerHTML = '';
+  } else {
+    const diffList = src
+      .map(c => ({ c, booked: c.qty || 0, sent: c.actual || 0, un: (c.actual == null || c.actual === ''), gap: (c.qty || 0) - (c.actual || 0) }))
+      .filter(x => x.booked > 0 && x.gap > 0)
+      .sort((a, b) => b.gap - a.gap).slice(0, 30);
+    const rows = diffList.map(x => `
+      <tr style="border-bottom:1px solid var(--border);">
+        <td style="padding:5px 8px;">${_cName(x.c)}</td>
+        <td style="padding:5px 8px;color:var(--text3);">${x.c.media || '—'} · ${x.c.ops || '—'}</td>
+        <td style="padding:5px 8px;text-align:right;">${x.booked.toLocaleString()}</td>
+        <td style="padding:5px 8px;text-align:right;">${x.un ? '<span style="color:var(--text3)">—</span>' : x.sent.toLocaleString()}</td>
+        <td style="padding:5px 8px;text-align:right;color:#c0392b;font-weight:600;">${x.gap.toLocaleString()}</td>
+        <td style="padding:5px 8px;"><span style="font-size:11px;padding:1px 6px;border-radius:4px;background:${x.un ? '#fdecea' : '#fff5e6'};color:${x.un ? '#c0392b' : '#b4790f'};">${x.un ? '성과 미입력' : '실발송 미달'}</span></td>
+      </tr>`).join('');
+    _mlyGapEl.innerHTML = `
+      <div style="display:flex;gap:18px;flex-wrap:wrap;align-items:center;padding:12px 14px;background:var(--surface2);border-radius:8px;border:1px solid var(--border);">
+        <div style="font-size:13px;">부킹 − 실발송 차이 <span style="color:#c0392b;font-weight:700;">${_mlyGap.toLocaleString()}건</span></div>
+        <div style="font-size:12px;color:var(--text2);">└ 성과 미입력 <b>${_mlyUnentered.length.toLocaleString()}건</b> (부킹 ${_mlyUnQty.toLocaleString()}건)</div>
+        <div style="font-size:12px;color:var(--text2);">└ 입력됐지만 실발송&lt;부킹 ${Math.max(0, _mlyShortRemain).toLocaleString()}건</div>
+        <button class="btn btn-outline btn-sm" style="margin-left:auto;" onclick="const d=document.getElementById('mly-diff-list');const open=d.style.display==='none';d.style.display=open?'':'none';this.textContent=open?'▲ 차이 큰 캠페인 접기':'▼ 차이 큰 캠페인 보기';">▼ 차이 큰 캠페인 보기</button>
+      </div>
+      <div id="mly-diff-list" style="display:none;margin-top:10px;overflow-x:auto;">
+        <table style="width:100%;border-collapse:collapse;font-size:12px;">
+          <thead><tr style="border-bottom:2px solid var(--border);color:var(--text2);text-align:left;">
+            <th style="padding:6px 8px;">캠페인</th><th style="padding:6px 8px;">매체·담당</th>
+            <th style="padding:6px 8px;text-align:right;">부킹</th><th style="padding:6px 8px;text-align:right;">실발송</th>
+            <th style="padding:6px 8px;text-align:right;">차이</th><th style="padding:6px 8px;">상태</th>
+          </tr></thead><tbody>${rows}</tbody>
+        </table>
+      </div>`;
+  }
+
   // ── 2열: 매체별 발송량 ───────────────────────
   const mediaMap = {};
   src.forEach(c => {
@@ -7349,7 +7391,7 @@ function renderMonthly() {
       return `<div onclick="mlySelectMedia('${name}')" style="cursor:pointer;padding:10px 12px;border-radius:8px;margin-bottom:6px;border:1px solid var(--border);transition:background .15s;" class="mly-media-row" data-media="${name}">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
           <span style="font-weight:600;font-size:13px;">${name}</span>
-          <span style="font-size:12px;color:var(--text2);">${m.qty.toLocaleString()}건</span>
+          <span style="font-size:12px;color:var(--text2);">부킹 ${m.qty.toLocaleString()} · 실발송 ${m.actual.toLocaleString()}</span>
         </div>
         <div style="background:var(--border);border-radius:3px;height:6px;overflow:hidden;">
           <div style="width:${pct.toFixed(1)}%;height:100%;background:var(--accent);border-radius:3px;"></div>
@@ -7363,24 +7405,26 @@ function renderMonthly() {
     const cat = _getCat(c); // 브랜드 기준 카테고리
     if (!catMap[cat]) catMap[cat] = {};
     const adv = _cCompany(c) || c.adv || '—';
-    if (!catMap[cat][adv]) catMap[cat][adv] = 0;
-    catMap[cat][adv] += c.qty||0;
+    if (!catMap[cat][adv]) catMap[cat][adv] = {qty:0, actual:0};
+    catMap[cat][adv].qty    += c.qty||0;
+    catMap[cat][adv].actual += c.actual||0;
   });
   document.getElementById('mly-adv-list').innerHTML = Object.entries(catMap)
     .sort((a,b)=>a[0].localeCompare(b[0]))
     .map(([cat,advs]) => {
-      const catTotal = Object.values(advs).reduce((s,v)=>s+v,0);
-      const rows = Object.entries(advs).sort((a,b)=>b[1]-a[1])
-        .map(([adv,qty]) => `
+      const catQty    = Object.values(advs).reduce((s,v)=>s+v.qty,0);
+      const catActual = Object.values(advs).reduce((s,v)=>s+v.actual,0);
+      const rows = Object.entries(advs).sort((a,b)=>b[1].qty-a[1].qty)
+        .map(([adv,v]) => `
           <div style="display:flex;justify-content:space-between;padding:5px 12px 5px 24px;font-size:13px;border-bottom:1px solid var(--border);">
-            <span>${adv}</span><span style="color:var(--text2);">${qty.toLocaleString()}건</span>
+            <span>${adv}</span><span style="color:var(--text2);">부킹 ${v.qty.toLocaleString()} · 실발송 ${v.actual.toLocaleString()}</span>
           </div>`).join('');
       const borderColor = CATEGORIES.find(x => x.name === cat)?.color || 'var(--border)';
       return `<div style="margin-bottom:4px;">
         <div onclick="this.nextElementSibling.style.display=this.nextElementSibling.style.display==='none'?'':'none';this.querySelector('.mly-arrow').textContent=this.nextElementSibling.style.display===''?'▲':'▼';"
           style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;padding:8px 12px;background:var(--surface2);border-radius:6px;font-weight:600;font-size:13px;border-left:4px solid ${borderColor};">
           <span><span class="mly-arrow">▲</span> ${cat}</span>
-          <span style="color:var(--text2);font-weight:400;">${catTotal.toLocaleString()}건</span>
+          <span style="color:var(--text2);font-weight:400;">부킹 ${catQty.toLocaleString()} · 실발송 ${catActual.toLocaleString()}</span>
         </div>
         <div>${rows}</div>
       </div>`;
