@@ -16779,7 +16779,7 @@ function renderPerfHistory() {
           const _tv    = _campTurnover(c);
           const dbCost = (_tv > 0 && m.conv > 0) ? Math.round(_tv / m.conv).toLocaleString() + '원' : '—';
           const brandCell = c.content
-            ? `<a href="#" class="perf-brand-link" data-adv="${_escHtml(adv).replace(/"/g, '&quot;')}" data-brand="${_escHtml(c.content).replace(/"/g, '&quot;')}" onclick="perfHistoryPickBrand(this.dataset.adv,this.dataset.brand);return false;" style="color:var(--accent);text-decoration:none;">${_escHtml(c.content)}</a>`
+            ? `<a href="#detail/${c.id}" class="perf-brand-link" title="캠페인 상세 보기 (Ctrl/Shift+클릭=새 탭)" style="color:var(--accent);text-decoration:none;">${_escHtml(c.content)}</a>`
             : '—';
           return `<tr onmouseenter="this.style.background='var(--surface2)'" onmouseleave="this.style.background=''">
             <td style="${tdS}color:var(--text2);">${date}</td>
