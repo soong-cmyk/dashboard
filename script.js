@@ -15698,6 +15698,36 @@ function _applyPerfDbToggleStyle() {
   btn.style.borderColor  = _perfHistoryDbOnly ? 'var(--accent)' : '';
 }
 
+// 광고주 히스토리 — 현재 조회(필터 적용) 결과를 엑셀로 내보내기. _perfHistGroups=마지막 렌더의 [[광고주,캠페인[]],...]
+function perfHistoryExcel() {
+  const camps = (_perfHistGroups || []).flatMap(([, cs]) => cs);
+  if (!camps.length) { toast('내보낼 데이터가 없습니다.', 'warn'); return; }
+  const headers = ['집행일', '광고주', '브랜드', '매체', '상품', '발송·노출', '클릭수', 'CTR(%)', 'DB·전환', '전환율(%)', 'DB단가(원)', '담당자', '상태', '캠페인ID'];
+  const rows = [headers, ...camps.map(c => {
+    const m = _perfMetrics(c);
+    const tv = _campTurnover(c);
+    const dbCost = (tv > 0 && m.conv > 0) ? Math.round(tv / m.conv) : '';
+    return [
+      (c.date || '').slice(0, 10),
+      c.seller || c.adv || '',
+      c.content || '',
+      c.media || '',
+      c.product || '',
+      m.reach    != null ? Math.round(m.reach)  : '',
+      m.clicks   != null ? Math.round(m.clicks) : '',
+      m.ctr      != null ? +m.ctr.toFixed(2)    : '',
+      m.conv     != null ? Math.round(m.conv)   : '',
+      m.convRate != null ? +m.convRate.toFixed(2) : '',
+      dbCost,
+      c.ops || '',
+      c.status || '',
+      c.id,
+    ];
+  })];
+  _xlsxDownload(rows, `성과분석_광고주히스토리_${_todayStr()}.xlsx`);
+  toast(`✓ 엑셀 다운로드 (${camps.length}건)`, 'ok');
+}
+
 // fromPop: popstate 복원 중이면 history를 다시 밀지 않음. initial: 성과분석 첫 진입 — 기존 #perf 항목을 교체(탭 전환은 새 항목 push)
 function perfSwitchTab(tab, fromPop, initial) {
   _usageLogAction('perfTab_' + tab);
