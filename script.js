@@ -3078,16 +3078,16 @@ function _fcConfig(name) {
       matchFn: (media, q) => DATA.some(c => c.media === media && _koMatch(c.seller || c.adv || '', q) >= 0) },
     'stl-fAdv':   { textId:'stl-fAdv_text',   hiddenId:'stl-fAdv',   listId:'combo-stl-fAdv-list',   getItems:_stlAdvItems, onSelect:() => renderSettlement() },
     'stl-fMedia': { textId:'stl-fMedia_text', hiddenId:'stl-fMedia', listId:'combo-stl-fMedia-list', getItems:() => MEDIA_DATA.map(m => m.company), onSelect:() => renderSettlement() },
-    calFilterCompany: { textId:'calFilterCompany_text', hiddenId:'calFilterCompany', listId:'combo-calFilterCompany-list', getItems:_calCompanyItems, onSelect:() => renderCalendar() },
     calFilterMedia:   { textId:'calFilterMedia_text',   hiddenId:'calFilterMedia',   listId:'combo-calFilterMedia-list',   getItems:() => MEDIA_DATA.map(m => m.company), onSelect:() => renderCalendar() },
-    calFilterBrand:   { textId:'calFilterBrand_text',   hiddenId:'calFilterBrand',   listId:'combo-calFilterBrand-list',   getItems:_calBrandItems, onSelect:() => renderCalendar() },
   }[name];
 }
-function _calBrandItems() {
-  return [...new Set(DATA.map(c => c.content).filter(Boolean))].sort();
+// 캘린더 광고주/대행사·브랜드 통합 검색 — 소문자 부분일치(뭘 입력하든 둘 중 하나에 포함되면 통과)
+function _calCBMatch(c, q) {
+  if (!q) return true;
+  return ((_cCompany(c) || '') + ' ' + (c.content || '')).toLowerCase().includes(q);
 }
 
-const FC_NAMES = ['fAdv','fMedia','stl-fAdv','stl-fMedia','calFilterCompany','calFilterMedia','calFilterBrand'];
+const FC_NAMES = ['fAdv','fMedia','stl-fAdv','stl-fMedia','calFilterMedia'];
 const FC_ALL_LABEL = '전체';
 
 function fcCloseAll() {
@@ -5001,8 +5001,7 @@ function _dateKey(d) {
 function _getFilteredEvents(key) {
   const catF     = document.getElementById('calFilterCat')?.value    || '';
   const mediaF   = document.getElementById('calFilterMedia')?.value  || '';
-  const companyF = document.getElementById('calFilterCompany')?.value || '';
-  const brandF   = document.getElementById('calFilterBrand')?.value  || '';
+  const cbqF     = (document.getElementById('calFilterCBQ')?.value || '').trim().toLowerCase();
   const mgrF     = document.getElementById('calFilterMgr')?.value    || '';
   const { bonbu: bonbuF, team: teamF } = _parseOrgFilter(document.getElementById('calFilterOrg')?.value || '');
 
@@ -5037,14 +5036,13 @@ function _getFilteredEvents(key) {
     return da < db ? -1 : da > db ? 1 : 0;
   });
 
-  if (!catF && !mediaF && !companyF && !brandF && !mgrF && !bonbuF && !teamF) return sortEvts(evts);
+  if (!catF && !mediaF && !cbqF && !mgrF && !bonbuF && !teamF) return sortEvts(evts);
   return sortEvts(evts.filter(ev => {
     const c = DATA[ev.idx];
     if (!c) return false;
     if (catF     && _getCat(c)      !== catF)     return false;
     if (mediaF   && c.media         !== mediaF)   return false;
-    if (companyF && _cCompany(c)    !== companyF) return false;
-    if (brandF   && (c.content||'') !== brandF)   return false;
+    if (cbqF && !_calCBMatch(c, cbqF)) return false;
     if (mgrF     && c.ops           !== mgrF)     return false;
     if (teamF || bonbuF) {
       const opsUser = USERS.find(u => u.name === c.ops);
@@ -5192,11 +5190,6 @@ function openCalPreview(idx) {
 }
 
 function _populateCalFilters() {
-  const companies  = _calCompanyItems();
-  const compHidden = document.getElementById('calFilterCompany');
-  const brandHidden = document.getElementById('calFilterBrand');
-  if (compHidden && !companies.includes(compHidden.value)) _fcClear('calFilterCompany');
-  if (brandHidden && !_calBrandItems().includes(brandHidden.value)) _fcClear('calFilterBrand');
   // 본부/팀 통합 드롭다운 초기화 (최초 1회)
   const orgSel = document.getElementById('calFilterOrg');
   if (orgSel && !orgSel.dataset.init) {
@@ -5204,16 +5197,16 @@ function _populateCalFilters() {
     orgSel.dataset.init = '1';
   }
   // 초기화 버튼 표시 여부
-  const anyActive = ['calFilterCat','calFilterMedia','calFilterCompany','calFilterBrand','calFilterOrg','calFilterMgr']
+  const anyActive = ['calFilterCat','calFilterMedia','calFilterCBQ','calFilterOrg','calFilterMgr']
     .some(id => document.getElementById(id)?.value);
   const resetBtn = document.getElementById('calResetBtn');
   if (resetBtn) resetBtn.style.display = anyActive ? '' : 'none';
 }
 
 function resetCalFilters() {
-  ['calFilterCat','calFilterMedia','calFilterCompany','calFilterBrand','calFilterOrg','calFilterMgr']
+  ['calFilterCat','calFilterMedia','calFilterCBQ','calFilterOrg','calFilterMgr']
     .forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
-  _fcClear('calFilterMedia'); _fcClear('calFilterCompany'); _fcClear('calFilterBrand');
+  _fcClear('calFilterMedia');
   renderCalendar();
 }
 
@@ -5257,8 +5250,7 @@ function renderCalendar() {
 function _updateCalMeta() {
   const catF     = document.getElementById('calFilterCat')?.value     || '';
   const mediaF   = document.getElementById('calFilterMedia')?.value   || '';
-  const companyF = document.getElementById('calFilterCompany')?.value || '';
-  const brandF   = document.getElementById('calFilterBrand')?.value   || '';
+  const cbqF     = (document.getElementById('calFilterCBQ')?.value || '').trim().toLowerCase();
   const mgrF     = document.getElementById('calFilterMgr')?.value     || '';
   const { bonbu: bonbuF, team: teamF } = _parseOrgFilter(document.getElementById('calFilterOrg')?.value || '');
   const yearStr  = String(calY);
@@ -5281,8 +5273,7 @@ function _updateCalMeta() {
     }
     if (catF     && _getCat(c)      !== catF)     return false;
     if (mediaF   && c.media         !== mediaF)   return false;
-    if (companyF && _cCompany(c)    !== companyF) return false;
-    if (brandF   && (c.content||'') !== brandF)   return false;
+    if (cbqF && !_calCBMatch(c, cbqF)) return false;
     if (mgrF     && c.ops           !== mgrF)     return false;
     if (teamF || bonbuF) {
       const opsUser = USERS.find(u => u.name === c.ops);
@@ -5403,8 +5394,7 @@ function renderMonthView() {
 function _computeDABars(cells, dim, todayIdx = -1) {
   const catF     = document.getElementById('calFilterCat')?.value    || '';
   const mediaF   = document.getElementById('calFilterMedia')?.value  || '';
-  const companyF = document.getElementById('calFilterCompany')?.value || '';
-  const brandF   = document.getElementById('calFilterBrand')?.value  || '';
+  const cbqF     = (document.getElementById('calFilterCBQ')?.value || '').trim().toLowerCase();
   const mgrF     = document.getElementById('calFilterMgr')?.value    || '';
   const { bonbu: bonbuF, team: teamF } = _parseOrgFilter(document.getElementById('calFilterOrg')?.value || '');
 
@@ -5428,8 +5418,7 @@ function _computeDABars(cells, dim, todayIdx = -1) {
     if (e < monthStart || s > monthEnd) return false;
     if (catF     && _getCat(c)      !== catF)     return false;
     if (mediaF   && c.media         !== mediaF)   return false;
-    if (companyF && _cCompany(c)    !== companyF) return false;
-    if (brandF   && (c.content||'') !== brandF)   return false;
+    if (cbqF && !_calCBMatch(c, cbqF)) return false;
     if (mgrF     && c.ops           !== mgrF)     return false;
     if (teamF || bonbuF) {
       const opsUser = USERS.find(u => u.name === c.ops);

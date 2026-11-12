@@ -320,19 +320,9 @@
             <span class="combo-clear" onmousedown="event.preventDefault();fcClearFilter('calFilterMedia')">✕</span>
             <div class="combo-list" id="combo-calFilterMedia-list"></div>
           </div>
-          <div class="combo-wrap" id="calFilterCompany_wrap" style="width:140px;flex-shrink:0;">
-            <input type="text" class="f-sel" id="calFilterCompany_text" placeholder="광고주/대행사" autocomplete="off" style="width:100%;padding-right:22px;"
-              oninput="fcRender('calFilterCompany')" onfocus="fcOpen('calFilterCompany')" onkeydown="_comboKeyNav(event,'combo-calFilterCompany-list')" onblur="fcClose('calFilterCompany')">
-            <input type="hidden" id="calFilterCompany">
-            <span class="combo-clear" onmousedown="event.preventDefault();fcClearFilter('calFilterCompany')">✕</span>
-            <div class="combo-list" id="combo-calFilterCompany-list"></div>
-          </div>
-          <div class="combo-wrap" id="calFilterBrand_wrap" style="width:120px;flex-shrink:0;">
-            <input type="text" class="f-sel" id="calFilterBrand_text" placeholder="브랜드" autocomplete="off" style="width:100%;padding-right:22px;"
-              oninput="fcRender('calFilterBrand')" onfocus="fcOpen('calFilterBrand')" onkeydown="_comboKeyNav(event,'combo-calFilterBrand-list')" onblur="fcClose('calFilterBrand')">
-            <input type="hidden" id="calFilterBrand">
-            <span class="combo-clear" onmousedown="event.preventDefault();fcClearFilter('calFilterBrand')">✕</span>
-            <div class="combo-list" id="combo-calFilterBrand-list"></div>
+          <div class="combo-wrap" id="calFilterCBQ_wrap" style="width:230px;flex-shrink:0;">
+            <input type="text" class="f-sel" id="calFilterCBQ" placeholder="🔍 광고주/대행사·브랜드 검색" autocomplete="off" oninput="renderCalendar()" style="width:100%;padding-right:22px;">
+            <span class="combo-clear" onmousedown="event.preventDefault();document.getElementById('calFilterCBQ').value='';renderCalendar()">✕</span>
           </div>
           <select class="f-sel" id="calFilterOrg" onchange="renderCalendar()" style="width:110px;">
             <option value="">본부/팀 전체</option>
