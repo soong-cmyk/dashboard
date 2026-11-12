@@ -8575,12 +8575,13 @@ window.addEventListener('popstate', (e) => {
   } else if (state.screen === 'perf') {
     // 성과분석 하위 탭 뒤로가기 — state.perfTab 복원. 히스토리는 state.perfBrandView(없으면 초기화)까지 반영
     const t = state.perfTab || 'history';
+    const filt = state.perfFilter || state.perfBrandView || null; // perfFilter=검색어·DB토글까지 포함한 전체 스냅샷
     if (document.getElementById('screen-perf')?.classList.contains('active')) {
-      if (t === 'history') _perfApplyHistoryState(state.perfBrandView || null);
+      if (t === 'history') _perfApplyHistoryState(filt);
       perfSwitchTab(t, true);
     } else {
       _perfPendingTab = t;
-      _perfPendingBrandView = state.perfBrandView || null;
+      _perfPendingBrandView = filt;
       goScreen('perf', true);
     }
   } else if (state.screen === 'projectlog-detail' || state.screen === 'projectlog') {
@@ -15583,8 +15584,9 @@ function perfHistorySelChange() {
   _perfHistoryFillBrands(adv);
   const inp = document.getElementById('perf-h-search'); if (inp) inp.value = '';
   renderPerfHistory();
+  _perfHistSaveState();
 }
-function perfHistoryBrandChange() { renderPerfHistory(); }
+function perfHistoryBrandChange() { renderPerfHistory(); _perfHistSaveState(); }
 // 표의 브랜드 클릭 → 광고주 선택 + 브랜드 선택 상태로 바로 전환(2026-10-27)
 function perfHistoryPickBrand(adv, brand) {
   const aSel = document.getElementById('perf-h-adv-sel');
@@ -15607,7 +15609,9 @@ function _perfApplyHistoryState(view) {
     if (aSel) aSel.value = view.adv || '';
     _perfHistoryFillBrands(view.adv || '');
     if (bSel) bSel.value = view.brand || '';
-    if (sInp) sInp.value = '';
+    if (sInp) sInp.value = view.search || '';
+    _perfHistoryDbOnly = !!view.dbOnly;
+    _applyPerfDbToggleStyle();
   } else {
     // 초기화('✕'와 동일)
     if (aSel) aSel.value = '';
@@ -15617,12 +15621,25 @@ function _perfApplyHistoryState(view) {
     _applyPerfDbToggleStyle();
   }
 }
+// 현재 '#perf' 히스토리 항목에 필터 스냅샷을 심어, 캠페인 상세 갔다가 뒤로와도 필터가 복원되게 한다.
+function _perfHistSnapshot() {
+  return {
+    adv:    document.getElementById('perf-h-adv-sel')?.value   || '',
+    brand:  document.getElementById('perf-h-brand-sel')?.value || '',
+    search: document.getElementById('perf-h-search')?.value    || '',
+    dbOnly: !!_perfHistoryDbOnly,
+  };
+}
+function _perfHistSaveState() {
+  try { history.replaceState({ screen: 'perf', perfTab: 'history', perfFilter: _perfHistSnapshot() }, '', '#perf'); } catch (e) {}
+}
 function perfHistoryInputChange() {
   // 자유 검색은 셀렉트와 독립 — 검색어를 쓰면 광고주/브랜드 셀렉트는 비운다
   const sel = document.getElementById('perf-h-adv-sel');
   if (sel) sel.value = '';
   _perfHistoryFillBrands('');
   renderPerfHistory();
+  _perfHistSaveState();
 }
 function perfHistoryClear() {
   const sel = document.getElementById('perf-h-adv-sel');
@@ -15633,11 +15650,13 @@ function perfHistoryClear() {
   _perfHistoryDbOnly = false;
   _applyPerfDbToggleStyle();
   renderPerfHistory();
+  _perfHistSaveState();
 }
 function perfHistoryDbToggle() {
   _perfHistoryDbOnly = !_perfHistoryDbOnly;
   _applyPerfDbToggleStyle();
   renderPerfHistory();
+  _perfHistSaveState();
 }
 function _applyPerfDbToggleStyle() {
   const btn = document.getElementById('perf-h-db-toggle');
