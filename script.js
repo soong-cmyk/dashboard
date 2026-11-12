@@ -3079,15 +3079,22 @@ function _fcConfig(name) {
     'stl-fAdv':   { textId:'stl-fAdv_text',   hiddenId:'stl-fAdv',   listId:'combo-stl-fAdv-list',   getItems:_stlAdvItems, onSelect:() => renderSettlement() },
     'stl-fMedia': { textId:'stl-fMedia_text', hiddenId:'stl-fMedia', listId:'combo-stl-fMedia-list', getItems:() => MEDIA_DATA.map(m => m.company), onSelect:() => renderSettlement() },
     calFilterMedia:   { textId:'calFilterMedia_text',   hiddenId:'calFilterMedia',   listId:'combo-calFilterMedia-list',   getItems:() => MEDIA_DATA.map(m => m.company), onSelect:() => renderCalendar() },
+    // 광고주/대행사 + 브랜드를 한 목록에 담은 통합 콤보 — 둘 중 뭘 쳐도 리스트에서 찾아 고를 수 있음
+    calFilterCBQ:     { textId:'calFilterCBQ_text',     hiddenId:'calFilterCBQ',     listId:'combo-calFilterCBQ-list',     getItems:_calCBItems, onSelect:() => renderCalendar() },
   }[name];
 }
-// 캘린더 광고주/대행사·브랜드 통합 검색 — 소문자 부분일치(뭘 입력하든 둘 중 하나에 포함되면 통과)
-function _calCBMatch(c, q) {
-  if (!q) return true;
-  return ((_cCompany(c) || '') + ' ' + (c.content || '')).toLowerCase().includes(q);
+// 캘린더 통합 콤보 후보 — 광고주/대행사 회사명 + 브랜드명을 한 목록에
+function _calCBItems() {
+  const set = new Set();
+  DATA.forEach(c => { const co = _cCompany(c); if (co) set.add(co); if (c.content) set.add(c.content); });
+  return [...set].sort((a, b) => a.localeCompare(b, 'ko'));
+}
+// 선택된 값(회사명 또는 브랜드명)으로 캠페인 매칭 — 어느 쪽이든 정확히 일치하면 통과
+function _calCBMatch(c, val) {
+  return (_cCompany(c) || '') === val || (c.content || '') === val;
 }
 
-const FC_NAMES = ['fAdv','fMedia','stl-fAdv','stl-fMedia','calFilterMedia'];
+const FC_NAMES = ['fAdv','fMedia','stl-fAdv','stl-fMedia','calFilterMedia','calFilterCBQ'];
 const FC_ALL_LABEL = '전체';
 
 function fcCloseAll() {
@@ -5001,7 +5008,7 @@ function _dateKey(d) {
 function _getFilteredEvents(key) {
   const catF     = document.getElementById('calFilterCat')?.value    || '';
   const mediaF   = document.getElementById('calFilterMedia')?.value  || '';
-  const cbqF     = (document.getElementById('calFilterCBQ')?.value || '').trim().toLowerCase();
+  const cbqF     = document.getElementById('calFilterCBQ')?.value || '';
   const mgrF     = document.getElementById('calFilterMgr')?.value    || '';
   const { bonbu: bonbuF, team: teamF } = _parseOrgFilter(document.getElementById('calFilterOrg')?.value || '');
 
@@ -5190,6 +5197,9 @@ function openCalPreview(idx) {
 }
 
 function _populateCalFilters() {
+  // 선택된 통합검색 값이 더 이상 유효하지 않으면 비움
+  const cbqHidden = document.getElementById('calFilterCBQ');
+  if (cbqHidden && cbqHidden.value && !_calCBItems().includes(cbqHidden.value)) _fcClear('calFilterCBQ');
   // 본부/팀 통합 드롭다운 초기화 (최초 1회)
   const orgSel = document.getElementById('calFilterOrg');
   if (orgSel && !orgSel.dataset.init) {
@@ -5206,7 +5216,7 @@ function _populateCalFilters() {
 function resetCalFilters() {
   ['calFilterCat','calFilterMedia','calFilterCBQ','calFilterOrg','calFilterMgr']
     .forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
-  _fcClear('calFilterMedia');
+  _fcClear('calFilterMedia'); _fcClear('calFilterCBQ');
   renderCalendar();
 }
 
@@ -5250,7 +5260,7 @@ function renderCalendar() {
 function _updateCalMeta() {
   const catF     = document.getElementById('calFilterCat')?.value     || '';
   const mediaF   = document.getElementById('calFilterMedia')?.value   || '';
-  const cbqF     = (document.getElementById('calFilterCBQ')?.value || '').trim().toLowerCase();
+  const cbqF     = document.getElementById('calFilterCBQ')?.value || '';
   const mgrF     = document.getElementById('calFilterMgr')?.value     || '';
   const { bonbu: bonbuF, team: teamF } = _parseOrgFilter(document.getElementById('calFilterOrg')?.value || '');
   const yearStr  = String(calY);
@@ -5394,7 +5404,7 @@ function renderMonthView() {
 function _computeDABars(cells, dim, todayIdx = -1) {
   const catF     = document.getElementById('calFilterCat')?.value    || '';
   const mediaF   = document.getElementById('calFilterMedia')?.value  || '';
-  const cbqF     = (document.getElementById('calFilterCBQ')?.value || '').trim().toLowerCase();
+  const cbqF     = document.getElementById('calFilterCBQ')?.value || '';
   const mgrF     = document.getElementById('calFilterMgr')?.value    || '';
   const { bonbu: bonbuF, team: teamF } = _parseOrgFilter(document.getElementById('calFilterOrg')?.value || '');
 

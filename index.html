@@ -320,9 +320,12 @@
             <span class="combo-clear" onmousedown="event.preventDefault();fcClearFilter('calFilterMedia')">✕</span>
             <div class="combo-list" id="combo-calFilterMedia-list"></div>
           </div>
-          <div class="combo-wrap" id="calFilterCBQ_wrap" style="width:230px;flex-shrink:0;">
-            <input type="text" class="f-sel" id="calFilterCBQ" placeholder="🔍 광고주/대행사·브랜드 검색" autocomplete="off" oninput="renderCalendar()" style="width:100%;padding-right:22px;">
-            <span class="combo-clear" onmousedown="event.preventDefault();document.getElementById('calFilterCBQ').value='';renderCalendar()">✕</span>
+          <div class="combo-wrap" id="calFilterCBQ_wrap" style="width:200px;flex-shrink:0;">
+            <input type="text" class="f-sel" id="calFilterCBQ_text" placeholder="광고주/대행사·브랜드" autocomplete="off" style="width:100%;padding-right:22px;"
+              oninput="fcRender('calFilterCBQ')" onfocus="fcOpen('calFilterCBQ')" onkeydown="_comboKeyNav(event,'combo-calFilterCBQ-list')" onblur="fcClose('calFilterCBQ')">
+            <input type="hidden" id="calFilterCBQ">
+            <span class="combo-clear" onmousedown="event.preventDefault();fcClearFilter('calFilterCBQ')">✕</span>
+            <div class="combo-list" id="combo-calFilterCBQ-list"></div>
           </div>
           <select class="f-sel" id="calFilterOrg" onchange="renderCalendar()" style="width:110px;">
             <option value="">본부/팀 전체</option>
