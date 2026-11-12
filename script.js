@@ -16718,6 +16718,8 @@ function _insBrandSections(camps) {
     .map(([brand, cs]) => _insRenderBrand(brand, cs)).join('');
 }
 
+let _perfHistGroups = [];      // 지연 렌더용: [[광고주, 캠페인배열], ...]
+let _perfHistFiltering = false;
 function renderPerfHistory() {
   const container = document.getElementById('perf-history-list');
   if (!container) return;
@@ -16747,57 +16749,100 @@ function renderPerfHistory() {
     advMap[adv].push(c);
   }
 
+  const filtering = !!(fAdv || fBrand || search);
+  const entries = Object.entries(advMap).sort(([a], [b]) => a.localeCompare(b));
+  entries.forEach(([, camps]) => camps.sort((a, b) => (b.date || '').localeCompare(a.date || '')));
+  _perfHistGroups = entries;
+  _perfHistFiltering = filtering;
+
+  // 스피너 스타일 1회 주입
+  if (!document.getElementById('perf-spin-style')) {
+    const st = document.createElement('style'); st.id = 'perf-spin-style';
+    st.textContent = '@keyframes perfspin{to{transform:rotate(360deg)}}.perf-spin{display:inline-block;width:22px;height:22px;border:3px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:perfspin .7s linear infinite;vertical-align:middle}';
+    document.head.appendChild(st);
+  }
+
+  // 처음엔 광고주명만(접힘). 펼칠 때 그 광고주 표를 지연 생성. 필터 중이면 바로 펼침.
+  let html = '';
+  entries.forEach(([adv, camps], i) => {
+    const open = filtering;
+    const bodyHtml = open ? _perfHistBuildGroup(camps, filtering) : '';
+    html += `<div style="margin-bottom:12px;">
+      <div onclick="perfHistToggle(this, ${i})" style="cursor:pointer;display:flex;align-items:center;gap:9px;font-weight:700;font-size:14px;padding:10px 12px;background:var(--surface2);border-radius:8px;border-left:4px solid var(--accent);">
+        <span class="perf-h-arrow" style="font-size:11px;color:var(--text3);">${open ? '▼' : '▶'}</span>
+        <span style="flex:1;min-width:0;">${_escHtml(adv)}</span>
+        <span style="font-weight:500;font-size:12px;color:var(--text2);">${camps.length}건</span>
+      </div>
+      <div class="perf-h-body" data-built="${open ? '1' : '0'}" style="padding-top:10px;${open ? '' : 'display:none;'}">${bodyHtml}</div>
+    </div>`;
+  });
+  container.innerHTML = html;
+}
+
+// 광고주 토글 — 처음 펼칠 때만 그 광고주 표를 지연 생성(스피너 표시 후 렌더)
+function perfHistToggle(headEl, i) {
+  const body = headEl.nextElementSibling;
+  const arrow = headEl.querySelector('.perf-h-arrow');
+  if (!body) return;
+  const opening = body.style.display === 'none';
+  body.style.display = opening ? '' : 'none';
+  if (arrow) arrow.textContent = opening ? '▼' : '▶';
+  if (opening && body.dataset.built !== '1') {
+    body.innerHTML = '<div style="padding:22px;text-align:center;"><span class="perf-spin"></span></div>';
+    const grp = _perfHistGroups[i];
+    setTimeout(() => {
+      body.innerHTML = grp ? _perfHistBuildGroup(grp[1], _perfHistFiltering) : '';
+      body.dataset.built = '1';
+    }, 60);
+  }
+}
+
+// 한 광고주의 표(+필터 중이면 브랜드 섹션) HTML 생성
+function _perfHistBuildGroup(camps, filtering) {
   const thH = 'text-align:left;padding:5px 8px;font-weight:500;color:var(--text3);white-space:nowrap;';
   const tdS = 'padding:7px 8px;border-bottom:1px solid var(--border);';
-  let html = '';
-  for (const [adv, camps] of Object.entries(advMap).sort(([a], [b]) => a.localeCompare(b))) {
-    camps.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-    html += `<div style="margin-bottom:24px;">
-      <div style="font-weight:700;font-size:14px;padding:6px 0 8px;border-bottom:2px solid var(--accent);margin-bottom:10px;">${_escHtml(adv)}</div>
-      ${(fAdv || fBrand || search) ? _insBrandSections(camps) : ''}
-      <table style="width:100%;border-collapse:collapse;font-size:12px;">
-        <thead><tr>
-          <th style="${thH}">집행일</th>
-          <th style="${thH}">브랜드</th>
-          <th style="${thH}">매체</th>
-          <th style="${thH}">상품</th>
-          <th style="${thH}text-align:right;" title="문자=발송 / DA·IPTV=노출">발송·노출</th>
-          <th style="${thH}text-align:right;">클릭수</th>
-          <th style="${thH}text-align:right;">CTR</th>
-          <th style="${thH}text-align:right;" title="문자=DB등록 / DA·IPTV=전환 / CPA=DB등록">DB·전환</th>
-          <th style="${thH}text-align:right;">전환율</th>
-          <th style="${thH}text-align:right;" title="취급고(광고비) ÷ DB·전환">DB단가</th>
-        </tr></thead>
-        <tbody>${camps.map(c => {
-          const m = _perfMetrics(c);
-          const date   = (c.date || '').slice(0, 10).replace(/-/g, '/') || '—';
-          const reach  = m.reach    != null ? Math.round(m.reach).toLocaleString()  : '—';
-          const clicks = m.clicks   != null ? Math.round(m.clicks).toLocaleString() : '—';
-          const ctr    = m.ctr      != null ? m.ctr.toFixed(2) + '%'                : '—';
-          const conv   = m.conv     != null ? Math.round(m.conv).toLocaleString()   : '—';
-          const cvr    = m.convRate != null ? m.convRate.toFixed(2) + '%'           : '—';
-          const _tv    = _campTurnover(c);
-          const dbCost = (_tv > 0 && m.conv > 0) ? Math.round(_tv / m.conv).toLocaleString() + '원' : '—';
-          const brandCell = c.content
-            ? `<a href="#detail/${c.id}" class="perf-brand-link" title="캠페인 상세 보기 (Ctrl/Shift+클릭=새 탭)" style="color:var(--accent);text-decoration:none;">${_escHtml(c.content)}</a>`
-            : '—';
-          return `<tr onmouseenter="this.style.background='var(--surface2)'" onmouseleave="this.style.background=''">
-            <td style="${tdS}color:var(--text2);">${date}</td>
-            <td style="${tdS}">${brandCell}</td>
-            <td style="${tdS}color:var(--text2);">${_escHtml(c.media || '—')}</td>
-            <td style="${tdS}color:var(--text2);">${_escHtml(c.product || '—')}</td>
-            <td style="${tdS}text-align:right;color:var(--text2);">${reach}</td>
-            <td style="${tdS}text-align:right;">${clicks}</td>
-            <td style="${tdS}text-align:right;font-weight:700;">${ctr}</td>
-            <td style="${tdS}text-align:right;color:var(--text2);">${conv}</td>
-            <td style="${tdS}text-align:right;color:var(--text2);">${cvr}</td>
-            <td style="${tdS}text-align:right;color:var(--text2);">${dbCost}</td>
-          </tr>`;
-        }).join('')}</tbody>
-      </table>
-    </div>`;
-  }
-  container.innerHTML = html;
+  const rows = camps.map(c => {
+    const m = _perfMetrics(c);
+    const date   = (c.date || '').slice(0, 10).replace(/-/g, '/') || '—';
+    const reach  = m.reach    != null ? Math.round(m.reach).toLocaleString()  : '—';
+    const clicks = m.clicks   != null ? Math.round(m.clicks).toLocaleString() : '—';
+    const ctr    = m.ctr      != null ? m.ctr.toFixed(2) + '%'                : '—';
+    const conv   = m.conv     != null ? Math.round(m.conv).toLocaleString()   : '—';
+    const cvr    = m.convRate != null ? m.convRate.toFixed(2) + '%'           : '—';
+    const _tv    = _campTurnover(c);
+    const dbCost = (_tv > 0 && m.conv > 0) ? Math.round(_tv / m.conv).toLocaleString() + '원' : '—';
+    const brandCell = c.content
+      ? `<a href="#" onclick="openCalPreview(DATA.findIndex(x=>x.id==='${c.id}'));return false;" class="perf-brand-link" title="기본정보 보기" style="color:var(--accent);text-decoration:none;">${_escHtml(c.content)}</a>`
+      : '—';
+    return `<tr onmouseenter="this.style.background='var(--surface2)'" onmouseleave="this.style.background=''">
+      <td style="${tdS}color:var(--text2);">${date}</td>
+      <td style="${tdS}">${brandCell}</td>
+      <td style="${tdS}color:var(--text2);">${_escHtml(c.media || '—')}</td>
+      <td style="${tdS}color:var(--text2);">${_escHtml(c.product || '—')}</td>
+      <td style="${tdS}text-align:right;color:var(--text2);">${reach}</td>
+      <td style="${tdS}text-align:right;">${clicks}</td>
+      <td style="${tdS}text-align:right;font-weight:700;">${ctr}</td>
+      <td style="${tdS}text-align:right;color:var(--text2);">${conv}</td>
+      <td style="${tdS}text-align:right;color:var(--text2);">${cvr}</td>
+      <td style="${tdS}text-align:right;color:var(--text2);">${dbCost}</td>
+    </tr>`;
+  }).join('');
+  return `${filtering ? _insBrandSections(camps) : ''}
+    <table style="width:100%;border-collapse:collapse;font-size:12px;">
+      <thead><tr>
+        <th style="${thH}">집행일</th>
+        <th style="${thH}">브랜드</th>
+        <th style="${thH}">매체</th>
+        <th style="${thH}">상품</th>
+        <th style="${thH}text-align:right;" title="문자=발송 / DA·IPTV=노출">발송·노출</th>
+        <th style="${thH}text-align:right;">클릭수</th>
+        <th style="${thH}text-align:right;">CTR</th>
+        <th style="${thH}text-align:right;" title="문자=DB등록 / DA·IPTV=전환 / CPA=DB등록">DB·전환</th>
+        <th style="${thH}text-align:right;">전환율</th>
+        <th style="${thH}text-align:right;" title="취급고(광고비) ÷ DB·전환">DB단가</th>
+      </tr></thead>
+      <tbody>${rows}</tbody>
+    </table>`;
 }
 
 // ══════════════════════════════════════════
