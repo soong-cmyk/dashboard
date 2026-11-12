@@ -535,6 +535,7 @@
             <div class="detail-actions">
               <button class="btn btn-ghost btn-sm" onclick="openHistory()">⏱ 수정 이력</button>
               <button class="btn btn-ghost btn-sm" onclick="_plScrollToInlineCampLog()">✎ 일지</button>
+              <button class="btn btn-ghost btn-sm" onclick="openSettleStatus()">💰 정산</button>
               <button class="btn btn-ghost btn-sm" id="btn-detail-rpt"
                 onclick="openCampaignReport(DATA[currentDetailIdx]?.id)">📄 리포트</button>
               <button class="btn btn-ghost btn-sm" id="btn-detail-copy" onclick="openCopyCampaign()">📋 복사 등록</button>
@@ -3450,6 +3451,21 @@
           style="font-size:12px;color:var(--text2);padding:10px 0 14px;border-bottom:1px solid var(--border);margin-bottom:4px;display:none;">
           📅 등록일시: <span id="histRegDateVal">—</span> &nbsp;·&nbsp; 작성자: <span id="histRegUserVal">—</span></div>
         <div id="histList" class="hist-timeline"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 정산 상태(읽기 전용) — 상세의 💰 정산 버튼 -->
+  <div class="modal-overlay" id="modalSettleStatus" onclick="if(event.target===this)closeModal('modalSettleStatus')">
+    <div class="modal" style="max-width:440px;">
+      <div class="modal-head">
+        <span class="modal-title">💰 정산 상태</span>
+        <span id="ssTitle" style="font-size:12px;color:var(--text2);margin-left:8px;font-weight:400;"></span>
+        <button class="modal-close" onclick="closeModal('modalSettleStatus')">✕</button>
+      </div>
+      <div class="modal-body" style="padding:12px 20px 18px;">
+        <div id="ssBody"></div>
+        <div style="font-size:11px;color:var(--text3);margin-top:12px;">※ 읽기 전용입니다. 실제 처리(계산서 발행·입금·지급)는 정산 메뉴에서 하세요.</div>
       </div>
     </div>
   </div>

@@ -1542,6 +1542,38 @@ async function _fbLoadHistory(campaignId) {
  * 이력 모달 열기
  * DB 연동 시: entries = await fetch(`/api/history?campaignId=${c.id}`).then(r=>r.json())
  */
+// 정산 상태(읽기 전용) — 상세의 '💰 정산' 버튼. 매출계산서/입금/매입계산서/지급 현황만 보여준다(처리는 정산 메뉴에서).
+function openSettleStatus() {
+  const c = DATA[currentDetailIdx];
+  if (!c) return;
+  document.getElementById('ssTitle').textContent = _cName(c);
+  const row = (label, sub, text, kind) => {
+    const color = kind === 'done' ? '#2e9e63' : (kind === 'neutral' ? 'var(--text2)' : 'var(--text3)');
+    const dot   = kind === 'done' ? '●' : (kind === 'neutral' ? '◐' : '○');
+    return `<div style="display:flex;align-items:center;gap:10px;padding:11px 2px;border-bottom:1px solid var(--border);">
+      <div style="flex:1;min-width:0;"><div style="font-weight:600;font-size:13px;">${label}</div>
+      <div style="font-size:11px;color:var(--text3);">${sub}</div></div>
+      <span style="font-size:12.5px;font-weight:700;color:${color};white-space:nowrap;">${dot} ${text}</span></div>`;
+  };
+  const invOut = !!c.invoiceOut, payIn = !!c.payIn, payOut = !!c.payOut;
+  const invIn  = c.invoiceIn || '';
+  const invInKind = invIn === '발행완료' ? 'done' : (invIn === '발행필요없음' ? 'neutral' : 'none');
+  const invInText = invIn === '발행완료' ? '발행완료' : (invIn === '발행필요없음' ? '필요없음' : '미처리');
+  let html = '';
+  html += row('매출 세금계산서', '광고주 대상 발행', invOut ? '발행완료' : '미발행', invOut ? 'done' : 'none');
+  html += row('입금', '광고주 → 당사' + (c.payInDate ? ' · ' + c.payInDate : ''), payIn ? '완료' : '미완료', payIn ? 'done' : 'none');
+  html += row('매입 세금계산서', '매체사 발행' + (c.invoiceInHasImg ? ' · 📎첨부' : ''), invInText, invInKind);
+  html += row('지급', '당사 → 매체사', payOut ? '완료' : '미완료', payOut ? 'done' : 'none');
+  // '성과입력완료인데 2차 성과 미입력'인 이유를 바로 설명
+  let note = '';
+  if (typeof _perfSettleStarted === 'function' && typeof _perfKeyEntered === 'function'
+      && _perfSettleStarted(c) && !_perfKeyEntered(c)) {
+    note = `<div style="font-size:11.5px;color:#b4790f;background:#fff5e6;border:1px solid #f0dcb8;border-radius:7px;padding:8px 10px;margin-bottom:10px;">정산이 시작돼서 ${_perfKeyLabel(c)} 미입력이어도 <b>성과입력완료</b> 상태로 유지됩니다.</div>`;
+  }
+  document.getElementById('ssBody').innerHTML = note + html;
+  openModal('modalSettleStatus');
+}
+
 async function openHistory() {
   const c = DATA[currentDetailIdx];
   if (!c) return;
