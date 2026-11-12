@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="style.css">
   <!-- report.css 불러오기 -->
   <link rel="stylesheet" href="report.css">
+  <link rel="stylesheet" href="campreport.css">
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 
@@ -535,7 +536,7 @@
               <button class="btn btn-ghost btn-sm" onclick="openHistory()">⏱ 수정 이력</button>
               <button class="btn btn-ghost btn-sm" onclick="_plScrollToInlineCampLog()">✎ 일지</button>
               <button class="btn btn-ghost btn-sm" id="btn-detail-rpt"
-                onclick="openReportForCampaign(DATA[currentDetailIdx]?.id)">📄 리포트</button>
+                onclick="openCampaignReport(DATA[currentDetailIdx]?.id)">📄 리포트</button>
               <button class="btn btn-ghost btn-sm" id="btn-detail-copy" onclick="openCopyCampaign()">📋 복사 등록</button>
               <button class="btn btn-ghost btn-sm" id="btn-detail-edit" onclick="openEdit()">✏ 수정</button>
             </div>
@@ -4241,6 +4242,11 @@
 <script src="script.js"></script>
 <!-- report.js 불러오기 -->
 <script src="report.js"></script>
+
+<!-- 캠페인 단건 리포트 빌더 (상세 → 📄 리포트) -->
+<div id="cr-overlay" class="cr-overlay" style="display:none;"></div>
+<script src="https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.min.js"></script>
+<script src="campreport.js"></script>
 <script src="projectlog.js"></script>
 <script src="aichat.js"></script>
 
