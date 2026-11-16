@@ -15700,34 +15700,86 @@ function _applyPerfDbToggleStyle() {
   btn.style.borderColor  = _perfHistoryDbOnly ? 'var(--accent)' : '';
 }
 
-// 광고주 히스토리 — 현재 조회(필터 적용) 결과를 엑셀로 내보내기. _perfHistGroups=마지막 렌더의 [[광고주,캠페인[]],...]
-function perfHistoryExcel() {
-  const camps = (_perfHistGroups || []).flatMap(([, cs]) => cs);
-  if (!camps.length) { toast('내보낼 데이터가 없습니다.', 'warn'); return; }
+// 광고주 히스토리 — 현재 조회(필터 적용) 결과를 엑셀로. _perfHistGroups=[[광고주,캠페인[]],...]
+// ExcelJS 사용(틀고정·테두리·월별 소계 스타일 지원). 화면과 동일: 광고주→월 그룹, 월 맨 위 소계.
+async function perfHistoryExcel() {
+  const groups = _perfHistGroups || [];
+  if (!groups.some(([, cs]) => cs.length)) { toast('내보낼 데이터가 없습니다.', 'warn'); return; }
+  if (typeof ExcelJS === 'undefined') { toast('엑셀 라이브러리 로드 실패. 인터넷 연결을 확인해주세요.', 'err'); return; }
+
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('광고주 히스토리');
   const headers = ['광고주', '집행일', '브랜드', '매체', '상품', '발송·노출', '클릭수', 'CTR(%)', 'DB·전환', '전환율(%)', 'DB단가(원)', '담당자', '상태', '캠페인ID'];
-  const rows = [headers, ...camps.map(c => {
-    const m = _perfMetrics(c);
-    const tv = _campTurnover(c);
-    const dbCost = (tv > 0 && m.conv > 0) ? Math.round(tv / m.conv) : '';
-    return [
-      c.seller || c.adv || '',
-      (c.date || '').slice(0, 10),
-      c.content || '',
-      c.media || '',
-      c.product || '',
-      m.reach    != null ? Math.round(m.reach)  : '',
-      m.clicks   != null ? Math.round(m.clicks) : '',
-      m.ctr      != null ? +m.ctr.toFixed(2)    : '',
-      m.conv     != null ? Math.round(m.conv)   : '',
-      m.convRate != null ? +m.convRate.toFixed(2) : '',
-      dbCost,
-      c.ops || '',
-      c.status || '',
-      c.id,
-    ];
-  })];
-  _xlsxDownload(rows, `성과분석_광고주히스토리_${_todayStr()}.xlsx`);
-  toast(`✓ 엑셀 다운로드 (${camps.length}건)`, 'ok');
+  const widths  = [14, 12, 18, 12, 10, 12, 10, 8, 11, 10, 12, 10, 13, 15];
+  ws.columns = headers.map((h, i) => ({ header: h, width: widths[i] }));
+  [6, 7, 9, 11].forEach(i => ws.getColumn(i).numFmt = '#,##0');  // 발송·클릭·DB·DB단가
+  [8, 10].forEach(i => ws.getColumn(i).numFmt = '0.00');         // CTR·전환율
+
+  // 1행 헤더 스타일 + 틀고정
+  const head = ws.getRow(1);
+  head.font = { bold: true }; head.height = 20;
+  head.eachCell(c => {
+    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEFF3F7' } };
+    c.border = { bottom: { style: 'thin', color: { argb: 'FFB0B8C0' } } };
+    c.alignment = { vertical: 'middle' };
+  });
+  ws.views = [{ state: 'frozen', ySplit: 1 }];   // ← 1행 틀고정(스크롤해도 헤더 유지)
+
+  const r2 = v => (v != null ? +(+v).toFixed(2) : null);
+  const advBottom = () => {  // 광고주 그룹 끝 → 직전 행에 진한 하단 테두리
+    ws.getRow(ws.rowCount).eachCell({ includeEmpty: true }, c => {
+      c.border = Object.assign({}, c.border, { bottom: { style: 'medium', color: { argb: 'FF7A8694' } } });
+    });
+  };
+
+  groups.forEach(([adv, camps]) => {
+    if (!camps.length) return;
+    const byMonth = {};
+    camps.forEach(c => { const mm = (c.date || '').slice(0, 7) || '(기타)'; (byMonth[mm] = byMonth[mm] || []).push(c); });
+    Object.keys(byMonth).sort().reverse().forEach(mm => {
+      const list = byMonth[mm];
+      // 월별 소계: 발송·클릭·DB=합계, CTR=Σ클릭/Σ발송, 전환율=ΣDB/Σ발송(발송 기준), DB단가=Σ취급고/ΣDB
+      let sR = 0, sC = 0, sV = 0, sTv = 0, hR = false, hC = false, hV = false;
+      list.forEach(c => {
+        const m = _perfMetrics(c);
+        if (m.reach  != null) { sR += m.reach;  hR = true; }
+        if (m.clicks != null) { sC += m.clicks; hC = true; }
+        if (m.conv   != null) { sV += m.conv;   hV = true; }
+        sTv += _campTurnover(c);
+      });
+      const subCtr = (hC && sR > 0) ? sC / sR * 100 : null;
+      const subCvr = (hV && sR > 0) ? sV / sR * 100 : null;
+      const subDb  = (sTv > 0 && sV > 0) ? Math.round(sTv / sV) : null;
+      const subRow = ws.addRow([adv, mm, `월 소계·${list.length}건`, '', '',
+        hR ? Math.round(sR) : null, hC ? Math.round(sC) : null, r2(subCtr),
+        hV ? Math.round(sV) : null, r2(subCvr), subDb, '', '', '']);
+      subRow.font = { bold: true };
+      subRow.eachCell({ includeEmpty: true }, c => { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEDF1F5' } }; });
+      // 캠페인 행(개별 전환율은 화면과 동일하게 DB÷클릭)
+      list.forEach(c => {
+        const m = _perfMetrics(c);
+        const tv = _campTurnover(c);
+        const dbCost = (tv > 0 && m.conv != null && m.conv > 0) ? Math.round(tv / m.conv) : null;
+        ws.addRow([
+          adv, (c.date || '').slice(0, 10), c.content || '', c.media || '', c.product || '',
+          m.reach  != null ? Math.round(m.reach)  : null,
+          m.clicks != null ? Math.round(m.clicks) : null,
+          r2(m.ctr),
+          m.conv   != null ? Math.round(m.conv)   : null,
+          r2(m.convRate),
+          dbCost, c.ops || '', c.status || '', c.id,
+        ]);
+      });
+    });
+    advBottom();
+  });
+
+  const buf = await wb.xlsx.writeBuffer();
+  const url = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+  const a = document.createElement('a');
+  a.href = url; a.download = `성과분석_광고주히스토리_${_todayStr()}.xlsx`; a.click();
+  URL.revokeObjectURL(url);
+  toast('✓ 엑셀 다운로드 완료', 'ok');
 }
 
 // fromPop: popstate 복원 중이면 history를 다시 밀지 않음. initial: 성과분석 첫 진입 — 기존 #perf 항목을 교체(탭 전환은 새 항목 push)
