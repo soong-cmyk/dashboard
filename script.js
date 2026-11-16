@@ -16923,7 +16923,7 @@ function _perfHistBuildGroup(camps, filtering) {
     const ctr = (hC && sR > 0) ? sC / sR * 100 : null;
     const cvr = (hV && sC > 0) ? sV / sC * 100 : null;
     const dbCost = (sTv > 0 && sV > 0) ? Math.round(sTv / sV) : null;
-    const sb = 'padding:7px 8px;border-top:1.5px solid var(--border);border-bottom:2px solid var(--border);background:var(--surface2);font-weight:700;';
+    const sb = 'padding:7px 8px;border-top:2px solid var(--border);border-bottom:1px solid var(--border);background:var(--surface2);font-weight:700;';
     const tag = t => `<span style="font-size:9px;color:var(--text3);font-weight:500;margin-left:3px;">${t}</span>`;
     const cell = (has, val, label) => `<td style="${sb}text-align:right;">${has ? val + tag(label) : '—'}</td>`;
     return `<tr>
@@ -16942,7 +16942,7 @@ function _perfHistBuildGroup(camps, filtering) {
   const byMonth = {};
   camps.forEach(c => { const mm = (c.date || '').slice(0, 7) || '(기타)'; (byMonth[mm] = byMonth[mm] || []).push(c); });
   const months = Object.keys(byMonth).sort().reverse();
-  const bodyRows = months.map(mm => byMonth[mm].map(rowFor).join('') + subFor(mm, byMonth[mm])).join('');
+  const bodyRows = months.map(mm => subFor(mm, byMonth[mm]) + byMonth[mm].map(rowFor).join('')).join('');
   return `${filtering ? _insBrandSections(camps) : ''}
     <table style="width:100%;border-collapse:collapse;font-size:12px;">
       <thead><tr>
