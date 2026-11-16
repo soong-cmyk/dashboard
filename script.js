@@ -105,6 +105,7 @@ let _perfProfitSort = { key: 'prf', dir: -1 }; // 광고주 수익성 정렬
 let _perfProfitRowsShown = []; // 수익성: 현재 렌더된 정렬 행(드릴다운 조회용)
 let _perfMRCat = '';  // 매체 추천: 선택 카테고리('' = 전체)
 let _perfMRSort = { key: 'ctr', dir: -1 };
+let _perfMRRowsShown = []; // 매체 추천: 현재 렌더된 정렬 행(드릴다운 조회용)
 let _perfTimeSub   = 'cat';
 let _perfSelectedKey = '';
 let _perfHistoryDbOnly = true;
@@ -16292,8 +16293,9 @@ function renderPerfMediaRank() {
     return `<th style="padding:7px 9px;text-align:${c.align};color:var(--text2);cursor:pointer;white-space:nowrap;border-bottom:2px solid var(--border);" onclick="perfMRSort('${c.key}')">${c.label}${arrow}</th>`;
   }).join('');
   const hi = (media, best) => media === best ? 'color:#1f8a4c;' : '';
-  const body = rows.map(r => `<tr style="border-bottom:1px solid var(--border);">
-    <td style="padding:6px 9px;font-weight:600;">${_escHtml(r.media)}</td>
+  _perfMRRowsShown = rows;
+  const body = rows.map((r, i) => `<tr style="border-bottom:1px solid var(--border);cursor:pointer;" onclick="perfMRToggle(${i})">
+    <td style="padding:6px 9px;font-weight:600;"><span class="perf-mr-arrow" data-i="${i}" style="color:var(--text3);">▶</span> ${_escHtml(r.media)}</td>
     <td style="padding:6px 9px;text-align:right;color:var(--text2);">${r.n}</td>
     <td style="padding:6px 9px;text-align:right;color:var(--text2);">${won(r.gross)}</td>
     <td style="padding:6px 9px;text-align:right;">${num(r.reach)}</td>
@@ -16302,7 +16304,8 @@ function renderPerfMediaRank() {
     <td style="padding:6px 9px;text-align:right;">${num(r.conv)}</td>
     <td style="padding:6px 9px;text-align:right;font-weight:700;${hi(r.media, bCvr)}">${tr(r.media, bCvr)}${pct(r.cvr)}</td>
     <td style="padding:6px 9px;text-align:right;font-weight:700;${hi(r.media, bCpa)}">${r.cpa == null ? '<span style="color:var(--text3);">—</span>' : tr(r.media, bCpa) + Math.round(r.cpa).toLocaleString() + '원'}</td>
-  </tr>`).join('');
+  </tr>
+  <tr data-mr-detail="${i}" style="display:none;"><td colspan="9" style="padding:0 9px 6px 24px;background:var(--surface2);"></td></tr>`).join('');
 
   const rec = [];
   if (bCtr) rec.push(`CTR 최고 <b>${_escHtml(bCtr)}</b>`);
@@ -16323,6 +16326,53 @@ function perfMRSort(key) {
   if (_perfMRSort.key === key) _perfMRSort.dir *= -1;
   else _perfMRSort = { key, dir: key === 'media' ? 1 : -1 };
   renderPerfMediaRank();
+}
+
+// 매체 행 클릭 → 그 매체(+선택 카테고리)의 캠페인 목록 지연 생성
+function perfMRToggle(i) {
+  const detail = document.querySelector(`#perf-view-mrank tr[data-mr-detail="${i}"]`);
+  const arrow  = document.querySelector(`#perf-view-mrank .perf-mr-arrow[data-i="${i}"]`);
+  if (!detail) return;
+  const open = detail.style.display === 'none';
+  detail.style.display = open ? '' : 'none';
+  if (arrow) arrow.textContent = open ? '▼' : '▶';
+  if (open && detail.dataset.built !== '1') {
+    const media = (_perfMRRowsShown[i] || {}).media;
+    const cell = detail.querySelector('td');
+    if (cell) cell.innerHTML = media ? _perfMRDetail(media) : '';
+    detail.dataset.built = '1';
+  }
+}
+
+function _perfMRDetail(media) {
+  const data = _perfBaseData({ includeAll: true }).filter(c => c.ctr != null && c.ctr !== '');
+  const cats = [...new Set(data.map(c => _getCat(c)).filter(Boolean))];
+  const cat = _perfMRCat && cats.includes(_perfMRCat) ? _perfMRCat : '';
+  const camps = data.filter(c => (c.media || '(미지정)') === media && (!cat || _getCat(c) === cat))
+    .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  if (!camps.length) return '<div style="padding:8px;color:var(--text3);font-size:12px;">데이터 없음</div>';
+  const num = v => v == null ? '<span style="color:var(--text3);">—</span>' : Math.round(v).toLocaleString();
+  const pct = v => v == null ? '<span style="color:var(--text3);">—</span>' : v.toFixed(2) + '%';
+  const td = 'padding:4px 8px;border-bottom:1px solid var(--border);';
+  const rows = camps.map(c => {
+    const idx = DATA.findIndex(d => d.id === c.id);
+    const m = _perfMetrics(c);
+    return `<tr style="cursor:pointer;" onclick="openCalPreview(${idx})" onmouseenter="this.style.background='var(--surface)'" onmouseleave="this.style.background=''">
+      <td style="${td}color:var(--text2);white-space:nowrap;">${(c.date || '').slice(0, 10)}</td>
+      <td style="${td}">${_escHtml(c.content || '—')}</td>
+      <td style="${td}color:var(--text3);">${_escHtml(c.seller || c.adv || '—')}</td>
+      <td style="${td}color:var(--text3);">${_escHtml(_getCat(c) || '—')}</td>
+      <td style="${td}color:var(--text3);">${_escHtml(c.product || '—')}</td>
+      <td style="${td}text-align:right;">${num(m.reach)}</td>
+      <td style="${td}text-align:right;">${num(m.clicks)}</td>
+      <td style="${td}text-align:right;font-weight:700;">${pct(m.ctr)}</td>
+      <td style="${td}text-align:right;">${num(m.conv)}</td>
+    </tr>`;
+  }).join('');
+  return `<table style="width:100%;border-collapse:collapse;font-size:11.5px;margin-top:6px;"><thead><tr style="color:var(--text3);text-align:left;">
+    <th style="padding:4px 8px;">발송일</th><th style="padding:4px 8px;">브랜드</th><th style="padding:4px 8px;">광고주</th><th style="padding:4px 8px;">카테고리</th><th style="padding:4px 8px;">상품</th>
+    <th style="padding:4px 8px;text-align:right;">발송·노출</th><th style="padding:4px 8px;text-align:right;">클릭</th><th style="padding:4px 8px;text-align:right;">CTR</th><th style="padding:4px 8px;text-align:right;">DB·전환</th>
+  </tr></thead><tbody>${rows}</tbody></table>`;
 }
 
 function perfProfitExcel() {
