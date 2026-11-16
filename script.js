@@ -16196,7 +16196,7 @@ function renderPerfProfit() {
     return `<th style="padding:7px 9px;text-align:${c.align};color:var(--text2);cursor:pointer;white-space:nowrap;border-bottom:2px solid var(--border);" onclick="perfProfitSort('${c.key}')">${c.label}${arrow}</th>`;
   }).join('');
   const body = rows.map((r, i) => `<tr style="border-bottom:1px solid var(--border);cursor:pointer;" onclick="perfProfitToggle(${i})">
-    <td style="padding:6px 9px;font-weight:600;"><span class="perf-pf-arrow" data-i="${i}" style="color:var(--text3);">▶</span> <span style="color:var(--text3);font-size:11px;">${i + 1}</span> ${_escHtml(r.adv)}</td>
+    <td style="padding:6px 9px;font-weight:600;"><span class="perf-pf-arrow" data-i="${i}" style="color:var(--text3);">▶</span> ${_escHtml(r.adv)}</td>
     <td style="padding:6px 9px;text-align:right;color:var(--text2);">${r.n}</td>
     <td style="padding:6px 9px;text-align:right;">${won(r.gross)}</td>
     <td style="padding:6px 9px;text-align:right;">${won(r.amt)}</td>
