@@ -101,6 +101,7 @@ let _perfTab = 'matrix';
 let _perfMatrixSub = 'cat';
 let _perfMatrixCatSel = null; // 매트릭스 광고주별 범례 카테고리 필터: null=전체, Set=선택된 것만
 let _perfQAGroups = {}; // 데이터 점검: 담당자별 {total, missing, list}
+let _perfProfitSort = { key: 'prf', dir: -1 }; // 광고주 수익성 정렬
 let _perfTimeSub   = 'cat';
 let _perfSelectedKey = '';
 let _perfHistoryDbOnly = true;
@@ -15551,9 +15552,12 @@ async function saveKpiTargets() {
 // 성과분석
 // ══════════════════════════════════════════
 function initPerfScreen() {
-  // 데이터 점검 탭은 관리자만 노출
+  // 데이터 점검·수익성 탭은 관리자만 노출
+  const _isAdm = !!currentUser?.isAdmin;
   const _qaTab = document.getElementById('perf-tab-dataqa');
-  if (_qaTab) _qaTab.style.display = currentUser?.isAdmin ? '' : 'none';
+  if (_qaTab) _qaTab.style.display = _isAdm ? '' : 'none';
+  const _pfTab = document.getElementById('perf-tab-profit');
+  if (_pfTab) _pfTab.style.display = _isAdm ? '' : 'none';
   // 필터 초기화
   const yearEl = document.getElementById('perf-f-year');
   // 진입 기본값: 현재 연도(옵션에 있으면), 월은 전체 (2026-11-16 요청)
@@ -15792,7 +15796,7 @@ async function perfHistoryExcel() {
 
 // fromPop: popstate 복원 중이면 history를 다시 밀지 않음. initial: 성과분석 첫 진입 — 기존 #perf 항목을 교체(탭 전환은 새 항목 push)
 function perfSwitchTab(tab, fromPop, initial) {
-  if (tab === 'dataqa' && !currentUser?.isAdmin) tab = 'history'; // 데이터 점검은 관리자 전용
+  if ((tab === 'dataqa' || tab === 'profit') && !currentUser?.isAdmin) tab = 'history'; // 데이터 점검·수익성은 관리자 전용
   _usageLogAction('perfTab_' + tab);
   _perfTab = tab;
   if (!fromPop) {
@@ -15804,12 +15808,14 @@ function perfSwitchTab(tab, fromPop, initial) {
   document.getElementById('perf-tab-month')  ?.classList.toggle('active', tab === 'month');
   document.getElementById('perf-tab-history')?.classList.toggle('active', tab === 'history');
   document.getElementById('perf-tab-dataqa') ?.classList.toggle('active', tab === 'dataqa');
+  document.getElementById('perf-tab-profit') ?.classList.toggle('active', tab === 'profit');
   const matrixEl  = document.getElementById('perf-view-matrix');
   const timeEl    = document.getElementById('perf-view-time');
   const monthEl   = document.getElementById('perf-view-month');
   const historyEl = document.getElementById('perf-view-history');
   const dataqaEl  = document.getElementById('perf-view-dataqa');
-  if (tab === 'history' || tab === 'time' || tab === 'month' || tab === 'dataqa') {
+  const profitEl  = document.getElementById('perf-view-profit');
+  if (tab === 'history' || tab === 'time' || tab === 'month' || tab === 'dataqa' || tab === 'profit') {
     perfCloseCellPanel();
     const contentEl = document.querySelector('.content');
     if (contentEl) contentEl.scrollLeft = 0;
@@ -15819,19 +15825,21 @@ function perfSwitchTab(tab, fromPop, initial) {
   if (monthEl)   monthEl.style.display   = tab === 'month'   ? '' : 'none';
   if (historyEl) historyEl.style.display = tab === 'history' ? '' : 'none';
   if (dataqaEl)  dataqaEl.style.display  = tab === 'dataqa'  ? '' : 'none';
+  if (profitEl)  profitEl.style.display  = tab === 'profit'  ? '' : 'none';
   const subEl     = document.getElementById('perf-matrix-subtabs');
   const timeSubEl = document.getElementById('perf-time-subtabs');
   if (subEl)     subEl.style.display     = tab === 'matrix' ? 'flex' : 'none';
   if (timeSubEl) timeSubEl.style.display = tab === 'time'   ? 'flex' : 'none';
   // 상단 '문자 기준' 안내는 히스토리 탭(CPA·DA 포함)에선 숨긴다
   const noteEl = document.getElementById('perf-f-note');
-  if (noteEl) noteEl.style.display = (tab === 'history' || tab === 'dataqa') ? 'none' : '';
+  if (noteEl) noteEl.style.display = (tab === 'history' || tab === 'dataqa' || tab === 'profit') ? 'none' : '';
   // 사용자가 '광고주 히스토리' 탭을 직접 누르면 필터 초기화(처음 진입·뒤로가기 복원은 제외)
   if (tab === 'history' && !fromPop && !initial) _perfApplyHistoryState(null);
   if (tab === 'matrix')  renderPerfMatrix();
   else if (tab === 'time')  renderPerfTimeMatrix();
   else if (tab === 'month') renderPerfMonthMatrix();
   else if (tab === 'dataqa') renderPerfDataQA();
+  else if (tab === 'profit') renderPerfProfit();
   else {
     // 히스토리는 브랜드 카드까지 그려 무거울 수 있어, 스피너+블러를 먼저 띄우고 다음 프레임에 렌더.
     // 블러는 '표'가 아니라 바깥 뷰(perf-view-history)에 걸어야, 표 교체 중에도 흐림이 유지된다(2026-10-27)
@@ -15853,6 +15861,7 @@ function renderPerfCurrent() {
   else if (_perfTab === 'time')  renderPerfTimeMatrix();
   else if (_perfTab === 'month') renderPerfMonthMatrix();
   else if (_perfTab === 'dataqa') renderPerfDataQA();
+  else if (_perfTab === 'profit') renderPerfProfit();
   else renderPerfHistory();
 }
 
@@ -16133,6 +16142,89 @@ function perfDataQAExcel() {
   if (rows.length <= 1) { toast('미입력 캠페인이 없습니다.', 'ok'); return; }
   _xlsxDownload(rows, `데이터점검_미입력_${_todayStr()}.xlsx`);
   toast(`✓ 엑셀 다운로드 (${rows.length - 1}건)`, 'ok');
+}
+
+// ══════════════════════════════════════════
+// 광고주 수익성(관리자): 매출처별 취급고·매출·매출이익·이익율 랭킹 (정산 _stlAmt 재사용)
+// ══════════════════════════════════════════
+function _perfProfitRows() {
+  const year = document.getElementById('perf-f-year')?.value || '';
+  const checkedMonths = [...document.querySelectorAll('#perf-f-month-panel input[data-month]:checked')].map(b => b.dataset.month);
+  const byAdv = {};
+  DATA.forEach(c => {
+    if (c.status === '삭제' || !_stlPerfEntered(c)) return;        // 정산 완료분만
+    if (year && !(c.date || '').startsWith(year)) return;
+    if (checkedMonths.length && !checkedMonths.includes((c.date || '').slice(5, 7))) return;
+    const adv = c.seller || c.adv || '(미지정)';
+    const a = _stlAmt(c);
+    const has = _stlHas(c);
+    const g = byAdv[adv] || (byAdv[adv] = { adv, n: 0, gross: 0, amt: 0, prf: 0 });
+    g.n++;
+    g.gross += has ? _campTurnover(c) : 0;
+    g.amt   += (a.amt ?? a.adc);
+    g.prf   += a.prf;
+  });
+  return Object.values(byAdv).map(g => ({ ...g, rate: g.amt > 0 ? g.prf / g.amt * 100 : 0 }));
+}
+
+function renderPerfProfit() {
+  const container = document.getElementById('perf-view-profit');
+  if (!container) return;
+  if (!currentUser?.isAdmin) { container.innerHTML = '<div style="padding:48px;text-align:center;color:var(--text3);font-size:13px;">관리자 전용입니다.</div>'; return; }
+  const rows = _perfProfitRows();
+  if (!rows.length) { container.innerHTML = '<div style="padding:48px;text-align:center;color:var(--text3);font-size:13px;">정산 완료된 캠페인이 없습니다.</div>'; return; }
+
+  const s = _perfProfitSort;
+  rows.sort((a, b) => s.key === 'adv' ? s.dir * a.adv.localeCompare(b.adv, 'ko') : s.dir * (a[s.key] - b[s.key]));
+
+  const T = rows.reduce((t, r) => { t.gross += r.gross; t.amt += r.amt; t.prf += r.prf; return t; }, { gross: 0, amt: 0, prf: 0 });
+  const Trate = T.amt > 0 ? T.prf / T.amt * 100 : 0;
+  const won = v => v == null ? '—' : v >= 1e8 ? (v / 1e8).toFixed(2).replace(/\.?0+$/, '') + '억' : v >= 1e4 ? Math.round(v / 1e4).toLocaleString() + '만' : Math.round(v).toLocaleString();
+  const rateCol = v => v >= 0 ? '#1f8a4c' : '#c0392b';
+  const COLS = [
+    { key: 'adv', label: '매출처', align: 'left' },
+    { key: 'n', label: '캠페인수', align: 'right' },
+    { key: 'gross', label: '취급고', align: 'right' },
+    { key: 'amt', label: '매출(실청구)', align: 'right' },
+    { key: 'prf', label: '매출이익', align: 'right' },
+    { key: 'rate', label: '이익율', align: 'right' },
+  ];
+  const th = COLS.map(c => {
+    const arrow = s.key === c.key ? (s.dir < 0 ? ' ▼' : ' ▲') : '';
+    return `<th style="padding:7px 9px;text-align:${c.align};color:var(--text2);cursor:pointer;white-space:nowrap;border-bottom:2px solid var(--border);" onclick="perfProfitSort('${c.key}')">${c.label}${arrow}</th>`;
+  }).join('');
+  const body = rows.map((r, i) => `<tr style="border-bottom:1px solid var(--border);">
+    <td style="padding:6px 9px;font-weight:600;"><span style="color:var(--text3);font-size:11px;">${i + 1}</span> ${_escHtml(r.adv)}</td>
+    <td style="padding:6px 9px;text-align:right;color:var(--text2);">${r.n}</td>
+    <td style="padding:6px 9px;text-align:right;">${won(r.gross)}</td>
+    <td style="padding:6px 9px;text-align:right;">${won(r.amt)}</td>
+    <td style="padding:6px 9px;text-align:right;font-weight:700;">${won(r.prf)}</td>
+    <td style="padding:6px 9px;text-align:right;font-weight:700;color:${rateCol(r.rate)};">${r.rate.toFixed(1)}%</td>
+  </tr>`).join('');
+  container.innerHTML = `
+    <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:14px;">
+      <span style="font-size:11.5px;color:var(--text3);">정산 완료분 · 집행월 기준 · 이익율 = 매출이익 ÷ 매출(가중). 헤더 클릭으로 정렬.</span>
+      <div style="margin-left:auto;display:flex;align-items:center;gap:14px;">
+        <span style="font-size:13px;">매출처 <b>${rows.length}</b> · 매출 <b>${won(T.amt)}</b> · 매출이익 <b>${won(T.prf)}</b> · 이익율 <b style="color:${rateCol(Trate)};">${Trate.toFixed(1)}%</b></span>
+        <button class="btn btn-outline btn-sm" onclick="perfProfitExcel()">⬇ 엑셀</button>
+      </div>
+    </div>
+    <table style="width:100%;border-collapse:collapse;font-size:12px;"><thead><tr>${th}</tr></thead><tbody>${body}</tbody></table>`;
+}
+
+function perfProfitSort(key) {
+  if (_perfProfitSort.key === key) _perfProfitSort.dir *= -1;
+  else _perfProfitSort = { key, dir: key === 'adv' ? 1 : -1 };
+  renderPerfProfit();
+}
+
+function perfProfitExcel() {
+  const rows = _perfProfitRows().sort((a, b) => b.prf - a.prf);
+  if (!rows.length) { toast('내보낼 데이터가 없습니다.', 'warn'); return; }
+  const out = [['매출처', '캠페인수', '취급고', '매출(실청구)', '매출이익', '이익율(%)']];
+  rows.forEach(r => out.push([r.adv, r.n, Math.round(r.gross), Math.round(r.amt), Math.round(r.prf), +r.rate.toFixed(1)]));
+  _xlsxDownload(out, `광고주수익성_${_todayStr()}.xlsx`);
+  toast(`✓ 엑셀 다운로드 (${rows.length}개 매출처)`, 'ok');
 }
 
 function renderPerfMatrix() {
