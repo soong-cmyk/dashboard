@@ -49,6 +49,10 @@
     buildData();
     renderShell();
     autoInsight(false);
+    // 브라우저 뒤로가기를 '닫기'와 동일하게 — 히스토리 항목 하나 쌓고 popstate로 닫는다
+    _crHistArmed = true;
+    try { history.pushState({ crReport: 1 }, '', location.hash); } catch (e) {}
+    window.addEventListener('popstate', _crPop);
   };
 
   // ───────── 데이터 계산(기존 함수 재사용) ─────────
@@ -298,10 +302,19 @@
     document.addEventListener('keydown', escClose);
   }
   function escClose(e) { if (e.key === 'Escape' && document.getElementById('cr-overlay').style.display === 'block') closeReport(); }
-  function closeReport() {
-    document.getElementById('cr-overlay').style.display = 'none';
+  var _crHistArmed = false;
+  function _crTeardown() {
+    var ov = document.getElementById('cr-overlay');
+    if (ov) ov.style.display = 'none';
     window.removeEventListener('resize', paginate);
     document.removeEventListener('keydown', escClose);
+    window.removeEventListener('popstate', _crPop);
+    _crHistArmed = false;
+  }
+  function _crPop() { _crTeardown(); }   // 브라우저 뒤로가기 → 닫기(상세가 드러남)
+  function closeReport() {               // 닫기 버튼 / ESC
+    if (_crHistArmed) history.back();     // → popstate → _crTeardown
+    else _crTeardown();
   }
 
   function onImgFiles(e) {
