@@ -37,6 +37,7 @@ function _aiFilterCampaigns(a) {
     if (a.mediaCategory && _aiMediaCat(c.media) !== a.mediaCategory) return false;
     if (a.advertiser && (c.seller || c.adv) !== a.advertiser) return false;
     if (a.brand && c.content !== a.brand) return false;
+    if (a.category && (_getCat(c) || '') !== a.category) return false; // 광고 카테고리(브랜드 업종)
     if (a.manager && c.ops !== a.manager) return false;
     if (a.status && c.status !== a.status) return false;
     if (a.bonbu || a.team) {
@@ -70,6 +71,7 @@ function _aiToolQueryCampaigns(a) {
     advertiser: c => (c.seller || c.adv || '(미지정)'),
     media: c => (c.media || '(미지정)'),
     mediaCategory: c => (_aiMediaCat(c.media) || '(미지정)'),
+    category: c => (_getCat(c) || '(미지정)'),
     product: c => (c.product || '(미지정)'),
     none: () => '전체',
   }[groupBy] || (() => '전체');
@@ -86,9 +88,10 @@ function _aiToolQueryCampaigns(a) {
     g.netSales += _campNetSales(c);
     g.cost += amt.buyAmt || 0;
     g.margin += amt.prf || 0;
-    g.sent += c.sent || 0;
-    g.clicks += c.clicks || 0;
-    g.conversions += (c.product === 'CPA' && c.db != null) ? c.db : 0;
+    const pm = _perfMetrics(c);
+    g.sent += pm.reach || 0;        // 실발송(문자)/노출(DA)
+    g.clicks += pm.clicks || 0;
+    g.conversions += pm.conv || 0;  // DB등록(문자·CPA)/전환(DA)
   });
   const finish = g => ({
     group: g.group, count: g.count,
@@ -97,6 +100,8 @@ function _aiToolQueryCampaigns(a) {
     marginRate: g.turnover > 0 ? +(g.margin / g.turnover * 100).toFixed(1) : 0,
     sent: g.sent, clicks: g.clicks, conversions: g.conversions,
     ctr: g.sent > 0 ? +(g.clicks / g.sent * 100).toFixed(2) : null,
+    convRate: g.sent > 0 ? +(g.conversions / g.sent * 100).toFixed(2) : null, // 전환율=전환÷발송(발송 기준)
+    cpa: g.conversions > 0 ? Math.round(g.turnover / g.conversions) : null,     // CPA=취급고÷전환
   });
   const rows = Object.values(groups).map(finish);
   // 합계
@@ -104,7 +109,7 @@ function _aiToolQueryCampaigns(a) {
   Object.values(groups).forEach(g => { ['count', 'turnover', 'agencyFee', 'netSales', 'cost', 'margin', 'sent', 'clicks', 'conversions'].forEach(k => tot[k] += g[k]); });
   return {
     groupBy, rows: groupBy === 'none' ? undefined : rows, total: finish(tot),
-    참고: '취급고=실청구액(VAT별도), 매출=취급고−대행료, 마진=이익. 금액 원. 성과 미입력 건은 금액 0.',
+    참고: '취급고=실청구액(VAT별도), 매출=취급고−대행료, 마진=이익, 마진율=이익율. 발송=실발송(문자)/노출(DA), 전환=DB등록(문자·CPA)/전환(DA), 전환율=전환÷발송, CPA=취급고÷전환. 금액 원. 성과 미입력 건은 금액·발송 0.',
   };
 }
 
@@ -113,12 +118,12 @@ function _aiToolListCampaigns(a) {
   a = a || {};
   const limit = Math.min(Math.max(+a.limit || 20, 1), 50);
   const camps = _aiFilterCampaigns(a).slice().sort((x, y) => (y.date || '').localeCompare(x.date || ''));
-  const rows = camps.slice(0, limit).map(c => ({
+  const rows = camps.slice(0, limit).map(c => { const pm = _perfMetrics(c); return {
     id: c.id, 캠페인: _cName(c), 상품: c.product, 발송일시: c.date || null, 종료일: c.dateEnd || null,
-    담당: c.ops || null, 광고주: c.seller || c.adv || null, 브랜드: c.content || null, 매체: c.media || null, 매체구분: _aiMediaCat(c.media),
+    담당: c.ops || null, 광고주: c.seller || c.adv || null, 브랜드: c.content || null, 매체: c.media || null, 매체구분: _aiMediaCat(c.media), 카테고리: _getCat(c) || null,
     상태: c.status || null, 취급고: Math.round(_campTurnover(c)), 성과입력: _stlPerfEntered(c),
-    발송량: c.sent ?? null, 클릭: c.clicks ?? null, CTR: c.ctr ?? null, 전환DB수: c.product === 'CPA' ? (c.db ?? null) : null,
-  }));
+    발송노출: pm.reach ?? null, 클릭: pm.clicks ?? null, CTR: pm.ctr ?? null, 전환: pm.conv ?? null,
+  }; });
   return { total: camps.length, shown: rows.length, rows };
 }
 
@@ -139,15 +144,16 @@ function _aiToolGetCampaign(a) {
     else return { 없음: true, 안내: '조건에 맞는 캠페인을 못 찾음' };
   }
   const amt = _stlAmt(c);
+  const pm = _perfMetrics(c);
   const msg = c.msgFinal || c.msg || '';
   const links = msg.match(/https?:\/\/[^\s"'<>]+/g) || [];
   // 토큰 절감: 링크는 이미 추출링크로 따로 주므로, 긴 발송문구는 1000자에서 자른다(대개 그 안에 다 들어감)
   const msgOut = msg.length > 1000 ? msg.slice(0, 1000) + '…(이하 생략)' : msg;
   return {
     id: c.id, 캠페인: _cName(c), 상품: c.product, 발송일시: c.date || null, 종료일: c.dateEnd || null,
-    담당: c.ops || null, 광고주: c.seller || c.adv || null, 브랜드: c.content || null, 매체: c.media || null,
+    담당: c.ops || null, 광고주: c.seller || c.adv || null, 브랜드: c.content || null, 매체: c.media || null, 카테고리: _getCat(c) || null,
     상태: c.status || null,
-    발송량: c.sent ?? null, 클릭: c.clicks ?? null, CTR: c.ctr ?? null, 전환DB수: c.product === 'CPA' ? (c.db ?? null) : null,
+    발송노출: pm.reach ?? null, 클릭: pm.clicks ?? null, CTR: pm.ctr ?? null, 전환: pm.conv ?? null,
     타겟조건: c.target || null,
     취급고: Math.round(_campTurnover(c)), 대행료: Math.round(amt.agFee || 0), 매출: Math.round(_campNetSales(c)), 마진: Math.round(amt.prf || 0),
     성과입력완료: _stlPerfEntered(c),
