@@ -100,6 +100,7 @@ let _nextCampaignNum = 1;
 let _perfTab = 'matrix';
 let _perfMatrixSub = 'cat';
 let _perfMatrixCatSel = null; // 매트릭스 광고주별 범례 카테고리 필터: null=전체, Set=선택된 것만
+let _perfQAGroups = {}; // 데이터 점검: 담당자별 {total, missing, list}
 let _perfTimeSub   = 'cat';
 let _perfSelectedKey = '';
 let _perfHistoryDbOnly = true;
@@ -15550,6 +15551,9 @@ async function saveKpiTargets() {
 // 성과분석
 // ══════════════════════════════════════════
 function initPerfScreen() {
+  // 데이터 점검 탭은 관리자만 노출
+  const _qaTab = document.getElementById('perf-tab-dataqa');
+  if (_qaTab) _qaTab.style.display = currentUser?.isAdmin ? '' : 'none';
   // 필터 초기화
   const yearEl = document.getElementById('perf-f-year');
   // 진입 기본값: 현재 연도(옵션에 있으면), 월은 전체 (2026-11-16 요청)
@@ -15788,6 +15792,7 @@ async function perfHistoryExcel() {
 
 // fromPop: popstate 복원 중이면 history를 다시 밀지 않음. initial: 성과분석 첫 진입 — 기존 #perf 항목을 교체(탭 전환은 새 항목 push)
 function perfSwitchTab(tab, fromPop, initial) {
+  if (tab === 'dataqa' && !currentUser?.isAdmin) tab = 'history'; // 데이터 점검은 관리자 전용
   _usageLogAction('perfTab_' + tab);
   _perfTab = tab;
   if (!fromPop) {
@@ -15798,11 +15803,13 @@ function perfSwitchTab(tab, fromPop, initial) {
   document.getElementById('perf-tab-time')   ?.classList.toggle('active', tab === 'time');
   document.getElementById('perf-tab-month')  ?.classList.toggle('active', tab === 'month');
   document.getElementById('perf-tab-history')?.classList.toggle('active', tab === 'history');
+  document.getElementById('perf-tab-dataqa') ?.classList.toggle('active', tab === 'dataqa');
   const matrixEl  = document.getElementById('perf-view-matrix');
   const timeEl    = document.getElementById('perf-view-time');
   const monthEl   = document.getElementById('perf-view-month');
   const historyEl = document.getElementById('perf-view-history');
-  if (tab === 'history' || tab === 'time' || tab === 'month') {
+  const dataqaEl  = document.getElementById('perf-view-dataqa');
+  if (tab === 'history' || tab === 'time' || tab === 'month' || tab === 'dataqa') {
     perfCloseCellPanel();
     const contentEl = document.querySelector('.content');
     if (contentEl) contentEl.scrollLeft = 0;
@@ -15811,18 +15818,20 @@ function perfSwitchTab(tab, fromPop, initial) {
   if (timeEl)    timeEl.style.display    = tab === 'time'    ? '' : 'none';
   if (monthEl)   monthEl.style.display   = tab === 'month'   ? '' : 'none';
   if (historyEl) historyEl.style.display = tab === 'history' ? '' : 'none';
+  if (dataqaEl)  dataqaEl.style.display  = tab === 'dataqa'  ? '' : 'none';
   const subEl     = document.getElementById('perf-matrix-subtabs');
   const timeSubEl = document.getElementById('perf-time-subtabs');
   if (subEl)     subEl.style.display     = tab === 'matrix' ? 'flex' : 'none';
   if (timeSubEl) timeSubEl.style.display = tab === 'time'   ? 'flex' : 'none';
   // 상단 '문자 기준' 안내는 히스토리 탭(CPA·DA 포함)에선 숨긴다
   const noteEl = document.getElementById('perf-f-note');
-  if (noteEl) noteEl.style.display = (tab === 'history') ? 'none' : '';
+  if (noteEl) noteEl.style.display = (tab === 'history' || tab === 'dataqa') ? 'none' : '';
   // 사용자가 '광고주 히스토리' 탭을 직접 누르면 필터 초기화(처음 진입·뒤로가기 복원은 제외)
   if (tab === 'history' && !fromPop && !initial) _perfApplyHistoryState(null);
   if (tab === 'matrix')  renderPerfMatrix();
   else if (tab === 'time')  renderPerfTimeMatrix();
   else if (tab === 'month') renderPerfMonthMatrix();
+  else if (tab === 'dataqa') renderPerfDataQA();
   else {
     // 히스토리는 브랜드 카드까지 그려 무거울 수 있어, 스피너+블러를 먼저 띄우고 다음 프레임에 렌더.
     // 블러는 '표'가 아니라 바깥 뷰(perf-view-history)에 걸어야, 표 교체 중에도 흐림이 유지된다(2026-10-27)
@@ -15843,6 +15852,7 @@ function renderPerfCurrent() {
   if (_perfTab === 'matrix')  renderPerfMatrix();
   else if (_perfTab === 'time')  renderPerfTimeMatrix();
   else if (_perfTab === 'month') renderPerfMonthMatrix();
+  else if (_perfTab === 'dataqa') renderPerfDataQA();
   else renderPerfHistory();
 }
 
@@ -16011,6 +16021,106 @@ function perfMatrixCatToggle(cat) {
     _perfMatrixCatSel.add(cat);                    // 다중 선택
   }
   renderPerfMatrix();
+}
+
+// ══════════════════════════════════════════
+// 데이터 점검(관리자): 발송일 지났는데 핵심 성과값 미입력인 캠페인
+// ══════════════════════════════════════════
+function renderPerfDataQA() {
+  const container = document.getElementById('perf-view-dataqa');
+  if (!container) return;
+  if (!currentUser?.isAdmin) { container.innerHTML = '<div style="padding:48px;text-align:center;color:var(--text3);font-size:13px;">관리자 전용입니다.</div>'; return; }
+  const year = document.getElementById('perf-f-year')?.value || '';
+  const checkedMonths = [...document.querySelectorAll('#perf-f-month-panel input[data-month]:checked')].map(b => b.dataset.month);
+  const today = _dateKey(new Date());
+  const pool = DATA.filter(c => {
+    if (c.status === '삭제') return false;
+    if (c.product === '퍼미션콜' || c.product === 'CPS') return false; // 등록 즉시 완료라 대상 아님
+    const d = (c.date || '').slice(0, 10);
+    if (!d || d > today) return false;                                 // 발송일 지난 것만
+    if (year && !(c.date || '').startsWith(year)) return false;
+    if (checkedMonths.length && !checkedMonths.includes((c.date || '').slice(5, 7))) return false;
+    return true;
+  });
+  if (!pool.length) { container.innerHTML = '<div style="padding:48px;text-align:center;color:var(--text3);font-size:13px;">대상 캠페인이 없습니다.</div>'; return; }
+
+  const byOps = {};
+  let missAll = 0;
+  pool.forEach(c => {
+    const ops = c.ops || '(미지정)';
+    const g = byOps[ops] || (byOps[ops] = { total: 0, missing: 0, list: [] });
+    g.total++;
+    if (!_perfKeyEntered(c)) { g.missing++; g.list.push(c); missAll++; }
+  });
+  _perfQAGroups = byOps;
+  const totalAll = pool.length;
+  const compAll = totalAll ? (totalAll - missAll) / totalAll * 100 : 100;
+  const compColor = p => p >= 90 ? '#1f8a4c' : p >= 70 ? '#b4790f' : '#c0392b';
+  const sorted = Object.entries(byOps).sort((a, b) =>
+    (b[1].missing / b[1].total) - (a[1].missing / a[1].total) || b[1].missing - a[1].missing);
+
+  let html = `<div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:14px;">
+    <span style="font-size:11.5px;color:var(--text3);">발송일이 지났는데 핵심 성과값(실발송·DB·노출 등)이 비어있는 캠페인입니다. 담당자를 클릭하면 목록이 펼쳐집니다.</span>
+    <div style="margin-left:auto;display:flex;align-items:center;gap:14px;">
+      <span style="font-size:13px;">대상 <b>${totalAll.toLocaleString()}</b> · 미입력 <b style="color:#c0392b;">${missAll.toLocaleString()}</b> · 완성도 <b style="color:${compColor(compAll)};">${compAll.toFixed(1)}%</b></span>
+      <button class="btn btn-outline btn-sm" onclick="perfDataQAExcel()">⬇ 엑셀</button>
+    </div>
+  </div>
+  <table style="width:100%;border-collapse:collapse;font-size:12px;"><thead><tr style="border-bottom:2px solid var(--border);color:var(--text2);text-align:left;">
+    <th style="padding:7px 8px;">담당자</th><th style="padding:7px 8px;text-align:right;">대상</th><th style="padding:7px 8px;text-align:right;">입력완료</th><th style="padding:7px 8px;text-align:right;">미입력</th><th style="padding:7px 8px;min-width:170px;">완성도</th>
+  </tr></thead><tbody>`;
+  sorted.forEach(([ops, g], i) => {
+    const comp = (g.total - g.missing) / g.total * 100;
+    html += `<tr style="cursor:${g.missing ? 'pointer' : 'default'};border-bottom:1px solid var(--border);" ${g.missing ? `onclick="perfQAToggle(${i})"` : ''}>
+      <td style="padding:7px 8px;font-weight:600;">${g.missing ? `<span class="perf-qa-arrow" data-i="${i}">▶</span> ` : '<span style="opacity:.3;">●</span> '}${_escHtml(ops)}</td>
+      <td style="padding:7px 8px;text-align:right;">${g.total}</td>
+      <td style="padding:7px 8px;text-align:right;color:var(--text3);">${g.total - g.missing}</td>
+      <td style="padding:7px 8px;text-align:right;color:${g.missing ? '#c0392b' : 'var(--text3)'};font-weight:700;">${g.missing}</td>
+      <td style="padding:7px 8px;"><div style="display:flex;align-items:center;gap:7px;"><div style="flex:1;max-width:130px;height:7px;background:var(--border);border-radius:4px;overflow:hidden;"><div style="width:${comp.toFixed(0)}%;height:100%;background:${compColor(comp)};"></div></div><span style="font-weight:700;color:${compColor(comp)};min-width:34px;">${comp.toFixed(0)}%</span></div></td>
+    </tr>
+    <tr data-qa-detail="${i}" style="display:none;"><td colspan="5" style="padding:2px 8px 10px 26px;background:var(--surface2);">${_perfQADetail(g.list)}</td></tr>`;
+  });
+  container.innerHTML = html + `</tbody></table>`;
+}
+
+function _perfQADetail(list) {
+  if (!list.length) return '';
+  const tdS = 'padding:5px 8px;border-bottom:1px solid var(--border);';
+  const rows = list.slice().sort((a, b) => (b.date || '').localeCompare(a.date || '')).map(c => {
+    const idx = DATA.findIndex(d => d.id === c.id);
+    return `<tr style="cursor:pointer;" onclick="openCalPreview(${idx})" onmouseenter="this.style.background='var(--surface)'" onmouseleave="this.style.background=''">
+      <td style="${tdS}color:var(--text2);white-space:nowrap;">${(c.date || '').slice(0, 10)}</td>
+      <td style="${tdS}">${_escHtml(_cName(c))}</td>
+      <td style="${tdS}color:var(--text3);">${_escHtml(c.media || '—')}</td>
+      <td style="${tdS}color:var(--text3);">${_escHtml(c.product || '—')}</td>
+      <td style="${tdS}color:#c0392b;">${_escHtml(_perfKeyLabel(c))} 미입력</td>
+      <td style="${tdS}color:var(--text3);">${_escHtml(c.status || '')}</td>
+    </tr>`;
+  }).join('');
+  return `<table style="width:100%;border-collapse:collapse;font-size:11.5px;margin-top:6px;"><thead><tr style="color:var(--text3);text-align:left;">
+    <th style="padding:4px 8px;">발송일</th><th style="padding:4px 8px;">캠페인</th><th style="padding:4px 8px;">매체</th><th style="padding:4px 8px;">상품</th><th style="padding:4px 8px;">빠진 항목</th><th style="padding:4px 8px;">상태</th>
+  </tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+function perfQAToggle(i) {
+  const detail = document.querySelector(`#perf-view-dataqa tr[data-qa-detail="${i}"]`);
+  const arrow = document.querySelector(`#perf-view-dataqa .perf-qa-arrow[data-i="${i}"]`);
+  if (!detail) return;
+  const open = detail.style.display === 'none';
+  detail.style.display = open ? '' : 'none';
+  if (arrow) arrow.textContent = open ? '▼' : '▶';
+}
+
+function perfDataQAExcel() {
+  const rows = [['담당자', '발송일', '캠페인', '매체', '상품', '빠진항목', '상태', '캠페인ID']];
+  Object.entries(_perfQAGroups || {}).forEach(([ops, g]) => {
+    g.list.slice().sort((a, b) => (b.date || '').localeCompare(a.date || '')).forEach(c => {
+      rows.push([ops, (c.date || '').slice(0, 10), _cName(c), c.media || '', c.product || '', _perfKeyLabel(c), c.status || '', c.id]);
+    });
+  });
+  if (rows.length <= 1) { toast('미입력 캠페인이 없습니다.', 'ok'); return; }
+  _xlsxDownload(rows, `데이터점검_미입력_${_todayStr()}.xlsx`);
+  toast(`✓ 엑셀 다운로드 (${rows.length - 1}건)`, 'ok');
 }
 
 function renderPerfMatrix() {
