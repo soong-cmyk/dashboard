@@ -15726,6 +15726,7 @@ async function perfHistoryExcel() {
   ws.views = [{ state: 'frozen', ySplit: 1 }];   // ← 1행 틀고정(스크롤해도 헤더 유지)
 
   const r2 = v => (v != null ? +(+v).toFixed(2) : null);
+  const includeSub = document.getElementById('perf-h-excel-subtotal')?.checked !== false;  // 월별합계 포함 여부(기본 포함)
   const advBottom = () => {  // 광고주 그룹 끝 → 직전 행에 진한 하단 테두리
     ws.getRow(ws.rowCount).eachCell({ includeEmpty: true }, c => {
       c.border = Object.assign({}, c.border, { bottom: { style: 'medium', color: { argb: 'FF7A8694' } } });
@@ -15738,6 +15739,7 @@ async function perfHistoryExcel() {
     camps.forEach(c => { const mm = (c.date || '').slice(0, 7) || '(기타)'; (byMonth[mm] = byMonth[mm] || []).push(c); });
     Object.keys(byMonth).sort().reverse().forEach(mm => {
       const list = byMonth[mm];
+      if (includeSub) {
       // 월별 소계: 발송·클릭·DB=합계, CTR=Σ클릭/Σ발송, 전환율=ΣDB/Σ발송(발송 기준), DB단가=Σ취급고/ΣDB
       let sR = 0, sC = 0, sV = 0, sTv = 0, hR = false, hC = false, hV = false;
       list.forEach(c => {
@@ -15755,6 +15757,7 @@ async function perfHistoryExcel() {
         hV ? Math.round(sV) : null, r2(subCvr), subDb, '', '', '']);
       subRow.font = { bold: true };
       subRow.eachCell({ includeEmpty: true }, c => { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEDF1F5' } }; });
+      }
       // 캠페인 행(개별 전환율은 화면과 동일하게 DB÷클릭)
       list.forEach(c => {
         const m = _perfMetrics(c);
