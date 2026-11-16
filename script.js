@@ -16019,23 +16019,24 @@ function renderPerfMatrix() {
   _perfSelectedKey = '';
   const container = document.getElementById('perf-view-matrix');
   if (!container) return;
-  const data = _perfBaseData({ includeAll: true }).filter(c => c.ctr != null && c.ctr !== '');
-  if (!data.length) {
+  const dataAll = _perfBaseData({ includeAll: true }).filter(c => c.ctr != null && c.ctr !== '');
+  if (!dataAll.length) {
     container.innerHTML = '<div style="padding:48px;text-align:center;color:var(--text3);font-size:13px;">해당 조건의 CTR 데이터가 없습니다.</div>';
     return;
   }
 
   const isAdv  = _perfMatrixSub === 'adv';
-  const medias = [...new Set(data.map(c => c.media).filter(Boolean))].sort();
-  const { advPrimaryCat, catColorMap } = isAdv ? _buildAdvCatColors(data) : { advPrimaryCat: {}, catColorMap: {} };
-  const allCats = isAdv ? Object.keys(catColorMap) : [...new Set(data.map(c => _getCat(c)).filter(Boolean))].sort();
+  // 색/범례는 전체 데이터 기준(필터해도 모든 카테고리 토글·광고주 색 유지)
+  const { advPrimaryCat, catColorMap } = isAdv ? _buildAdvCatColors(dataAll) : { advPrimaryCat: {}, catColorMap: {} };
+  const allCats = isAdv ? Object.keys(catColorMap) : [...new Set(dataAll.map(c => _getCat(c)).filter(Boolean))].sort();
   const legendColorMap = isAdv ? catColorMap : Object.fromEntries(allCats.map(cat => [cat, _categoryColor(cat)]));
-  let cols = isAdv
+  // 카테고리 토글은 '캠페인 단위'로 적용 — 선택 카테고리의 캠페인만 집계(전체볼 때와 동일한 셀 구조, 카테고리만 한정).
+  // 광고주별 뷰에서 대표 카테고리로 광고주를 통째로 숨기지 않고, 각 셀에서 해당 카테고리 캠페인만 본다.
+  const data = _perfMatrixCatSel ? dataAll.filter(c => _perfMatrixCatSel.has(_getCat(c))) : dataAll;
+  const medias = [...new Set(data.map(c => c.media).filter(Boolean))].sort();
+  const cols = isAdv
     ? [...new Set(data.map(c => c.seller || c.adv).filter(Boolean))].sort()
-    : allCats.slice();
-  if (_perfMatrixCatSel) cols = isAdv
-    ? cols.filter(adv => _perfMatrixCatSel.has(advPrimaryCat[adv]))
-    : cols.filter(cat => _perfMatrixCatSel.has(cat)); // 범례 토글 필터
+    : [...new Set(data.map(c => _getCat(c)).filter(Boolean))].sort();
 
   const agg = {};
   for (const c of data) {
@@ -16182,6 +16183,7 @@ function perfSelectCell(td) {
 
   const camps = _perfBaseData({ includeAll: true }).filter(c => {
     if (c.media !== med || c.ctr == null || c.ctr === '') return false;
+    if (_perfMatrixCatSel && !_perfMatrixCatSel.has(_getCat(c))) return false; // 카테고리 토글 반영(광고주별 셀도 선택 카테고리만)
     return isAdv ? (c.seller || c.adv) === col : _getCat(c) === col;
   });
   camps.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
