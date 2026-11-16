@@ -15814,6 +15814,8 @@ function perfSwitchTab(tab, fromPop, initial) {
   const timeSubEl = document.getElementById('perf-time-subtabs');
   if (subEl)     subEl.style.display     = tab === 'matrix' ? 'flex' : 'none';
   if (timeSubEl) timeSubEl.style.display = tab === 'time'   ? 'flex' : 'none';
+  const monthHint = document.getElementById('perf-month-hint');
+  if (monthHint) monthHint.style.display = tab === 'month' ? '' : 'none';
   // 상단 '문자 기준' 안내는 히스토리 탭(CPA·DA 포함)에선 숨긴다
   const noteEl = document.getElementById('perf-f-note');
   if (noteEl) noteEl.style.display = (tab === 'history') ? 'none' : '';
