@@ -16924,8 +16924,8 @@ function _perfHistBuildGroup(camps, filtering) {
     const cvr = (hV && sC > 0) ? sV / sC * 100 : null;
     const dbCost = (sTv > 0 && sV > 0) ? Math.round(sTv / sV) : null;
     const sb = 'padding:7px 8px;border-top:2px solid var(--border);border-bottom:1px solid var(--border);background:var(--surface2);font-weight:700;';
-    const tag = t => `<span style="font-size:9px;color:var(--text3);font-weight:500;margin-left:3px;">${t}</span>`;
-    const cell = (has, val, label) => `<td style="${sb}text-align:right;">${has ? val + tag(label) : '—'}</td>`;
+    const tag = t => `<span style="font-size:9px;color:var(--text3);font-weight:500;margin-right:3px;">${t}</span>`;
+    const cell = (has, val, label) => `<td style="${sb}text-align:right;">${has ? tag(label) + val : '—'}</td>`;
     return `<tr>
       <td style="${sb}color:var(--text2);">${mm}</td>
       <td style="${sb}color:var(--text2);">월 소계·${list.length}건</td>
