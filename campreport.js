@@ -93,21 +93,24 @@
   function calcBench(c) {
     var cat = (typeof _getCat === 'function') ? _getCat(c) : c.cat;
     if (!cat) return null;
-    var catAll = DATA.filter(function (x) { return ((typeof _getCat === 'function') ? _getCat(x) : x.cat) === cat; });
+    var catAll = DATA.filter(function (x) { return x.status !== '삭제' && ((typeof _getCat === 'function') ? _getCat(x) : x.cat) === cat; });
     if (catAll.length < 2) return null;
     var out = [];
-    // CTR
-    var ctrDist = catAll.filter(function (x) { return x.clicks != null && (x.actual || x.qty) > 0; }).map(function (x) { return x.clicks / (x.actual || x.qty) * 100; });
-    var aCtr = avg(ctrDist);
+    // 카테고리 가중 평균(Σ/Σ) — 캠페인별 비율의 단순평균은 분모(발송) 작은 건에서 폭발하므로 합계끼리 나눈다
+    var sReach = 0, sClicks = 0, sConv = 0, sAdc = 0, hasR = false, hasC = false, hasV = false;
+    catAll.forEach(function (x) {
+      var m = (typeof _perfMetrics === 'function') ? _perfMetrics(x) : { reach: null, clicks: null, conv: null };
+      if (m.reach  != null) { sReach  += m.reach;  hasR = true; }
+      if (m.clicks != null) { sClicks += m.clicks; hasC = true; }
+      if (m.conv   != null) { sConv   += m.conv;   hasV = true; }
+      sAdc += (typeof _campAdcost === 'function') ? _campAdcost(x) : 0;
+    });
+    var aCtr = (hasC && sReach > 0) ? sClicks / sReach * 100 : null;      // CTR = Σ클릭 ÷ Σ발송
+    var aDbr = (hasV && sReach > 0) ? sConv / sReach * 100 : null;        // DB 등록률 = ΣDB ÷ Σ발송
+    var aCpm = (hasR && sReach > 0 && sAdc > 0) ? sAdc / sReach * 1000 : null;
     if (aCtr != null && CR.kpi.ctr != null) out.push(benchCard('CTR', CR.kpi.ctr, aCtr, '%', 2, true));
-    // DB 등록률
-    var dbrDist = catAll.filter(function (x) { return x.db != null && x.db > 0 && (x.actual || x.qty) > 0; }).map(function (x) { return x.db / (x.actual || x.qty) * 100; });
-    var aDbr = avg(dbrDist);
     var myDbr = (CR.kpi.actual > 0 && CR.kpi.db > 0) ? CR.kpi.db / CR.kpi.actual * 100 : null;
     if (aDbr != null && myDbr != null) out.push(benchCard('DB 등록률', myDbr, aDbr, '%', 2, true));
-    // CPM (낮을수록 좋음)
-    var cpmDist = catAll.map(function (x) { var b = x.actual || x.qty, a = (typeof _campAdcost === 'function') ? _campAdcost(x) : 0; return (b > 0 && a > 0) ? a / b * 1000 : null; }).filter(function (v) { return v != null; });
-    var aCpm = avg(cpmDist);
     if (aCpm != null && CR.kpi.cpm != null) out.push(benchCard('CPM', CR.kpi.cpm, aCpm, '원', 0, false));
     return out.length ? { cat: cat, cards: out } : null;
   }
@@ -367,7 +370,18 @@
         try { localStorage.setItem(key, CR.insightText); } catch (x) {}
         paginate();
       }).catch(function (err) {
-        CR.insightLoading = false; CR.insightErr = (err && err.message) || '생성 실패'; paginate();
+        CR.insightLoading = false;
+        var code = (err && err.code) ? String(err.code) : '';
+        var msg = (err && err.message) || '';
+        var hint;
+        if (/not.?found/i.test(code) || /not.?found/i.test(msg)) hint = 'AI 인사이트 함수(generateReportInsight)가 아직 서버에 배포되지 않았어요. 관리자에게 firebase 함수 배포를 요청하세요.';
+        else if (/unauthenticated/i.test(code)) hint = '로그인 인증이 만료됐어요. 새로고침 후 다시 로그인해 보세요.';
+        else if (/unavailable|network/i.test(code) || /network/i.test(msg)) hint = 'AI 서버 연결 실패(네트워크/일시 장애). 잠시 후 다시 시도하세요.';
+        else if (/resource-exhausted/i.test(code)) hint = 'AI 호출 한도를 초과했어요. 잠시 후 다시 시도하세요.';
+        else if (/internal/i.test(code)) hint = '서버 내부 오류예요(함수 미배포이거나 API 키 문제일 수 있음).';
+        else hint = msg || '알 수 없는 오류';
+        CR.insightErr = hint + (code ? ' [' + code + ']' : '');
+        paginate();
       });
     } catch (e) { CR.insightLoading = false; CR.insightErr = 'AI 호출 오류'; paginate(); }
   }
