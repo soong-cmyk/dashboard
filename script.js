@@ -16066,9 +16066,6 @@ function renderPerfMatrix() {
   }
 
   const catFilter = document.getElementById('perf-f-cat')?.value || '';
-  const hint = isAdv && !catFilter
-    ? `<div style="font-size:12px;color:var(--text3);margin-bottom:10px;">💡 카테고리를 선택하면 해당 카테고리 광고주만 표시됩니다.</div>`
-    : '';
 
   // 카테고리 범례 → 토글 필터(광고주별): 전체 선택이 기본, 첫 클릭=그것만, 이후 다중 토글
   const _catSel = c => _perfMatrixCatSel == null || _perfMatrixCatSel.has(c);
@@ -16083,11 +16080,12 @@ function renderPerfMatrix() {
             + `<span style="width:9px;height:9px;border-radius:2px;background:${color};display:inline-block;"></span>${_escHtml(cat)}</button>`;
         }).join('')
       + (_perfMatrixCatSel ? `<button type="button" onclick="perfMatrixCatToggle('__ALL__')" style="font-size:11px;cursor:pointer;border:none;background:none;color:var(--accent);text-decoration:underline;padding:3px 6px;">전체 보기</button>` : '')
+      + ((isAdv && !catFilter) ? `<span style="font-size:11px;color:var(--text3);margin-left:6px;">💡 카테고리를 선택하면 해당 카테고리 광고주만 표시됩니다.</span>` : '')
       + `</div>`
     : '';
 
   container.style.overflowX = '';
-  let html = `${hint}${legendHtml}<div style="display:flex;gap:16px;align-items:flex-start;">
+  let html = `${legendHtml}<div style="display:flex;gap:16px;align-items:flex-start;">
     <div style="min-width:0;overflow:auto;max-height:70vh;">
       <table style="border-collapse:collapse;font-size:12px;width:max-content;">
         <thead>
