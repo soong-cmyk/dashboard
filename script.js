@@ -15815,8 +15815,6 @@ function perfSwitchTab(tab, fromPop, initial) {
   const timeSubEl = document.getElementById('perf-time-subtabs');
   if (subEl)     subEl.style.display     = tab === 'matrix' ? 'flex' : 'none';
   if (timeSubEl) timeSubEl.style.display = tab === 'time'   ? 'flex' : 'none';
-  const monthHint = document.getElementById('perf-month-hint');
-  if (monthHint) monthHint.style.display = tab === 'month' ? '' : 'none';
   // 상단 '문자 기준' 안내는 히스토리 탭(CPA·DA 포함)에선 숨긴다
   const noteEl = document.getElementById('perf-f-note');
   if (noteEl) noteEl.style.display = (tab === 'history') ? 'none' : '';
@@ -16158,7 +16156,8 @@ function perfShowTooltip(e, el) {
     <div style="color:var(--text2);">평균 CTR &nbsp;<b style="color:var(--text1);">${el.dataset.ctr}%</b></div>
     <div style="color:var(--text2);">총 클릭수 &nbsp;<b style="color:var(--text1);">${parseInt(el.dataset.clicks).toLocaleString()}</b></div>
     <div style="color:var(--text2);">실발송수량 &nbsp;<b style="color:var(--text1);">${parseInt(el.dataset.actual).toLocaleString()}</b></div>
-    <div style="color:var(--text2);">캠페인 &nbsp;<b style="color:var(--text1);">${el.dataset.count}건</b></div>`;
+    <div style="color:var(--text2);">캠페인 &nbsp;<b style="color:var(--text1);">${el.dataset.count}건</b></div>
+    <div style="margin-top:6px;padding-top:5px;border-top:1px solid var(--border);color:var(--accent);font-size:11px;">👆 클릭하면 상세 캠페인을 볼 수 있어요</div>`;
   tip.style.display = 'block';
   tip.style.left = (e.clientX + 14) + 'px';
   tip.style.top  = (e.clientY - 10) + 'px';
