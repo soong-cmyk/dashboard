@@ -16231,8 +16231,9 @@ function perfProfitSort(key) {
 function renderPerfMediaRank() {
   const container = document.getElementById('perf-view-mrank');
   if (!container) return;
-  const data = _perfBaseData({ includeAll: true }).filter(c => c.ctr != null && c.ctr !== '');
-  if (!data.length) { container.innerHTML = '<div style="padding:48px;text-align:center;color:var(--text3);font-size:13px;">해당 조건의 CTR 데이터가 없습니다.</div>'; return; }
+  // 성과(발송·노출/클릭/전환) 중 하나라도 있으면 포함 — CPA처럼 CTR 없는 건도 전환율·CPA로 랭킹에 반영
+  const data = _perfBaseData({ includeAll: true }).filter(c => { const m = _perfMetrics(c); return m.reach != null || m.clicks != null || m.conv != null; });
+  if (!data.length) { container.innerHTML = '<div style="padding:48px;text-align:center;color:var(--text3);font-size:13px;">성과 입력된 캠페인이 없습니다.</div>'; return; }
   const cats = [...new Set(data.map(c => _getCat(c)).filter(Boolean))].sort();
   const cat = _perfMRCat && cats.includes(_perfMRCat) ? _perfMRCat : '';
   const scope = cat ? data.filter(c => _getCat(c) === cat) : data;
@@ -16341,7 +16342,7 @@ function perfMRToggle(i) {
 }
 
 function _perfMRDetail(media) {
-  const data = _perfBaseData({ includeAll: true }).filter(c => c.ctr != null && c.ctr !== '');
+  const data = _perfBaseData({ includeAll: true }).filter(c => { const m = _perfMetrics(c); return m.reach != null || m.clicks != null || m.conv != null; });
   const cats = [...new Set(data.map(c => _getCat(c)).filter(Boolean))];
   const cat = _perfMRCat && cats.includes(_perfMRCat) ? _perfMRCat : '';
   const camps = data.filter(c => (c.media || '(미지정)') === media && (!cat || _getCat(c) === cat))
