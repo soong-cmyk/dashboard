@@ -16282,14 +16282,14 @@ function _perfProfitDetail(adv) {
     const w = Math.round(Math.abs(mg.prf) / maxPrf * 100);
     return `<tr><td style="${td}white-space:nowrap;color:var(--text2);">${mg.mm}</td><td style="${td}text-align:right;">${won(mg.amt)}</td><td style="${td}text-align:right;font-weight:700;">${won(mg.prf)}</td><td style="${td}"><div style="display:flex;align-items:center;gap:6px;"><div style="flex:1;max-width:110px;height:6px;background:var(--border);border-radius:3px;overflow:hidden;"><div style="width:${w}%;height:100%;background:${rateCol(mg.prf)};"></div></div><span style="color:${rateCol(rate)};font-weight:700;min-width:40px;text-align:right;">${rate.toFixed(1)}%</span></div></td></tr>`;
   }).join('');
-  return `<div style="display:flex;gap:22px;flex-wrap:wrap;padding:8px 0 6px;">
+  return `<div style="display:flex;gap:36px;flex-wrap:wrap;padding:8px 0 6px;">
     <div style="flex:1;min-width:330px;">
       <div style="font-size:11.5px;font-weight:700;color:var(--text2);margin-bottom:5px;">브랜드별</div>
       <table style="width:100%;border-collapse:collapse;font-size:11.5px;"><thead><tr style="color:var(--text3);text-align:left;">
         <th style="padding:4px 8px;">브랜드</th><th style="padding:4px 8px;text-align:right;">캠페인</th><th style="padding:4px 8px;text-align:right;">취급고</th><th style="padding:4px 8px;text-align:right;">매출</th><th style="padding:4px 8px;text-align:right;">매출이익</th><th style="padding:4px 8px;text-align:right;">이익율</th>
       </tr></thead><tbody>${brandRows}</tbody></table>
     </div>
-    <div style="flex:1;min-width:300px;">
+    <div style="flex:1;min-width:300px;border-left:1px solid var(--border);padding-left:28px;">
       <div style="font-size:11.5px;font-weight:700;color:var(--text2);margin-bottom:5px;">월별 추이</div>
       <table style="width:100%;border-collapse:collapse;font-size:11.5px;"><thead><tr style="color:var(--text3);text-align:left;">
         <th style="padding:4px 8px;">월</th><th style="padding:4px 8px;text-align:right;">매출</th><th style="padding:4px 8px;text-align:right;">매출이익</th><th style="padding:4px 8px;">이익율</th>
