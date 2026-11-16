@@ -15551,9 +15551,11 @@ async function saveKpiTargets() {
 function initPerfScreen() {
   // 필터 초기화
   const yearEl = document.getElementById('perf-f-year');
-  if (yearEl) yearEl.value = '';
+  // 진입 기본값: 현재 연도(옵션에 있으면), 월은 전체 (2026-11-16 요청)
+  const _perfDefYear = String(new Date().getFullYear());
+  if (yearEl) yearEl.value = [...yearEl.options].some(o => o.value === _perfDefYear) ? _perfDefYear : '';
   const monthBtn = document.getElementById('perf-f-month-btn');
-  if (monthBtn) monthBtn.disabled = true;
+  if (monthBtn) monthBtn.disabled = !yearEl?.value;   // 연도 있으면 월 선택 가능
   document.querySelectorAll('#perf-f-month-panel input').forEach(b => b.checked = false);
   _updatePerfMonthLabel();
   perfMonthDropdownClose();
@@ -15702,14 +15704,14 @@ function _applyPerfDbToggleStyle() {
 function perfHistoryExcel() {
   const camps = (_perfHistGroups || []).flatMap(([, cs]) => cs);
   if (!camps.length) { toast('내보낼 데이터가 없습니다.', 'warn'); return; }
-  const headers = ['집행일', '광고주', '브랜드', '매체', '상품', '발송·노출', '클릭수', 'CTR(%)', 'DB·전환', '전환율(%)', 'DB단가(원)', '담당자', '상태', '캠페인ID'];
+  const headers = ['광고주', '집행일', '브랜드', '매체', '상품', '발송·노출', '클릭수', 'CTR(%)', 'DB·전환', '전환율(%)', 'DB단가(원)', '담당자', '상태', '캠페인ID'];
   const rows = [headers, ...camps.map(c => {
     const m = _perfMetrics(c);
     const tv = _campTurnover(c);
     const dbCost = (tv > 0 && m.conv > 0) ? Math.round(tv / m.conv) : '';
     return [
-      (c.date || '').slice(0, 10),
       c.seller || c.adv || '',
+      (c.date || '').slice(0, 10),
       c.content || '',
       c.media || '',
       c.product || '',
@@ -16882,7 +16884,7 @@ function perfHistToggle(headEl, i) {
 function _perfHistBuildGroup(camps, filtering) {
   const thH = 'text-align:left;padding:5px 8px;font-weight:500;color:var(--text3);white-space:nowrap;';
   const tdS = 'padding:7px 8px;border-bottom:1px solid var(--border);';
-  const rows = camps.map(c => {
+  const rowFor = c => {
     const m = _perfMetrics(c);
     const date   = (c.date || '').slice(0, 10).replace(/-/g, '/') || '—';
     const reach  = m.reach    != null ? Math.round(m.reach).toLocaleString()  : '—';
@@ -16907,7 +16909,40 @@ function _perfHistBuildGroup(camps, filtering) {
       <td style="${tdS}text-align:right;color:var(--text2);">${cvr}</td>
       <td style="${tdS}text-align:right;color:var(--text2);">${dbCost}</td>
     </tr>`;
-  }).join('');
+  };
+  // 월별 소계 — 발송·클릭·DB=합계, CTR·전환율=가중평균(Σ클릭/Σ발송 등), DB단가=Σ취급고/ΣDB
+  const subFor = (mm, list) => {
+    let sR = 0, sC = 0, sV = 0, sTv = 0, hR = false, hC = false, hV = false;
+    list.forEach(c => {
+      const m = _perfMetrics(c);
+      if (m.reach  != null) { sR += m.reach;  hR = true; }
+      if (m.clicks != null) { sC += m.clicks; hC = true; }
+      if (m.conv   != null) { sV += m.conv;   hV = true; }
+      sTv += _campTurnover(c);
+    });
+    const ctr = (hC && sR > 0) ? sC / sR * 100 : null;
+    const cvr = (hV && sC > 0) ? sV / sC * 100 : null;
+    const dbCost = (sTv > 0 && sV > 0) ? Math.round(sTv / sV) : null;
+    const sb = 'padding:7px 8px;border-top:1.5px solid var(--border);border-bottom:2px solid var(--border);background:var(--surface2);font-weight:700;';
+    const tag = t => `<span style="font-size:9px;color:var(--text3);font-weight:500;margin-left:3px;">${t}</span>`;
+    const cell = (has, val, label) => `<td style="${sb}text-align:right;">${has ? val + tag(label) : '—'}</td>`;
+    return `<tr>
+      <td style="${sb}color:var(--text2);">${mm}</td>
+      <td style="${sb}color:var(--text2);">월 소계·${list.length}건</td>
+      <td style="${sb}"></td>
+      <td style="${sb}"></td>
+      ${cell(hR, Math.round(sR).toLocaleString(), '합계')}
+      ${cell(hC, Math.round(sC).toLocaleString(), '합계')}
+      ${cell(ctr != null, ctr != null ? ctr.toFixed(2) + '%' : '', '평균')}
+      ${cell(hV, Math.round(sV).toLocaleString(), '합계')}
+      ${cell(cvr != null, cvr != null ? cvr.toFixed(2) + '%' : '', '평균')}
+      <td style="${sb}text-align:right;">${dbCost != null ? dbCost.toLocaleString() + '원' : '—'}</td>
+    </tr>`;
+  };
+  const byMonth = {};
+  camps.forEach(c => { const mm = (c.date || '').slice(0, 7) || '(기타)'; (byMonth[mm] = byMonth[mm] || []).push(c); });
+  const months = Object.keys(byMonth).sort().reverse();
+  const bodyRows = months.map(mm => byMonth[mm].map(rowFor).join('') + subFor(mm, byMonth[mm])).join('');
   return `${filtering ? _insBrandSections(camps) : ''}
     <table style="width:100%;border-collapse:collapse;font-size:12px;">
       <thead><tr>
@@ -16922,7 +16957,7 @@ function _perfHistBuildGroup(camps, filtering) {
         <th style="${thH}text-align:right;">전환율</th>
         <th style="${thH}text-align:right;" title="취급고(광고비) ÷ DB·전환">DB단가</th>
       </tr></thead>
-      <tbody>${rows}</tbody>
+      <tbody>${bodyRows}</tbody>
     </table>`;
 }
 
