@@ -16028,10 +16028,14 @@ function renderPerfMatrix() {
   const isAdv  = _perfMatrixSub === 'adv';
   const medias = [...new Set(data.map(c => c.media).filter(Boolean))].sort();
   const { advPrimaryCat, catColorMap } = isAdv ? _buildAdvCatColors(data) : { advPrimaryCat: {}, catColorMap: {} };
+  const allCats = isAdv ? Object.keys(catColorMap) : [...new Set(data.map(c => _getCat(c)).filter(Boolean))].sort();
+  const legendColorMap = isAdv ? catColorMap : Object.fromEntries(allCats.map(cat => [cat, _categoryColor(cat)]));
   let cols = isAdv
     ? [...new Set(data.map(c => c.seller || c.adv).filter(Boolean))].sort()
-    : [...new Set(data.map(c => _getCat(c)).filter(Boolean))].sort();
-  if (isAdv && _perfMatrixCatSel) cols = cols.filter(adv => _perfMatrixCatSel.has(advPrimaryCat[adv])); // 범례 토글 필터
+    : allCats.slice();
+  if (_perfMatrixCatSel) cols = isAdv
+    ? cols.filter(adv => _perfMatrixCatSel.has(advPrimaryCat[adv]))
+    : cols.filter(cat => _perfMatrixCatSel.has(cat)); // 범례 토글 필터
 
   const agg = {};
   for (const c of data) {
@@ -16069,10 +16073,10 @@ function renderPerfMatrix() {
   // 카테고리 범례 → 토글 필터(광고주별): 전체 선택이 기본, 첫 클릭=그것만, 이후 다중 토글
   const _catSel = c => _perfMatrixCatSel == null || _perfMatrixCatSel.has(c);
   const _jsStr  = s => String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-  const legendHtml = isAdv && Object.keys(catColorMap).length
+  const legendHtml = Object.keys(legendColorMap).length
     ? `<div style="display:flex;flex-wrap:wrap;gap:6px 8px;margin-bottom:10px;align-items:center;">`
       + `<span style="font-size:11px;color:var(--text3);margin-right:2px;">카테고리</span>`
-      + Object.entries(catColorMap).map(([cat, color]) => {
+      + Object.entries(legendColorMap).map(([cat, color]) => {
           const on = _catSel(cat);
           return `<button type="button" onclick="perfMatrixCatToggle('${_jsStr(cat)}')" title="클릭: 이 카테고리만 · 다시 클릭: 다중 선택/해제"
             style="display:flex;align-items:center;gap:4px;font-size:11px;cursor:pointer;border:1px solid ${on ? color : 'var(--border)'};background:${on ? color + '22' : 'transparent'};color:${on ? 'var(--text1)' : 'var(--text3)'};border-radius:20px;padding:3px 10px;opacity:${on ? '1' : '.5'};">`
