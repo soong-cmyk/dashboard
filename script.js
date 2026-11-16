@@ -102,6 +102,7 @@ let _perfMatrixSub = 'cat';
 let _perfMatrixCatSel = null; // 매트릭스 광고주별 범례 카테고리 필터: null=전체, Set=선택된 것만
 let _perfQAGroups = {}; // 데이터 점검: 담당자별 {total, missing, list}
 let _perfProfitSort = { key: 'prf', dir: -1 }; // 광고주 수익성 정렬
+let _perfProfitRowsShown = []; // 수익성: 현재 렌더된 정렬 행(드릴다운 조회용)
 let _perfTimeSub   = 'cat';
 let _perfSelectedKey = '';
 let _perfHistoryDbOnly = true;
@@ -16176,6 +16177,7 @@ function renderPerfProfit() {
 
   const s = _perfProfitSort;
   rows.sort((a, b) => s.key === 'adv' ? s.dir * a.adv.localeCompare(b.adv, 'ko') : s.dir * (a[s.key] - b[s.key]));
+  _perfProfitRowsShown = rows;
 
   const T = rows.reduce((t, r) => { t.gross += r.gross; t.amt += r.amt; t.prf += r.prf; return t; }, { gross: 0, amt: 0, prf: 0 });
   const Trate = T.amt > 0 ? T.prf / T.amt * 100 : 0;
@@ -16193,14 +16195,15 @@ function renderPerfProfit() {
     const arrow = s.key === c.key ? (s.dir < 0 ? ' ▼' : ' ▲') : '';
     return `<th style="padding:7px 9px;text-align:${c.align};color:var(--text2);cursor:pointer;white-space:nowrap;border-bottom:2px solid var(--border);" onclick="perfProfitSort('${c.key}')">${c.label}${arrow}</th>`;
   }).join('');
-  const body = rows.map((r, i) => `<tr style="border-bottom:1px solid var(--border);">
-    <td style="padding:6px 9px;font-weight:600;"><span style="color:var(--text3);font-size:11px;">${i + 1}</span> ${_escHtml(r.adv)}</td>
+  const body = rows.map((r, i) => `<tr style="border-bottom:1px solid var(--border);cursor:pointer;" onclick="perfProfitToggle(${i})">
+    <td style="padding:6px 9px;font-weight:600;"><span class="perf-pf-arrow" data-i="${i}" style="color:var(--text3);">▶</span> <span style="color:var(--text3);font-size:11px;">${i + 1}</span> ${_escHtml(r.adv)}</td>
     <td style="padding:6px 9px;text-align:right;color:var(--text2);">${r.n}</td>
     <td style="padding:6px 9px;text-align:right;">${won(r.gross)}</td>
     <td style="padding:6px 9px;text-align:right;">${won(r.amt)}</td>
     <td style="padding:6px 9px;text-align:right;font-weight:700;">${won(r.prf)}</td>
     <td style="padding:6px 9px;text-align:right;font-weight:700;color:${rateCol(r.rate)};">${r.rate.toFixed(1)}%</td>
-  </tr>`).join('');
+  </tr>
+  <tr data-profit-detail="${i}" style="display:none;"><td colspan="6" style="padding:0 9px 6px 24px;background:var(--surface2);"></td></tr>`).join('');
   container.innerHTML = `
     <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:14px;">
       <span style="font-size:11.5px;color:var(--text3);">정산 완료분 · 집행월 기준 · 이익율 = 매출이익 ÷ 매출(가중). 헤더 클릭으로 정렬.</span>
@@ -16225,6 +16228,74 @@ function perfProfitExcel() {
   rows.forEach(r => out.push([r.adv, r.n, Math.round(r.gross), Math.round(r.amt), Math.round(r.prf), +r.rate.toFixed(1)]));
   _xlsxDownload(out, `광고주수익성_${_todayStr()}.xlsx`);
   toast(`✓ 엑셀 다운로드 (${rows.length}개 매출처)`, 'ok');
+}
+
+// 매출처 행 클릭 → 브랜드별 분해 + 월별 추이 지연 생성
+function perfProfitToggle(i) {
+  const detail = document.querySelector(`#perf-view-profit tr[data-profit-detail="${i}"]`);
+  const arrow  = document.querySelector(`#perf-view-profit .perf-pf-arrow[data-i="${i}"]`);
+  if (!detail) return;
+  const open = detail.style.display === 'none';
+  detail.style.display = open ? '' : 'none';
+  if (arrow) arrow.textContent = open ? '▼' : '▶';
+  if (open && detail.dataset.built !== '1') {
+    const adv = (_perfProfitRowsShown[i] || {}).adv;
+    const cell = detail.querySelector('td');
+    if (cell) cell.innerHTML = adv ? _perfProfitDetail(adv) : '';
+    detail.dataset.built = '1';
+  }
+}
+
+function _perfProfitDetail(adv) {
+  const year = document.getElementById('perf-f-year')?.value || '';
+  const checkedMonths = [...document.querySelectorAll('#perf-f-month-panel input[data-month]:checked')].map(b => b.dataset.month);
+  const camps = DATA.filter(c => {
+    if ((c.seller || c.adv || '(미지정)') !== adv) return false;
+    if (c.status === '삭제' || !_stlPerfEntered(c)) return false;
+    if (year && !(c.date || '').startsWith(year)) return false;
+    if (checkedMonths.length && !checkedMonths.includes((c.date || '').slice(5, 7))) return false;
+    return true;
+  });
+  if (!camps.length) return '<div style="padding:8px;color:var(--text3);font-size:12px;">데이터 없음</div>';
+  const won = v => v == null ? '—' : v >= 1e8 ? (v / 1e8).toFixed(2).replace(/\.?0+$/, '') + '억' : v >= 1e4 ? Math.round(v / 1e4).toLocaleString() + '만' : Math.round(v).toLocaleString();
+  const rateCol = v => v >= 0 ? '#1f8a4c' : '#c0392b';
+  const byBrand = {}, byMonth = {};
+  camps.forEach(c => {
+    const a = _stlAmt(c), has = _stlHas(c), amt = (a.amt ?? a.adc);
+    const b = c.content || '(브랜드 없음)';
+    const bg = byBrand[b] || (byBrand[b] = { b, n: 0, gross: 0, amt: 0, prf: 0 });
+    bg.n++; bg.gross += has ? _campTurnover(c) : 0; bg.amt += amt; bg.prf += a.prf;
+    const mm = (c.date || '').slice(0, 7) || '(기타)';
+    const mg = byMonth[mm] || (byMonth[mm] = { mm, amt: 0, prf: 0 });
+    mg.amt += amt; mg.prf += a.prf;
+  });
+  const brands = Object.values(byBrand).sort((x, y) => y.prf - x.prf);
+  const months = Object.values(byMonth).sort((x, y) => x.mm.localeCompare(y.mm));
+  const maxPrf = Math.max(1, ...months.map(m => Math.abs(m.prf)));
+  const td = 'padding:4px 8px;border-bottom:1px solid var(--border);';
+  const brandRows = brands.map(bg => {
+    const rate = bg.amt > 0 ? bg.prf / bg.amt * 100 : 0;
+    return `<tr><td style="${td}">${_escHtml(bg.b)}</td><td style="${td}text-align:right;color:var(--text2);">${bg.n}</td><td style="${td}text-align:right;">${won(bg.gross)}</td><td style="${td}text-align:right;">${won(bg.amt)}</td><td style="${td}text-align:right;font-weight:700;">${won(bg.prf)}</td><td style="${td}text-align:right;font-weight:700;color:${rateCol(rate)};">${rate.toFixed(1)}%</td></tr>`;
+  }).join('');
+  const monthRows = months.map(mg => {
+    const rate = mg.amt > 0 ? mg.prf / mg.amt * 100 : 0;
+    const w = Math.round(Math.abs(mg.prf) / maxPrf * 100);
+    return `<tr><td style="${td}white-space:nowrap;color:var(--text2);">${mg.mm}</td><td style="${td}text-align:right;">${won(mg.amt)}</td><td style="${td}text-align:right;font-weight:700;">${won(mg.prf)}</td><td style="${td}"><div style="display:flex;align-items:center;gap:6px;"><div style="flex:1;max-width:110px;height:6px;background:var(--border);border-radius:3px;overflow:hidden;"><div style="width:${w}%;height:100%;background:${rateCol(mg.prf)};"></div></div><span style="color:${rateCol(rate)};font-weight:700;min-width:40px;text-align:right;">${rate.toFixed(1)}%</span></div></td></tr>`;
+  }).join('');
+  return `<div style="display:flex;gap:22px;flex-wrap:wrap;padding:8px 0 6px;">
+    <div style="flex:1;min-width:330px;">
+      <div style="font-size:11.5px;font-weight:700;color:var(--text2);margin-bottom:5px;">브랜드별</div>
+      <table style="width:100%;border-collapse:collapse;font-size:11.5px;"><thead><tr style="color:var(--text3);text-align:left;">
+        <th style="padding:4px 8px;">브랜드</th><th style="padding:4px 8px;text-align:right;">캠페인</th><th style="padding:4px 8px;text-align:right;">취급고</th><th style="padding:4px 8px;text-align:right;">매출</th><th style="padding:4px 8px;text-align:right;">매출이익</th><th style="padding:4px 8px;text-align:right;">이익율</th>
+      </tr></thead><tbody>${brandRows}</tbody></table>
+    </div>
+    <div style="flex:1;min-width:300px;">
+      <div style="font-size:11.5px;font-weight:700;color:var(--text2);margin-bottom:5px;">월별 추이</div>
+      <table style="width:100%;border-collapse:collapse;font-size:11.5px;"><thead><tr style="color:var(--text3);text-align:left;">
+        <th style="padding:4px 8px;">월</th><th style="padding:4px 8px;text-align:right;">매출</th><th style="padding:4px 8px;text-align:right;">매출이익</th><th style="padding:4px 8px;">이익율</th>
+      </tr></thead><tbody>${monthRows}</tbody></table>
+    </div>
+  </div>`;
 }
 
 function renderPerfMatrix() {
