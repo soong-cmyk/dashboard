@@ -103,6 +103,8 @@ let _perfMatrixCatSel = null; // 매트릭스 광고주별 범례 카테고리 �
 let _perfQAGroups = {}; // 데이터 점검: 담당자별 {total, missing, list}
 let _perfProfitSort = { key: 'prf', dir: -1 }; // 광고주 수익성 정렬
 let _perfProfitRowsShown = []; // 수익성: 현재 렌더된 정렬 행(드릴다운 조회용)
+let _perfMRCat = '';  // 매체 추천: 선택 카테고리('' = 전체)
+let _perfMRSort = { key: 'ctr', dir: -1 };
 let _perfTimeSub   = 'cat';
 let _perfSelectedKey = '';
 let _perfHistoryDbOnly = true;
@@ -15808,6 +15810,7 @@ function perfSwitchTab(tab, fromPop, initial) {
   document.getElementById('perf-tab-time')   ?.classList.toggle('active', tab === 'time');
   document.getElementById('perf-tab-month')  ?.classList.toggle('active', tab === 'month');
   document.getElementById('perf-tab-history')?.classList.toggle('active', tab === 'history');
+  document.getElementById('perf-tab-mrank')  ?.classList.toggle('active', tab === 'mrank');
   document.getElementById('perf-tab-dataqa') ?.classList.toggle('active', tab === 'dataqa');
   document.getElementById('perf-tab-profit') ?.classList.toggle('active', tab === 'profit');
   const matrixEl  = document.getElementById('perf-view-matrix');
@@ -15816,7 +15819,8 @@ function perfSwitchTab(tab, fromPop, initial) {
   const historyEl = document.getElementById('perf-view-history');
   const dataqaEl  = document.getElementById('perf-view-dataqa');
   const profitEl  = document.getElementById('perf-view-profit');
-  if (tab === 'history' || tab === 'time' || tab === 'month' || tab === 'dataqa' || tab === 'profit') {
+  const mrankEl   = document.getElementById('perf-view-mrank');
+  if (tab === 'history' || tab === 'time' || tab === 'month' || tab === 'dataqa' || tab === 'profit' || tab === 'mrank') {
     perfCloseCellPanel();
     const contentEl = document.querySelector('.content');
     if (contentEl) contentEl.scrollLeft = 0;
@@ -15827,6 +15831,7 @@ function perfSwitchTab(tab, fromPop, initial) {
   if (historyEl) historyEl.style.display = tab === 'history' ? '' : 'none';
   if (dataqaEl)  dataqaEl.style.display  = tab === 'dataqa'  ? '' : 'none';
   if (profitEl)  profitEl.style.display  = tab === 'profit'  ? '' : 'none';
+  if (mrankEl)   mrankEl.style.display   = tab === 'mrank'   ? '' : 'none';
   const subEl     = document.getElementById('perf-matrix-subtabs');
   const timeSubEl = document.getElementById('perf-time-subtabs');
   if (subEl)     subEl.style.display     = tab === 'matrix' ? 'flex' : 'none';
@@ -15841,6 +15846,7 @@ function perfSwitchTab(tab, fromPop, initial) {
   else if (tab === 'month') renderPerfMonthMatrix();
   else if (tab === 'dataqa') renderPerfDataQA();
   else if (tab === 'profit') renderPerfProfit();
+  else if (tab === 'mrank') renderPerfMediaRank();
   else {
     // 히스토리는 브랜드 카드까지 그려 무거울 수 있어, 스피너+블러를 먼저 띄우고 다음 프레임에 렌더.
     // 블러는 '표'가 아니라 바깥 뷰(perf-view-history)에 걸어야, 표 교체 중에도 흐림이 유지된다(2026-10-27)
@@ -15863,6 +15869,7 @@ function renderPerfCurrent() {
   else if (_perfTab === 'month') renderPerfMonthMatrix();
   else if (_perfTab === 'dataqa') renderPerfDataQA();
   else if (_perfTab === 'profit') renderPerfProfit();
+  else if (_perfTab === 'mrank') renderPerfMediaRank();
   else renderPerfHistory();
 }
 
@@ -16219,6 +16226,103 @@ function perfProfitSort(key) {
   if (_perfProfitSort.key === key) _perfProfitSort.dir *= -1;
   else _perfProfitSort = { key, dir: key === 'adv' ? 1 : -1 };
   renderPerfProfit();
+}
+
+// ══════════════════════════════════════════
+// 매체 추천/랭킹: 카테고리 선택 → 매체별 CTR·전환율·CPA·취급고 랭킹 + 최고 매체 뱃지
+// ══════════════════════════════════════════
+function renderPerfMediaRank() {
+  const container = document.getElementById('perf-view-mrank');
+  if (!container) return;
+  const data = _perfBaseData({ includeAll: true }).filter(c => c.ctr != null && c.ctr !== '');
+  if (!data.length) { container.innerHTML = '<div style="padding:48px;text-align:center;color:var(--text3);font-size:13px;">해당 조건의 CTR 데이터가 없습니다.</div>'; return; }
+  const cats = [...new Set(data.map(c => _getCat(c)).filter(Boolean))].sort();
+  const cat = _perfMRCat && cats.includes(_perfMRCat) ? _perfMRCat : '';
+  const scope = cat ? data.filter(c => _getCat(c) === cat) : data;
+
+  const byMedia = {};
+  scope.forEach(c => {
+    const m = _perfMetrics(c);
+    const med = c.media || '(미지정)';
+    const g = byMedia[med] || (byMedia[med] = { media: med, n: 0, gross: 0, reach: 0, clicks: 0, conv: 0 });
+    g.n++;
+    g.gross += _campTurnover(c);
+    if (m.reach  != null) g.reach  += m.reach;
+    if (m.clicks != null) g.clicks += m.clicks;
+    if (m.conv   != null) g.conv   += m.conv;
+  });
+  let rows = Object.values(byMedia).map(g => ({
+    ...g,
+    ctr: g.reach > 0 ? g.clicks / g.reach * 100 : null,
+    cvr: g.reach > 0 ? g.conv / g.reach * 100 : null,
+    cpa: g.conv > 0 ? g.gross / g.conv : null,
+  }));
+  const bestOf = (key, min) => {
+    const v = rows.filter(r => r[key] != null);
+    if (!v.length) return null;
+    return v.reduce((a, b) => ((min ? b[key] < a[key] : b[key] > a[key]) ? b : a)).media;
+  };
+  const bCtr = bestOf('ctr', false), bCvr = bestOf('cvr', false), bCpa = bestOf('cpa', true);
+
+  const s = _perfMRSort;
+  rows.sort((a, b) => {
+    if (s.key === 'media') return s.dir * a.media.localeCompare(b.media, 'ko');
+    const av = a[s.key], bv = b[s.key];
+    if (av == null && bv == null) return 0;
+    if (av == null) return 1;
+    if (bv == null) return -1;
+    return s.dir * (av - bv);
+  });
+
+  const won = v => v == null ? '—' : v >= 1e8 ? (v / 1e8).toFixed(2).replace(/\.?0+$/, '') + '억' : v >= 1e4 ? Math.round(v / 1e4).toLocaleString() + '만' : Math.round(v).toLocaleString();
+  const num = v => v == null ? '<span style="color:var(--text3);">—</span>' : Math.round(v).toLocaleString();
+  const pct = v => v == null ? '<span style="color:var(--text3);">—</span>' : v.toFixed(2) + '%';
+  const tr = (media, best) => media === best ? '🏆 ' : '';
+
+  const catOptions = `<option value="">전체 카테고리</option>` + cats.map(c => `<option value="${_escHtml(c)}"${c === cat ? ' selected' : ''}>${_escHtml(c)}</option>`).join('');
+  const COLS = [
+    { key: 'media', label: '매체', align: 'left' }, { key: 'n', label: '캠페인수', align: 'right' },
+    { key: 'gross', label: '취급고', align: 'right' }, { key: 'reach', label: '발송·노출', align: 'right' },
+    { key: 'clicks', label: '클릭', align: 'right' }, { key: 'ctr', label: 'CTR', align: 'right' },
+    { key: 'conv', label: 'DB·전환', align: 'right' }, { key: 'cvr', label: '전환율', align: 'right' },
+    { key: 'cpa', label: 'CPA', align: 'right' },
+  ];
+  const th = COLS.map(c => {
+    const arrow = s.key === c.key ? (s.dir < 0 ? ' ▼' : ' ▲') : '';
+    return `<th style="padding:7px 9px;text-align:${c.align};color:var(--text2);cursor:pointer;white-space:nowrap;border-bottom:2px solid var(--border);" onclick="perfMRSort('${c.key}')">${c.label}${arrow}</th>`;
+  }).join('');
+  const hi = (media, best) => media === best ? 'color:#1f8a4c;' : '';
+  const body = rows.map(r => `<tr style="border-bottom:1px solid var(--border);">
+    <td style="padding:6px 9px;font-weight:600;">${_escHtml(r.media)}</td>
+    <td style="padding:6px 9px;text-align:right;color:var(--text2);">${r.n}</td>
+    <td style="padding:6px 9px;text-align:right;color:var(--text2);">${won(r.gross)}</td>
+    <td style="padding:6px 9px;text-align:right;">${num(r.reach)}</td>
+    <td style="padding:6px 9px;text-align:right;">${num(r.clicks)}</td>
+    <td style="padding:6px 9px;text-align:right;font-weight:700;${hi(r.media, bCtr)}">${tr(r.media, bCtr)}${pct(r.ctr)}</td>
+    <td style="padding:6px 9px;text-align:right;">${num(r.conv)}</td>
+    <td style="padding:6px 9px;text-align:right;font-weight:700;${hi(r.media, bCvr)}">${tr(r.media, bCvr)}${pct(r.cvr)}</td>
+    <td style="padding:6px 9px;text-align:right;font-weight:700;${hi(r.media, bCpa)}">${r.cpa == null ? '<span style="color:var(--text3);">—</span>' : tr(r.media, bCpa) + Math.round(r.cpa).toLocaleString() + '원'}</td>
+  </tr>`).join('');
+
+  const rec = [];
+  if (bCtr) rec.push(`CTR 최고 <b>${_escHtml(bCtr)}</b>`);
+  if (bCvr) rec.push(`전환율 최고 <b>${_escHtml(bCvr)}</b>`);
+  if (bCpa) rec.push(`CPA 최저 <b>${_escHtml(bCpa)}</b>`);
+
+  container.innerHTML = `
+    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
+      <span style="font-size:12px;font-weight:600;">카테고리</span>
+      <select class="form-sel" style="width:170px;" onchange="_perfMRCat=this.value;renderPerfMediaRank()">${catOptions}</select>
+      ${rec.length ? `<span style="font-size:12px;color:var(--text2);">🏆 ${rec.join(' · ')}</span>` : ''}
+      <span style="margin-left:auto;font-size:11px;color:var(--text3);">CTR·전환율=발송 기준(가중) · CPA=취급고÷DB·전환 · 헤더 클릭 정렬</span>
+    </div>
+    <table style="width:100%;border-collapse:collapse;font-size:12px;"><thead><tr>${th}</tr></thead><tbody>${body}</tbody></table>`;
+}
+
+function perfMRSort(key) {
+  if (_perfMRSort.key === key) _perfMRSort.dir *= -1;
+  else _perfMRSort = { key, dir: key === 'media' ? 1 : -1 };
+  renderPerfMediaRank();
 }
 
 function perfProfitExcel() {
