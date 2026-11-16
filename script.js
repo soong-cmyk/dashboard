@@ -16921,7 +16921,7 @@ function _perfHistBuildGroup(camps, filtering) {
       sTv += _campTurnover(c);
     });
     const ctr = (hC && sR > 0) ? sC / sR * 100 : null;
-    const cvr = (hV && sC > 0) ? sV / sC * 100 : null;
+    const cvr = (hV && sR > 0) ? sV / sR * 100 : null;   // 전환율=ΣDB÷Σ발송(발송 기준) — 클릭 미입력 캠페인 때문에 DB÷클릭이 왜곡되던 문제 회피
     const dbCost = (sTv > 0 && sV > 0) ? Math.round(sTv / sV) : null;
     const sb = 'padding:7px 8px;border-top:2px solid var(--border);border-bottom:1px solid var(--border);background:var(--surface2);font-weight:700;';
     const tag = t => `<span style="font-size:9px;color:var(--text3);font-weight:500;margin-right:3px;">${t}</span>`;
@@ -16935,7 +16935,7 @@ function _perfHistBuildGroup(camps, filtering) {
       ${cell(hC, Math.round(sC).toLocaleString(), '합계')}
       ${cell(ctr != null, ctr != null ? ctr.toFixed(2) + '%' : '', '평균')}
       ${cell(hV, Math.round(sV).toLocaleString(), '합계')}
-      ${cell(cvr != null, cvr != null ? cvr.toFixed(2) + '%' : '', '평균')}
+      ${cell(cvr != null, cvr != null ? cvr.toFixed(2) + '%' : '', '발송대비')}
       <td style="${sb}text-align:right;">${dbCost != null ? dbCost.toLocaleString() + '원' : '—'}</td>
     </tr>`;
   };
