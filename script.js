@@ -109,7 +109,7 @@ let _perfMRGroup = '문자'; // 매체 추천: 상품군('문자'|'DA'|'CPA') �
 let _perfMRRowsShown = []; // 매체 추천: 현재 렌더된 정렬 행(드릴다운 조회용)
 let _perfMPSort = { key: 'prf', dir: -1 }; // 매체 수익성 정렬
 let _perfMPRowsShown = []; // 매체 수익성: 현재 렌더된 정렬 행(드릴다운 조회용)
-let _perfMPProd = '';      // 매체 수익성: 탭 안 상품 필터('' = 전체)
+let _perfMPProd = '';      // 매체 수익성: 탭 안 상품 필터('' 전체 | 'g:문자' | 'g:DA' | 'p:상품명')
 let _perfTimeSub   = 'cat';
 let _perfSelectedKey = '';
 let _perfHistoryDbOnly = true;
@@ -16317,9 +16317,33 @@ function _perfMPCamps(ignoreProd) {
     if (checkedMonths.length && !checkedMonths.includes((c.date || '').slice(5, 7))) return false;
     if (cat   && _getCat(c) !== cat)  return false;
     if (media && c.media !== media)   return false;
-    if (prod  && c.product !== prod)  return false;
+    if (!_perfMPProdMatch(c, prod))   return false;
     return true;
   });
+}
+
+// 상품 필터 값: '' 전체 | 'g:문자' 문자류 전체 | 'g:DA' DA·IPTV | 'p:<상품명>' 개별 상품
+// 문자류 = 문자 발송 상품(_mlyIsSend, 실발송·CTR 집계 기준과 같음) — 아래에 개별 상품을 들여써서 따로 고를 수 있음
+function _perfMPProdMatch(c, v) {
+  if (!v) return true;
+  if (v === 'g:문자') return _mlyIsSend(c);
+  if (v === 'g:DA')   return c.product === 'DA' || c.product === 'IPTV';
+  if (v.startsWith('p:')) return c.product === v.slice(2);
+  return true;
+}
+function _perfMPProdTree(base) {
+  const prods = [...new Set(base.map(c => c.product).filter(Boolean))].sort(); // 코드순 — 영문(LMS·MMS·CPA) 먼저, 한글(실시간 발송·퍼미션콜) 뒤
+  const sms    = prods.filter(p => !MLY_EXCLUDE_PRODUCTS.includes(p));
+  const hasDA  = prods.some(p => p === 'DA' || p === 'IPTV');
+  const others = prods.filter(p => MLY_EXCLUDE_PRODUCTS.includes(p) && p !== 'DA' && p !== 'IPTV');
+  const items = [];  // { v, label(옵션 표시), name(파일명용) }
+  if (sms.length) {
+    items.push({ v: 'g:문자', label: '문자류', name: '문자류' });
+    sms.forEach(p => items.push({ v: 'p:' + p, label: '　ㄴ ' + p, name: p }));
+  }
+  if (hasDA) items.push({ v: 'g:DA', label: 'DA/IPTV', name: 'DA·IPTV' });
+  others.forEach(p => items.push({ v: 'p:' + p, label: p, name: p }));
+  return items;
 }
 
 function _perfMPAgg(camps, keyFn) {
@@ -16356,11 +16380,11 @@ function renderPerfMediaProfit() {
   const container = document.getElementById('perf-view-mprofit');
   if (!container) return;
   const base  = _perfMPCamps(true);
-  const prods = [...new Set(base.map(c => c.product).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ko'));
-  if (_perfMPProd && !prods.includes(_perfMPProd)) _perfMPProd = '';
-  const camps = _perfMPProd ? base.filter(c => c.product === _perfMPProd) : base;
-  const prodOptions = `<option value="">상품 전체</option>` + prods.map(p => `<option value="${_escHtml(p)}"${p === _perfMPProd ? ' selected' : ''}>${_escHtml(p)}</option>`).join('');
-  const prodSel = `<select class="form-sel" style="width:130px;" onchange="_perfMPProd=this.value;renderPerfMediaProfit()">${prodOptions}</select>`;
+  const tree  = _perfMPProdTree(base);
+  if (_perfMPProd && !tree.some(t => t.v === _perfMPProd)) _perfMPProd = '';
+  const camps = base.filter(c => _perfMPProdMatch(c, _perfMPProd));
+  const prodOptions = `<option value="">상품 전체</option>` + tree.map(t => `<option value="${_escHtml(t.v)}"${t.v === _perfMPProd ? ' selected' : ''}>${_escHtml(t.label)}</option>`).join('');
+  const prodSel = `<select class="form-sel" style="width:auto;min-width:140px;" onchange="_perfMPProd=this.value;renderPerfMediaProfit()">${prodOptions}</select>`;
   if (!camps.length) {
     container.innerHTML = `<div style="margin-bottom:12px;">${prodSel}</div><div style="padding:48px;text-align:center;color:var(--text3);font-size:13px;">정산 완료된 캠페인이 없습니다.</div>`;
     return;
@@ -16517,7 +16541,8 @@ function perfMPExcel() {
     r.ctr == null ? '' : +r.ctr.toFixed(2),
     r.per10k == null ? '' : Math.round(r.per10k),
   ]));
-  _xlsxDownload(out, `매체수익성_${_todayStr()}${_perfMPProd ? '_' + _perfMPProd : ''}.xlsx`);
+  const prodName = _perfMPProd ? (_perfMPProdTree(_perfMPCamps(true)).find(t => t.v === _perfMPProd)?.name || '') : '';
+  _xlsxDownload(out, `매체수익성_${_todayStr()}${prodName ? '_' + prodName : ''}.xlsx`);
   toast(`✓ 엑셀 다운로드 (${rows.length}개 매체사)`, 'ok');
 }
 
