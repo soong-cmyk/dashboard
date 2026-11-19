@@ -6693,19 +6693,32 @@ function downloadCampaignsExcel() {
   const headers = [
     'ID', '카테고리', '캠페인명', '매체사', '상품', '매출처', '광고내용',
     '담당자', '부서', '발송일시',
-    '발송예약수량', '실발송수량', '클릭수', 'CTR(%)',
-    '매출단가(원)', '매입단가(원)', '서비스물량', '할인금액(원)', '수수료율(%)', '대행료율(%)', '단계'
+    '발송예약수량', '실발송수량',
+    '매출단가(원)', '할인금액(원)', '광고비', '실청구액', 'vat포함',
+    '매입단가(원)', '서비스물량', '매입액', 'vat포함',
+    '수수료율(%)', '대행료율(%)', '단계', '클릭수', 'CTR(%)'
   ];
   const rows = [headers, ...filtered.map(c => {
     const ctrVal = c.ctr != null ? (typeof c.ctr === 'string' ? parseFloat(c.ctr) : c.ctr) : '';
     const opsUser = USERS.find(u => u.name === c.ops);
     const deptDisplay = opsUser ? [opsUser.bonbu, opsUser.dept].filter(Boolean).join(' ') : c.dept;
+    // 금액 컬럼은 정산내역 엑셀(downloadSettlementExcel)과 같은 계산·같은 공란 규칙 —
+    // 정산 데이터가 없으면(_stlHas false) 매출쪽 공란, 매입 근거가 없으면 매입쪽 공란
+    const a      = _stlAmt(c);
+    const has    = _stlHas(c);
+    const hasBuy = has && (!!c.buyUnit || !!c.buyAmtFixed || (['DA','IPTV'].includes(c.product) && !!c.comm));
+    const r  = v => has    ? v : '';
+    const rb = v => hasBuy ? v : '';
+    const amt = a.amt ?? a.adc;
     return [
       c.id, _getCat(c), _cName(c), c.media, c.product,
       c.seller || c.adv || '', c.content || '',
       c.ops, deptDisplay, c.date,
-      c.qty || '', c.actual || '', c.clicks != null ? c.clicks : '', ctrVal,
-      c.sellUnit || '', c.buyUnit || '', c.svc || '', c.disc || '', c.comm || '', c.agrate || '', c.status
+      c.qty || '', c.actual != null && c.actual !== '' ? c.actual : '',
+      c.sellUnit || '', c.disc || '', r(_campAdcost(c)), r(amt), r(amt + a.adcVat),
+      c.buyUnit || '', c.svc || '', rb(a.buyAmt), rb(a.buyAmt + a.buyVat),
+      c.comm || '', c.agrate || '', c.status,
+      c.clicks != null ? c.clicks : '', ctrVal
     ];
   })];
   _xlsxDownload(rows, `캠페인목록_${_todayStr()}.xlsx`);
