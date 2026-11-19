@@ -16212,6 +16212,14 @@ function perfDataQAExcel() {
 // ══════════════════════════════════════════
 // 광고주 수익성(관리자): 매출처별 취급고·매출·매출이익·이익율 랭킹 (정산 _stlAmt 재사용)
 // ══════════════════════════════════════════
+// 상단 카테고리·매체 필터 — 예전엔 이 탭이 무시해서 골라도 숫자가 그대로였음(2026-11-19, 매체 수익성 탭과 맞춤)
+function _perfProfitCatMediaOk(c) {
+  const cat   = document.getElementById('perf-f-cat')?.value   || '';
+  const media = document.getElementById('perf-f-media')?.value || '';
+  if (cat   && _getCat(c) !== cat) return false;
+  if (media && c.media !== media)  return false;
+  return true;
+}
 function _perfProfitRows() {
   const year = document.getElementById('perf-f-year')?.value || '';
   const checkedMonths = [...document.querySelectorAll('#perf-f-month-panel input[data-month]:checked')].map(b => b.dataset.month);
@@ -16220,6 +16228,7 @@ function _perfProfitRows() {
     if (c.status === '삭제' || !_stlPerfEntered(c)) return;        // 정산 완료분만
     if (year && !(c.date || '').startsWith(year)) return;
     if (checkedMonths.length && !checkedMonths.includes((c.date || '').slice(5, 7))) return;
+    if (!_perfProfitCatMediaOk(c)) return;
     const adv = c.seller || c.adv || '(미지정)';
     const a = _stlAmt(c);
     const has = _stlHas(c);
@@ -16690,6 +16699,7 @@ function _perfProfitDetail(adv) {
     if (c.status === '삭제' || !_stlPerfEntered(c)) return false;
     if (year && !(c.date || '').startsWith(year)) return false;
     if (checkedMonths.length && !checkedMonths.includes((c.date || '').slice(5, 7))) return false;
+    if (!_perfProfitCatMediaOk(c)) return false;
     return true;
   });
   if (!camps.length) return '<div style="padding:8px;color:var(--text3);font-size:12px;">데이터 없음</div>';
