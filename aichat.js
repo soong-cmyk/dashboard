@@ -76,41 +76,76 @@ function _aiToolQueryCampaigns(a) {
     none: () => '전체',
   }[groupBy] || (() => '전체');
 
+  // 성과(발송·클릭·전환)는 상품군별로 따로 집계 — 성과분석 '매체 추천' 탭과 같은 규칙(2026-11-19).
+  //  · 상품마다 발송 칸 뜻이 달라(CPA는 c.actual=노출수, DA는 daImp) 섞어 더하면 CTR이 무의미해짐
+  //  · 비율은 분자·분모가 둘 다 입력된 캠페인끼리만(미입력을 0으로 섞으면 CTR·전환율↓, CPA↑로 왜곡)
+  const blankPerf = () => ({ n: 0, sent: 0, clicks: 0, conversions: 0, ctrSent: 0, ctrClicks: 0, cvSent: 0, cvConv: 0, cpaTurn: 0, cpaConv: 0 });
+  const PERF_KEYS = ['n', 'sent', 'clicks', 'conversions', 'ctrSent', 'ctrClicks', 'cvSent', 'cvConv', 'cpaTurn', 'cpaConv'];
   const groups = {};
-  const blank = g => ({ group: g, count: 0, turnover: 0, agencyFee: 0, netSales: 0, cost: 0, margin: 0, sent: 0, clicks: 0, conversions: 0 });
+  const blank = g => ({ group: g, count: 0, turnover: 0, agencyFee: 0, netSales: 0, cost: 0, margin: 0, perf: {} });
   camps.forEach(c => {
     const k = keyFn(c);
     const g = groups[k] || (groups[k] = blank(k));
     const amt = _stlAmt(c);
+    const turn = _campTurnover(c);
     g.count++;
-    g.turnover += _campTurnover(c);
+    g.turnover += turn;
     g.agencyFee += amt.agFee || 0;
     g.netSales += _campNetSales(c);
     g.cost += amt.buyAmt || 0;
     g.margin += amt.prf || 0;
+    const pg = _aiPerfGroup(c);
+    if (!pg) return;                                    // CPS·퍼미션콜: 성과지표 없음
     const pm = _perfMetrics(c);
-    g.sent += pm.reach || 0;        // 실발송(문자)/노출(DA)
-    g.clicks += pm.clicks || 0;
-    g.conversions += pm.conv || 0;  // DB등록(문자·CPA)/전환(DA)
+    if (pm.reach == null && pm.clicks == null && pm.conv == null) return;   // 성과 미입력
+    const p = g.perf[pg] || (g.perf[pg] = blankPerf());
+    p.n++;
+    if (pm.reach  != null) p.sent        += pm.reach;
+    if (pm.clicks != null) p.clicks      += pm.clicks;
+    if (pm.conv   != null) p.conversions += pm.conv;
+    if (pm.reach > 0 && pm.clicks != null) { p.ctrSent += pm.reach; p.ctrClicks += pm.clicks; }
+    if (pm.reach > 0 && pm.conv   != null) { p.cvSent  += pm.reach; p.cvConv    += pm.conv; }
+    if (pm.conv != null)                   { p.cpaTurn += turn;     p.cpaConv   += pm.conv; }
   });
-  const finish = g => ({
-    group: g.group, count: g.count,
-    turnover: Math.round(g.turnover), agencyFee: Math.round(g.agencyFee),
-    netSales: Math.round(g.netSales), cost: Math.round(g.cost), margin: Math.round(g.margin),
-    marginRate: g.turnover > 0 ? +(g.margin / g.turnover * 100).toFixed(1) : 0,
-    sent: g.sent, clicks: g.clicks, conversions: g.conversions,
-    ctr: g.sent > 0 ? +(g.clicks / g.sent * 100).toFixed(2) : null,
-    convRate: g.sent > 0 ? +(g.conversions / g.sent * 100).toFixed(2) : null, // 전환율=전환÷발송(발송 기준)
-    cpa: g.conversions > 0 ? Math.round(g.turnover / g.conversions) : null,     // CPA=취급고÷전환
+  const finishPerf = p => ({
+    sent: p.sent, clicks: p.clicks, conversions: p.conversions,
+    ctr:      p.ctrSent > 0 ? +(p.ctrClicks / p.ctrSent * 100).toFixed(2) : null, // CTR=클릭÷발송
+    convRate: p.cvSent  > 0 ? +(p.cvConv / p.cvSent * 100).toFixed(2)     : null, // 전환율=전환÷발송
+    cpa:      p.cpaConv > 0 ? Math.round(p.cpaTurn / p.cpaConv)             : null, // CPA=취급고÷전환
+    성과입력건수: p.n,
   });
+  const finish = g => {
+    const out = {
+      group: g.group, count: g.count,
+      turnover: Math.round(g.turnover), agencyFee: Math.round(g.agencyFee),
+      netSales: Math.round(g.netSales), cost: Math.round(g.cost), margin: Math.round(g.margin),
+      marginRate: g.turnover > 0 ? +(g.margin / g.turnover * 100).toFixed(1) : 0,
+    };
+    const pgs = Object.keys(g.perf);
+    if (pgs.length === 1) Object.assign(out, { 성과기준: pgs[0] }, finishPerf(g.perf[pgs[0]]));   // 상품군 하나면 바로 표시
+    else if (pgs.length > 1) out.상품군별성과 = Object.fromEntries(pgs.map(k => [k, finishPerf(g.perf[k])])); // 섞이면 합치지 않고 나눠서
+    return out;
+  };
   const rows = Object.values(groups).map(finish);
   // 합계
   const tot = blank('합계');
-  Object.values(groups).forEach(g => { ['count', 'turnover', 'agencyFee', 'netSales', 'cost', 'margin', 'sent', 'clicks', 'conversions'].forEach(k => tot[k] += g[k]); });
+  Object.values(groups).forEach(g => {
+    ['count', 'turnover', 'agencyFee', 'netSales', 'cost', 'margin'].forEach(k => tot[k] += g[k]);
+    Object.entries(g.perf).forEach(([pg, p]) => { const t = tot.perf[pg] || (tot.perf[pg] = blankPerf()); PERF_KEYS.forEach(k => t[k] += p[k]); });
+  });
   return {
     groupBy, rows: groupBy === 'none' ? undefined : rows, total: finish(tot),
-    참고: '취급고=실청구액(VAT별도), 매출=취급고−대행료, 마진=이익, 마진율=이익율. 발송=실발송(문자)/노출(DA), 전환=DB등록(문자·CPA)/전환(DA), 전환율=전환÷발송, CPA=취급고÷전환. 금액 원. 성과 미입력 건은 금액·발송 0.',
+    참고: '취급고=실청구액(VAT별도), 매출=취급고−대행료, 마진=이익, 마진율=이익율. 금액 원. ' +
+      '성과(발송·클릭·전환·CTR·전환율·CPA)는 상품군(문자/DA·IPTV/CPA)별로만 집계한다 — 상품군 하나면 그 행에 바로(성과기준=상품군), 여러 개가 섞이면 상품군별성과에 나눠 담았으니 서로 더하거나 평균내지 말 것. ' +
+      '발송=문자는 실발송, DA·IPTV·CPA는 노출. 전환=DB등록(문자·CPA)/전환(DA). CTR=클릭÷발송, 전환율=전환÷발송, CPA=취급고÷전환이며 각 비율은 두 값이 모두 입력된 캠페인끼리만 계산(미입력 제외). CPS·퍼미션콜은 성과지표 없음. 성과 미입력 건은 금액 0.',
   };
+}
+// 성과 상품군 — 성과분석 매체 추천 탭과 같은 구분. CPS·퍼미션콜은 성과지표가 없어 null
+function _aiPerfGroup(c) {
+  if (c.product === 'DA' || c.product === 'IPTV') return 'DA·IPTV';
+  if (c.product === 'CPA') return 'CPA';
+  if (c.product === 'CPS' || c.product === '퍼미션콜') return null;
+  return _mlyIsSend(c) ? '문자' : null;
 }
 
 // ── 도구 ②: listCampaigns (명단) ──
