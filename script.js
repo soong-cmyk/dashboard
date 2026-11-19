@@ -114,6 +114,8 @@ let _perfTimeSub   = 'cat';
 let _perfSelectedKey = '';
 let _perfHistoryDbOnly = true;
 let _perfPendingTab = null; // 뒤로가기(popstate)로 성과분석 복원 시 적용할 탭
+let _perfPendingFilters = null; // 드릴다운 복귀·정산에서 진입 시 initPerfScreen이 적용할 필터 스냅샷
+let _perfCellDrillF = null;     // 매체×카테고리 셀 패널 → 캠페인목록 드릴다운 조건
 let _perfPendingBrandView = null; // 뒤로가기로 히스토리 복원 시 적용할 광고주/브랜드 필터
 
 let KPI_DATA       = {};
@@ -2619,6 +2621,42 @@ function resetFilter() {
   document.getElementById('board-all').classList.add('active-board');
   currentPage = 1;
   applyFilter();
+}
+
+// 드릴다운: 다른 화면(성과분석 등)에서 조건을 걸어 캠페인목록 열기 — 캠페인목록 필터를 이 조건으로 덮어씀.
+// 메뉴 진입처럼 history에 새 항목을 쌓으므로 브라우저 뒤로가기 = 원래 화면.
+// f: { from, to ('YYYY-MM-DD', 빈값=제한 없음), cat, media, adv, prod } — 빈 값은 조건 없음.
+// 반환: 캠페인목록에 그대로 못 건 조건 안내 문구 배열(호출 측이 토스트로 합쳐 보여줌)
+function campOpenWithFilter(f) {
+  goScreen('campaigns');   // 필터 초기화(resetFilter) + 전체 로드 시작
+  const warn = [];
+  const setSel = (id, v, label) => {
+    const el = document.getElementById(id); if (!el) return;
+    el.value = v || '';
+    if (v && el.value !== v) { el.value = ''; warn.push(`${label} '${v}'는 캠페인목록 필터 목록에 없어 빼고 열었어요`); }
+  };
+  setSel('fCat',  f.cat,  '카테고리');
+  setSel('fProd', f.prod, '상품');
+  ['fMgr', 'fOrg'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+  const q = document.getElementById('fQ'); if (q) q.value = '';
+  const setCombo = (id, v) => {
+    const h = document.getElementById(id), t = document.getElementById(id + '_text');
+    if (h) h.value = v || ''; if (t) t.value = v || '';
+  };
+  setCombo('fAdv',   f.adv);
+  setCombo('fMedia', f.media);
+  const fFrom = document.getElementById('fFrom'), fTo = document.getElementById('fTo');
+  if (fFrom) fFrom.value = f.from || '';
+  if (fTo)   fTo.value   = f.to   || '';
+  const lbl = document.getElementById('drp-label');
+  if (lbl) lbl.textContent = (f.from || f.to) ? `${(f.from || '').replace(/-/g, '.')}. ~ ${(f.to || '').replace(/-/g, '.')}.` : '전체 기간';
+  activeStatus = 'all';
+  document.querySelectorAll('#screen-campaigns .board').forEach(b => b.classList.remove('active-board'));
+  document.getElementById('board-all')?.classList.add('active-board');
+  currentPage = 1;
+  applyFilter();
+  _saveFilterState('campaigns'); // 뒤로 갔다가 '앞으로' 다시 올 때도 이 조건으로 복원되게
+  return warn;
 }
 
 // 헤더 체크박스 — 현재 페이지에 보이는 행만 일괄 선택/해제
@@ -8672,10 +8710,12 @@ window.addEventListener('popstate', (e) => {
     const filt = state.perfFilter || state.perfBrandView || null; // perfFilter=검색어·DB토글까지 포함한 전체 스냅샷
     if (document.getElementById('screen-perf')?.classList.contains('active')) {
       if (t === 'history') _perfApplyHistoryState(filt);
+      if (state.perfFilters) _perfApplyFilters(state.perfFilters); // 드릴다운 직전 필터(연도·월·카테고리·매체·상품군)
       perfSwitchTab(t, true);
     } else {
       _perfPendingTab = t;
       _perfPendingBrandView = filt;
+      _perfPendingFilters = state.perfFilters || null;
       goScreen('perf', true);
     }
   } else if (state.screen === 'projectlog-detail' || state.screen === 'projectlog') {
@@ -10043,6 +10083,7 @@ function renderStlCampaignView(data, container) {
 function renderStlGroupView(data, container, groupKey, groupLabel) {
   const groups = {}, groupOrder = [];
   const _getKey = typeof groupKey === 'function' ? groupKey : (c => c[groupKey] || '—');
+  const drillKind = groupLabel === '매체사' ? 'media' : groupLabel === '매출처' ? 'adv' : ''; // 그룹명 옆 '📊 수익성' → 성과분석
   data.forEach(c => {
     const key = _getKey(c) || '—';
     if (!groups[key]) { groups[key] = []; groupOrder.push(key); }
@@ -10127,6 +10168,7 @@ function renderStlGroupView(data, container, groupKey, groupLabel) {
     return `<tr data-stlgroup style="border-top:2px solid var(--border2);">
       <td colspan="3" class="td-bold stl-sc3" style="background:${bg0};">
         ${_escHtml(groupLabel)}: ${_escHtml(gname)} <span style="font-size:11px;font-weight:400;color:var(--text3);">${n}건</span>
+        ${drillKind && gname !== '—' ? `<button class="btn btn-ghost btn-sm" style="margin-left:6px;padding:1px 8px;font-size:11px;font-weight:500;" data-kind="${drillKind}" data-name="${_escHtml(gname)}" onclick="event.stopPropagation();stlDrillToPerf(this)" title="성과분석 ${drillKind === 'media' ? '매체' : '광고주'} 수익성 탭에서 보기">📊 수익성</button>` : ''}
       </td>
       <td class="grp-revenue">${nd}</td>
       <td class="td-num td-r" style="font-weight:700;">${tQty ? fmt(tQty) : nd}</td>
@@ -15665,7 +15707,18 @@ function initPerfScreen() {
   _perfPendingTab = null;
   const _bv = _perfPendingBrandView; _perfPendingBrandView = null;
   if (_startTab === 'history' && _bv) _perfApplyHistoryState(_bv);
+  // 드릴다운 복귀(뒤로가기) 또는 정산에서 넘어온 경우 — 저장된 필터 적용
+  const _pf = _perfPendingFilters; _perfPendingFilters = null;
+  const _pfWarn = _pf ? _perfApplyFilters(_pf) : [];
   perfSwitchTab(_startTab, false, true);
+  if (_pf) {
+    // 이 history 항목에도 필터를 남겨 앞으로/뒤로 오갈 때 유지
+    try { history.replaceState({ ...(history.state || { screen: 'perf', perfTab: _startTab }), perfFilters: _pf }, '', location.hash || '#perf'); } catch (e) {}
+    // (정산월↔집행월 차이 안내는 수익성 탭 화면 안내문에 있으므로 토스트로 반복하지 않음)
+    if (_pf.focus && _pf.focus.tab === _startTab && !_perfFocusRow(_pf.focus.tab, _pf.focus.name) && _pf.fromStl)
+      _pfWarn.push(`'${_pf.focus.name}'는 이 조건(성과입력 완료분·집행월 기준)에 해당하는 캠페인이 없어요`);
+    if (_pfWarn.length) toast(_pfWarn.join(' · '), 'warn');
+  }
 }
 
 // 광고주 선택 시 그 광고주의 브랜드만 브랜드 셀렉트에 채운다(2026-10-26, 광고주>브랜드 2단 필터)
@@ -15930,6 +15983,138 @@ function renderPerfCurrent() {
   else if (_perfTab === 'mprofit') renderPerfMediaProfit();
   else if (_perfTab === 'mrank') renderPerfMediaRank();
   else renderPerfHistory();
+}
+
+// ── 드릴다운 지원 ─────────────────────────────
+// 성과분석은 진입 시(initPerfScreen) 필터를 기본값으로 초기화하므로, 다른 화면으로 드릴다운하기 직전
+// 현재 필터를 history state(perfFilters)에 박아두고 뒤로가기 때 initPerfScreen이 그걸 다시 적용한다.
+function _perfSnapshotFilters(focus) {
+  return {
+    year:   document.getElementById('perf-f-year')?.value  || '',
+    months: [...document.querySelectorAll('#perf-f-month-panel input[data-month]:checked')].map(b => b.dataset.month),
+    cat:    document.getElementById('perf-f-cat')?.value   || '',
+    media:  document.getElementById('perf-f-media')?.value || '',
+    mpProd: _perfMPProd, mrGroup: _perfMRGroup, mrCat: _perfMRCat,
+    focus:  focus || null,   // { tab, name } — 돌아왔을 때 다시 펼칠 행
+  };
+}
+// 반환: 그대로 적용 못 한 조건 안내 문구 배열
+function _perfApplyFilters(pf) {
+  const warn = [];
+  const yearEl = document.getElementById('perf-f-year');
+  if (yearEl) {
+    const ok = !pf.year || [...yearEl.options].some(o => o.value === pf.year);
+    yearEl.value = ok ? (pf.year || '') : '';
+    if (!ok) warn.push(`성과분석에 ${pf.year}년 선택지가 없어 전체 연도로 열었어요`);
+  }
+  const hasYear = !!yearEl?.value;
+  const monthBtn = document.getElementById('perf-f-month-btn');
+  if (monthBtn) monthBtn.disabled = !hasYear;
+  const months = hasYear ? (pf.months || []) : [];
+  if (!hasYear && (pf.months || []).length) warn.push('연도가 없으면 월을 고를 수 없어 전체 월로 열었어요');
+  const boxes = [...document.querySelectorAll('#perf-f-month-panel input[data-month]')];
+  boxes.forEach(b => b.checked = months.includes(b.dataset.month));
+  const allBox = document.getElementById('perf-m-all');
+  if (allBox) allBox.checked = months.length > 0 && boxes.every(b => b.checked);
+  _updatePerfMonthLabel();
+  const setSel = (id, v) => { const el = document.getElementById(id); if (!el) return; el.value = v || ''; if (v && el.value !== v) el.value = ''; };
+  setSel('perf-f-cat', pf.cat);
+  setSel('perf-f-media', pf.media);
+  if (pf.mpProd  !== undefined) _perfMPProd  = pf.mpProd  || '';
+  if (pf.mrGroup !== undefined) _perfMRGroup = pf.mrGroup || '문자';
+  if (pf.mrCat   !== undefined) _perfMRCat   = pf.mrCat   || '';
+  return warn;
+}
+// 수익성 탭에서 특정 행(매체사/매출처)을 찾아 펼치고 화면 가운데로 — 없으면 false
+function _perfFocusRow(tab, name) {
+  const rows = tab === 'mprofit' ? _perfMPRowsShown.map(r => r.key) : tab === 'profit' ? _perfProfitRowsShown.map(r => r.adv) : [];
+  const i = rows.indexOf(name);
+  if (i < 0) return false;
+  const sel = tab === 'mprofit' ? `#perf-view-mprofit tr[data-mp-detail="${i}"]` : `#perf-view-profit tr[data-profit-detail="${i}"]`;
+  const detail = document.querySelector(sel);
+  if (!detail) return false;
+  if (detail.style.display === 'none') (tab === 'mprofit' ? perfMPToggle : perfProfitToggle)(i);
+  const main = detail.previousElementSibling;
+  if (main) {
+    main.style.background = 'rgba(59,130,246,0.14)'; // 라이트·다크 둘 다 보이는 반투명 강조
+    setTimeout(() => { main.style.background = ''; }, 2500);
+    main.scrollIntoView({ block: 'center' });
+  }
+  return true;
+}
+// 성과분석 연도·월 필터 → 캠페인목록 기간. 월이 띄엄띄엄이면 처음~끝 월 전체로(안내 문구 반환)
+function _perfDrillRange() {
+  const year = document.getElementById('perf-f-year')?.value || '';
+  const months = [...document.querySelectorAll('#perf-f-month-panel input[data-month]:checked')].map(b => +b.dataset.month).sort((a, b) => a - b);
+  if (!year) return { from: '', to: '', warn: [] };
+  if (!months.length) return { from: `${year}-01-01`, to: `${year}-12-31`, warn: [] };
+  const a = months[0], b = months[months.length - 1];
+  const last = new Date(+year, b, 0).getDate();
+  const pad = n => String(n).padStart(2, '0');
+  return {
+    from: `${year}-${pad(a)}-01`, to: `${year}-${pad(b)}-${pad(last)}`,
+    warn: months.length === b - a + 1 ? [] : [`선택한 월이 이어져 있지 않아 ${a}월~${b}월 전체로 열었어요`],
+  };
+}
+// 성과분석 → 캠페인목록. f: { media, adv, cat, prod }(빈 값=조건 없음), focus: 돌아왔을 때 다시 펼칠 행, extraWarn: 호출 측 안내
+function _perfDrillToCampaigns(f, focus, extraWarn) {
+  try {
+    const st = history.state && history.state.screen === 'perf' ? history.state : { screen: 'perf', perfTab: _perfTab };
+    history.replaceState({ ...st, perfFilters: _perfSnapshotFilters(focus) }, '', location.hash || '#perf');
+  } catch (e) {}
+  const r = _perfDrillRange();
+  const warn = [...r.warn, ...(extraWarn || [])];
+  warn.push(...campOpenWithFilter({ from: r.from, to: r.to, cat: f.cat ?? (document.getElementById('perf-f-cat')?.value || ''), media: f.media || '', adv: f.adv || '', prod: f.prod || '' }));
+  if (warn.length) toast(warn.join(' · '), 'warn');   // 토스트는 3초라 '조건을 다 못 건' 경우만 알림(항상 같은 안내는 버튼 툴팁에)
+}
+// 드릴다운 버튼(행 펼침 영역 맨 위)
+function _perfDrillBtn(onclick) {
+  return `<div style="padding:8px 0 0;"><button class="btn btn-outline btn-sm" onclick="event.stopPropagation();${onclick}" title="같은 기간·조건으로 캠페인목록을 엽니다. 캠페인목록은 성과 미입력 캠페인도 함께 보여 건수가 다를 수 있어요. 브라우저 뒤로가기로 돌아옵니다.">📋 캠페인목록에서 보기 →</button></div>`;
+}
+const _PERF_DRILL_NOKEY = '이름이 비어 있는(미지정) 항목은 캠페인목록에서 따로 거를 수 없어요';
+function perfMPDrill(i) {
+  const r = _perfMPRowsShown[i]; if (!r) return;
+  if (r.key === '(미지정)') { toast(_PERF_DRILL_NOKEY, 'warn'); return; }
+  const v = _perfMPProd, warn = [];
+  let prod = '';
+  if (v.startsWith('p:')) prod = v.slice(2);
+  else if (v) warn.push(`상품군(${v === 'g:문자' ? '문자류' : 'DA/IPTV'})은 캠페인목록에서 하나로 거를 수 없어 상품 조건 없이 열었어요`);
+  _perfDrillToCampaigns({ media: r.key, prod }, { tab: 'mprofit', name: r.key }, warn);
+}
+function perfProfitDrill(i) {
+  const r = _perfProfitRowsShown[i]; if (!r) return;
+  if (r.adv === '(미지정)') { toast(_PERF_DRILL_NOKEY, 'warn'); return; }
+  const media = document.getElementById('perf-f-media')?.value || '';
+  _perfDrillToCampaigns({ adv: r.adv, media }, { tab: 'profit', name: r.adv });
+}
+function perfMRDrill(i) {
+  const r = _perfMRRowsShown[i]; if (!r) return;
+  if (r.media === '(미지정)') { toast(_PERF_DRILL_NOKEY, 'warn'); return; }
+  const grp = _perfMRGroupDef(), warn = [];
+  const prod = grp.key === 'CPA' ? 'CPA' : '';
+  if (!prod) warn.push(`상품군(${grp.label})은 캠페인목록에서 하나로 거를 수 없어 상품 조건 없이 열었어요`);
+  const cat = _perfMRCat || (document.getElementById('perf-f-cat')?.value || '');
+  _perfDrillToCampaigns({ media: r.media, prod, cat }, null, warn);
+}
+function perfCellDrill() {
+  if (!_perfCellDrillF) return;
+  _perfDrillToCampaigns(_perfCellDrillF, null);
+}
+
+// 정산 매체사별/매출처별 그룹 → 성과분석 매체/광고주 수익성 탭(그 행 펼침). 정산 필터 중 연도·월·카테고리(+매체는 상품)만 이어받음
+function stlDrillToPerf(btn) {
+  const kind = btn.dataset.kind, name = btn.dataset.name;
+  const year = document.getElementById('stl-year')?.value  || '';
+  const mon  = document.getElementById('stl-month')?.value || '';
+  const prod = document.getElementById('stl-fProd')?.value || '';
+  const tab  = kind === 'media' ? 'mprofit' : 'profit';
+  _perfPendingTab = tab;
+  _perfPendingFilters = {
+    year, months: mon ? [mon] : [], cat: document.getElementById('stl-fCat')?.value || '', media: '',
+    mpProd: kind === 'media' && prod ? 'p:' + prod : '',
+    focus: { tab, name }, fromStl: true,
+  };
+  goScreen('perf');
 }
 
 function perfMonthDropdownToggle() {
@@ -16483,7 +16668,7 @@ function perfMPToggle(i) {
   if (open && detail.dataset.built !== '1') {
     const media = (_perfMPRowsShown[i] || {}).key;
     const cell = detail.querySelector('td');
-    if (cell) cell.innerHTML = media ? _perfMPDetail(media) : '';
+    if (cell) cell.innerHTML = media ? _perfDrillBtn(`perfMPDrill(${i})`) + _perfMPDetail(media) : '';
     detail.dataset.built = '1';
   }
 }
@@ -16686,7 +16871,7 @@ function perfMRToggle(i) {
   if (open && detail.dataset.built !== '1') {
     const media = (_perfMRRowsShown[i] || {}).media;
     const cell = detail.querySelector('td');
-    if (cell) cell.innerHTML = media ? _perfMRDetail(media) : '';
+    if (cell) cell.innerHTML = media ? _perfDrillBtn(`perfMRDrill(${i})`) + _perfMRDetail(media) : '';
     detail.dataset.built = '1';
   }
 }
@@ -16743,7 +16928,7 @@ function perfProfitToggle(i) {
   if (open && detail.dataset.built !== '1') {
     const adv = (_perfProfitRowsShown[i] || {}).adv;
     const cell = detail.querySelector('td');
-    if (cell) cell.innerHTML = adv ? _perfProfitDetail(adv) : '';
+    if (cell) cell.innerHTML = adv ? _perfDrillBtn(`perfProfitDrill(${i})`) + _perfProfitDetail(adv) : '';
     detail.dataset.built = '1';
   }
 }
@@ -16980,9 +17165,12 @@ function perfSelectCell(td) {
   const totalActual = camps.reduce((s, c) => s + (parseFloat(c.actual) || 0), 0);
 
   document.getElementById('perf-cell-title').textContent = `${med} × ${col}`;
+  // 드릴다운: 이 셀 조건(매체 + 카테고리 또는 광고주)으로 캠페인목록 열기
+  _perfCellDrillF = isAdv ? { media: med, adv: col, cat: document.getElementById('perf-f-cat')?.value || '' } : { media: med, cat: col };
   document.getElementById('perf-cell-summary').innerHTML =
     `캠페인 <b>${camps.length}건</b> &nbsp;·&nbsp; 평균 CTR <b>${avgCtr.toFixed(2)}%</b><br>` +
-    `총 클릭 <b>${Math.round(totalClicks).toLocaleString()}</b> &nbsp;·&nbsp; 총 발송 <b>${Math.round(totalActual).toLocaleString()}</b>`;
+    `총 클릭 <b>${Math.round(totalClicks).toLocaleString()}</b> &nbsp;·&nbsp; 총 발송 <b>${Math.round(totalActual).toLocaleString()}</b>` +
+    _perfDrillBtn('perfCellDrill()');
 
   const listEl = document.getElementById('perf-cell-list');
   const thL = 'font-size:11px;color:var(--text3);font-weight:500;padding:4px 6px;text-align:left;border-bottom:1px solid var(--border);white-space:nowrap;';
