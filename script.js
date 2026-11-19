@@ -106,6 +106,9 @@ let _perfProfitRowsShown = []; // 수익성: 현재 렌더된 정렬 행(드릴�
 let _perfMRCat = '';  // 매체 추천: 선택 카테고리('' = 전체)
 let _perfMRSort = { key: 'ctr', dir: -1 };
 let _perfMRRowsShown = []; // 매체 추천: 현재 렌더된 정렬 행(드릴다운 조회용)
+let _perfMPSort = { key: 'prf', dir: -1 }; // 매체 수익성 정렬
+let _perfMPRowsShown = []; // 매체 수익성: 현재 렌더된 정렬 행(드릴다운 조회용)
+let _perfMPProd = '';      // 매체 수익성: 탭 안 상품 필터('' = 전체)
 let _perfTimeSub   = 'cat';
 let _perfSelectedKey = '';
 let _perfHistoryDbOnly = true;
@@ -1098,6 +1101,10 @@ const USAGE_ACTION_LABELS = {
   perfTab_time: '성과분석 — 시간대×카테고리 탭',
   perfTab_month: '성과분석 — 월별×카테고리 탭',
   perfTab_history: '성과분석 — 광고주 히스토리 탭',
+  perfTab_mrank: '성과분석 — 매체 추천 탭',
+  perfTab_dataqa: '성과분석 — 데이터 점검 탭',
+  perfTab_profit: '성과분석 — 광고주 수익성 탭',
+  perfTab_mprofit: '성과분석 — 매체 수익성 탭',
   perfMatrixSub_cat: '성과분석 — 매트릭스 내 카테고리별 보기',
   perfMatrixSub_adv: '성과분석 — 매트릭스 내 광고주별 보기',
   perfTimeSub_cat: '성과분석 — 시간대 내 카테고리별 보기',
@@ -15858,6 +15865,7 @@ function perfSwitchTab(tab, fromPop, initial) {
   document.getElementById('perf-tab-mrank')  ?.classList.toggle('active', tab === 'mrank');
   document.getElementById('perf-tab-dataqa') ?.classList.toggle('active', tab === 'dataqa');
   document.getElementById('perf-tab-profit') ?.classList.toggle('active', tab === 'profit');
+  document.getElementById('perf-tab-mprofit')?.classList.toggle('active', tab === 'mprofit');
   const matrixEl  = document.getElementById('perf-view-matrix');
   const timeEl    = document.getElementById('perf-view-time');
   const monthEl   = document.getElementById('perf-view-month');
@@ -15865,7 +15873,8 @@ function perfSwitchTab(tab, fromPop, initial) {
   const dataqaEl  = document.getElementById('perf-view-dataqa');
   const profitEl  = document.getElementById('perf-view-profit');
   const mrankEl   = document.getElementById('perf-view-mrank');
-  if (tab === 'history' || tab === 'time' || tab === 'month' || tab === 'dataqa' || tab === 'profit' || tab === 'mrank') {
+  const mprofitEl = document.getElementById('perf-view-mprofit');
+  if (tab === 'history' || tab === 'time' || tab === 'month' || tab === 'dataqa' || tab === 'profit' || tab === 'mrank' || tab === 'mprofit') {
     perfCloseCellPanel();
     const contentEl = document.querySelector('.content');
     if (contentEl) contentEl.scrollLeft = 0;
@@ -15877,13 +15886,14 @@ function perfSwitchTab(tab, fromPop, initial) {
   if (dataqaEl)  dataqaEl.style.display  = tab === 'dataqa'  ? '' : 'none';
   if (profitEl)  profitEl.style.display  = tab === 'profit'  ? '' : 'none';
   if (mrankEl)   mrankEl.style.display   = tab === 'mrank'   ? '' : 'none';
+  if (mprofitEl) mprofitEl.style.display = tab === 'mprofit' ? '' : 'none';
   const subEl     = document.getElementById('perf-matrix-subtabs');
   const timeSubEl = document.getElementById('perf-time-subtabs');
   if (subEl)     subEl.style.display     = tab === 'matrix' ? 'flex' : 'none';
   if (timeSubEl) timeSubEl.style.display = tab === 'time'   ? 'flex' : 'none';
   // 상단 '문자 기준' 안내는 히스토리 탭(CPA·DA 포함)에선 숨긴다
   const noteEl = document.getElementById('perf-f-note');
-  if (noteEl) noteEl.style.display = (tab === 'history' || tab === 'dataqa' || tab === 'profit') ? 'none' : '';
+  if (noteEl) noteEl.style.display = (tab === 'history' || tab === 'dataqa' || tab === 'profit' || tab === 'mprofit') ? 'none' : '';
   // 사용자가 '광고주 히스토리' 탭을 직접 누르면 필터 초기화(처음 진입·뒤로가기 복원은 제외)
   if (tab === 'history' && !fromPop && !initial) _perfApplyHistoryState(null);
   if (tab === 'matrix')  renderPerfMatrix();
@@ -15891,6 +15901,7 @@ function perfSwitchTab(tab, fromPop, initial) {
   else if (tab === 'month') renderPerfMonthMatrix();
   else if (tab === 'dataqa') renderPerfDataQA();
   else if (tab === 'profit') renderPerfProfit();
+  else if (tab === 'mprofit') renderPerfMediaProfit();
   else if (tab === 'mrank') renderPerfMediaRank();
   else {
     // 히스토리는 브랜드 카드까지 그려 무거울 수 있어, 스피너+블러를 먼저 띄우고 다음 프레임에 렌더.
@@ -15914,6 +15925,7 @@ function renderPerfCurrent() {
   else if (_perfTab === 'month') renderPerfMonthMatrix();
   else if (_perfTab === 'dataqa') renderPerfDataQA();
   else if (_perfTab === 'profit') renderPerfProfit();
+  else if (_perfTab === 'mprofit') renderPerfMediaProfit();
   else if (_perfTab === 'mrank') renderPerfMediaRank();
   else renderPerfHistory();
 }
@@ -16270,6 +16282,232 @@ function perfProfitSort(key) {
   if (_perfProfitSort.key === key) _perfProfitSort.dir *= -1;
   else _perfProfitSort = { key, dir: key === 'adv' ? 1 : -1 };
   renderPerfProfit();
+}
+
+// ══════════════════════════════════════════
+// 매체 수익성(전체 공개): 매체사별 매출·매입·대행수수료·매출이익 + 문자 성과(실발송·CTR·1만건당 이익)
+// - 대상: 광고주 수익성과 같은 기준 — 삭제 제외, 성과입력 완료분(_stlPerfEntered), 집행월(c.date)
+//   (정산탭은 DA·IPTV·CPA·CPS를 정산월로 거르므로 같은 월이라도 정산탭 매체별 뷰와 다를 수 있음)
+// - 금액: 정산 _stlAmt 그대로. 합산 방식은 정산탭 매체별 뷰(renderStlGroupView)와 같음 —
+//   매출이익은 수동입력·DA 수수료율 기준이 반영된 값이라 '매출−매입−대행수수료'와 다를 수 있음
+// - 성과: 상품별로 c.actual 뜻이 달라(CPA=노출수, DA=daImp) 문자 발송 상품(_mlyIsSend)만 집계.
+//   CTR은 실발송·클릭이 둘 다 입력된 캠페인끼리만(미입력을 0으로 끌어내리지 않음),
+//   1만건당 이익 = (실발송 입력된 문자 캠페인의 매출이익 합) ÷ (그 실발송 합) × 10,000
+// ══════════════════════════════════════════
+function _perfMPCamps(ignoreProd) {
+  const year = document.getElementById('perf-f-year')?.value || '';
+  const checkedMonths = [...document.querySelectorAll('#perf-f-month-panel input[data-month]:checked')].map(b => b.dataset.month);
+  const cat   = document.getElementById('perf-f-cat')?.value   || '';
+  const media = document.getElementById('perf-f-media')?.value || '';
+  const prod  = ignoreProd ? '' : _perfMPProd;
+  return DATA.filter(c => {
+    if (c.status === '삭제' || !_stlPerfEntered(c)) return false;
+    if (year && !(c.date || '').startsWith(year)) return false;
+    if (checkedMonths.length && !checkedMonths.includes((c.date || '').slice(5, 7))) return false;
+    if (cat   && _getCat(c) !== cat)  return false;
+    if (media && c.media !== media)   return false;
+    if (prod  && c.product !== prod)  return false;
+    return true;
+  });
+}
+
+function _perfMPAgg(camps, keyFn) {
+  const g = {};
+  camps.forEach(c => {
+    const k = keyFn(c);
+    const a = _stlAmt(c), has = _stlHas(c);
+    const r = g[k] || (g[k] = { key: k, n: 0, gross: 0, amt: 0, buy: 0, fee: 0, prf: 0, sent: 0, sentPrf: 0, ctrSent: 0, clicks: 0 });
+    r.n++;
+    r.gross += has ? _campTurnover(c) : 0;
+    r.amt   += (a.amt ?? a.adc) || 0;
+    r.buy   += a.buyAmt || 0;
+    r.fee   += a.agFee  || 0;
+    r.prf   += a.prf    || 0;
+    if (_mlyIsSend(c)) {
+      const m = _perfMetrics(c);
+      if (m.reach > 0) {
+        r.sent += m.reach; r.sentPrf += a.prf || 0;
+        if (m.clicks != null) { r.ctrSent += m.reach; r.clicks += m.clicks; }
+      }
+    }
+  });
+  return Object.values(g).map(r => ({
+    ...r,
+    rate:   r.amt > 0     ? r.prf / r.amt * 100        : null,
+    ctr:    r.ctrSent > 0 ? r.clicks / r.ctrSent * 100 : null,
+    per10k: r.sent > 0    ? r.sentPrf / r.sent * 1e4   : null,
+  }));
+}
+
+const _perfMPWon = v => v == null ? '—' : Math.abs(v) >= 1e8 ? (v / 1e8).toFixed(2).replace(/\.?0+$/, '') + '억' : Math.abs(v) >= 1e4 ? Math.round(v / 1e4).toLocaleString() + '만' : Math.round(v).toLocaleString();
+
+function renderPerfMediaProfit() {
+  const container = document.getElementById('perf-view-mprofit');
+  if (!container) return;
+  const base  = _perfMPCamps(true);
+  const prods = [...new Set(base.map(c => c.product).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ko'));
+  if (_perfMPProd && !prods.includes(_perfMPProd)) _perfMPProd = '';
+  const camps = _perfMPProd ? base.filter(c => c.product === _perfMPProd) : base;
+  const prodOptions = `<option value="">상품 전체</option>` + prods.map(p => `<option value="${_escHtml(p)}"${p === _perfMPProd ? ' selected' : ''}>${_escHtml(p)}</option>`).join('');
+  const prodSel = `<select class="form-sel" style="width:130px;" onchange="_perfMPProd=this.value;renderPerfMediaProfit()">${prodOptions}</select>`;
+  if (!camps.length) {
+    container.innerHTML = `<div style="margin-bottom:12px;">${prodSel}</div><div style="padding:48px;text-align:center;color:var(--text3);font-size:13px;">정산 완료된 캠페인이 없습니다.</div>`;
+    return;
+  }
+
+  const rows = _perfMPAgg(camps, c => c.media || '(미지정)');
+  const s = _perfMPSort;
+  rows.sort((a, b) => {
+    if (s.key === 'key') return s.dir * a.key.localeCompare(b.key, 'ko');
+    const av = a[s.key], bv = b[s.key];
+    if (av == null && bv == null) return 0;
+    if (av == null) return 1;   // 값 없는 행은 정렬 방향과 무관하게 맨 아래
+    if (bv == null) return -1;
+    return s.dir * (av - bv);
+  });
+  _perfMPRowsShown = rows;
+
+  const T = _perfMPAgg(camps, () => 'T')[0];
+  const won = _perfMPWon;
+  const nd  = '<span style="color:var(--text3);">—</span>';
+  const rateCol = v => v >= 0 ? '#1f8a4c' : '#c0392b';
+  const rateTxt = v => v == null ? nd : `<span style="color:${rateCol(v)};">${v.toFixed(1)}%</span>`;
+  const COLS = [
+    { key: 'key',    label: '매체사',        align: 'left'  },
+    { key: 'n',      label: '캠페인수',      align: 'right' },
+    { key: 'gross',  label: '취급고',        align: 'right' },
+    { key: 'amt',    label: '매출(실청구)',  align: 'right' },
+    { key: 'buy',    label: '매입액',        align: 'right' },
+    { key: 'fee',    label: '대행수수료',    align: 'right' },
+    { key: 'prf',    label: '매출이익',      align: 'right' },
+    { key: 'rate',   label: '이익율',        align: 'right' },
+    { key: 'sent',   label: '실발송(문자)',  align: 'right' },
+    { key: 'ctr',    label: 'CTR(문자)',     align: 'right' },
+    { key: 'per10k', label: '1만건당 이익',  align: 'right' },
+  ];
+  const th = COLS.map(c => {
+    const arrow = s.key === c.key ? (s.dir < 0 ? ' ▼' : ' ▲') : '';
+    return `<th style="padding:7px 9px;text-align:${c.align};color:var(--text2);cursor:pointer;white-space:nowrap;border-bottom:2px solid var(--border);" onclick="perfMPSort('${c.key}')">${c.label}${arrow}</th>`;
+  }).join('');
+  const td = 'padding:6px 9px;text-align:right;';
+  const body = rows.map((r, i) => `<tr style="border-bottom:1px solid var(--border);cursor:pointer;" onclick="perfMPToggle(${i})">
+    <td style="padding:6px 9px;font-weight:600;white-space:nowrap;"><span class="perf-mp-arrow" data-i="${i}" style="color:var(--text3);">▶</span> ${_escHtml(r.key)}</td>
+    <td style="${td}color:var(--text2);">${r.n}</td>
+    <td style="${td}color:var(--text2);">${won(r.gross)}</td>
+    <td style="${td}">${won(r.amt)}</td>
+    <td style="${td}">${won(r.buy)}</td>
+    <td style="${td}color:var(--text2);">${won(r.fee)}</td>
+    <td style="${td}font-weight:700;">${won(r.prf)}</td>
+    <td style="${td}font-weight:700;">${rateTxt(r.rate)}</td>
+    <td style="${td}">${r.sent > 0 ? Math.round(r.sent).toLocaleString() : nd}</td>
+    <td style="${td}">${r.ctr == null ? nd : r.ctr.toFixed(2) + '%'}</td>
+    <td style="${td}font-weight:700;">${r.per10k == null ? nd : Math.round(r.per10k).toLocaleString() + '원'}</td>
+  </tr>
+  <tr data-mp-detail="${i}" style="display:none;"><td colspan="${COLS.length}" style="padding:0 9px 6px 24px;background:var(--surface2);"></td></tr>`).join('');
+  const foot = `<tr style="border-top:2px solid var(--border);background:var(--surface2);font-weight:700;">
+    <td style="padding:7px 9px;">합계</td>
+    <td style="${td}">${T.n}</td>
+    <td style="${td}">${won(T.gross)}</td>
+    <td style="${td}">${won(T.amt)}</td>
+    <td style="${td}">${won(T.buy)}</td>
+    <td style="${td}">${won(T.fee)}</td>
+    <td style="${td}">${won(T.prf)}</td>
+    <td style="${td}">${rateTxt(T.rate)}</td>
+    <td style="${td}">${T.sent > 0 ? Math.round(T.sent).toLocaleString() : nd}</td>
+    <td style="${td}">${T.ctr == null ? nd : T.ctr.toFixed(2) + '%'}</td>
+    <td style="${td}">${T.per10k == null ? nd : Math.round(T.per10k).toLocaleString() + '원'}</td>
+  </tr>`;
+
+  container.innerHTML = `
+    <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:8px;">
+      ${prodSel}
+      <span style="font-size:13px;">매체사 <b>${rows.length}</b> · 매출 <b>${won(T.amt)}</b> · 매출이익 <b>${won(T.prf)}</b> · 이익율 <b>${rateTxt(T.rate)}</b></span>
+      <button class="btn btn-outline btn-sm" style="margin-left:auto;" onclick="perfMPExcel()">⬇ 엑셀</button>
+    </div>
+    <div style="font-size:11.5px;color:var(--text3);margin-bottom:12px;line-height:1.6;">
+      정산 완료분 · 집행월 기준(정산탭은 DA·IPTV·CPA·CPS를 정산월로 보므로 월별 숫자가 다를 수 있음) · 이익율 = 매출이익 ÷ 매출(가중) · 헤더 클릭으로 정렬.<br>
+      매출이익은 정산탭 값 그대로(수동입력 포함)라 매출 − 매입 − 대행수수료와 다를 수 있음. 실발송·CTR·1만건당 이익은 문자 발송 상품만(DA·IPTV·CPA·CPS·퍼미션콜 제외).
+    </div>
+    <div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:12px;"><thead><tr>${th}</tr></thead><tbody>${body}${foot}</tbody></table></div>`;
+}
+
+function perfMPSort(key) {
+  if (_perfMPSort.key === key) _perfMPSort.dir *= -1;
+  else _perfMPSort = { key, dir: key === 'key' ? 1 : -1 };
+  renderPerfMediaProfit();
+}
+
+// 매체 행 클릭 → 카테고리별 분해 + 월별 추이 지연 생성
+function perfMPToggle(i) {
+  const detail = document.querySelector(`#perf-view-mprofit tr[data-mp-detail="${i}"]`);
+  const arrow  = document.querySelector(`#perf-view-mprofit .perf-mp-arrow[data-i="${i}"]`);
+  if (!detail) return;
+  const open = detail.style.display === 'none';
+  detail.style.display = open ? '' : 'none';
+  if (arrow) arrow.textContent = open ? '▼' : '▶';
+  if (open && detail.dataset.built !== '1') {
+    const media = (_perfMPRowsShown[i] || {}).key;
+    const cell = detail.querySelector('td');
+    if (cell) cell.innerHTML = media ? _perfMPDetail(media) : '';
+    detail.dataset.built = '1';
+  }
+}
+
+function _perfMPDetail(media) {
+  const camps = _perfMPCamps().filter(c => (c.media || '(미지정)') === media);
+  if (!camps.length) return '<div style="padding:8px;color:var(--text3);font-size:12px;">데이터 없음</div>';
+  const won = _perfMPWon;
+  const nd  = '<span style="color:var(--text3);">—</span>';
+  const rateCol = v => v >= 0 ? '#1f8a4c' : '#c0392b';
+  const cats   = _perfMPAgg(camps, c => _getCat(c) || '(카테고리 없음)').sort((x, y) => y.prf - x.prf);
+  const months = _perfMPAgg(camps, c => (c.date || '').slice(0, 7) || '(기타)').sort((x, y) => x.key.localeCompare(y.key));
+  const maxPrf = Math.max(1, ...months.map(m => Math.abs(m.prf)));
+  const td = 'padding:4px 8px;border-bottom:1px solid var(--border);';
+  const catRows = cats.map(g => `<tr>
+    <td style="${td}">${_escHtml(g.key)}</td>
+    <td style="${td}text-align:right;color:var(--text2);">${g.n}</td>
+    <td style="${td}text-align:right;">${won(g.amt)}</td>
+    <td style="${td}text-align:right;">${won(g.buy)}</td>
+    <td style="${td}text-align:right;font-weight:700;">${won(g.prf)}</td>
+    <td style="${td}text-align:right;font-weight:700;">${g.rate == null ? nd : `<span style="color:${rateCol(g.rate)};">${g.rate.toFixed(1)}%</span>`}</td>
+    <td style="${td}text-align:right;">${g.ctr == null ? nd : g.ctr.toFixed(2) + '%'}</td>
+    <td style="${td}text-align:right;">${g.per10k == null ? nd : Math.round(g.per10k).toLocaleString() + '원'}</td>
+  </tr>`).join('');
+  const monthRows = months.map(g => {
+    const w = Math.round(Math.abs(g.prf) / maxPrf * 100);
+    const rate = g.rate == null ? nd : `<span style="color:${rateCol(g.rate)};font-weight:700;min-width:40px;text-align:right;">${g.rate.toFixed(1)}%</span>`;
+    return `<tr><td style="${td}white-space:nowrap;color:var(--text2);">${g.key}</td><td style="${td}text-align:right;">${won(g.amt)}</td><td style="${td}text-align:right;font-weight:700;">${won(g.prf)}</td><td style="${td}"><div style="display:flex;align-items:center;gap:6px;"><div style="flex:1;max-width:110px;height:6px;background:var(--border);border-radius:3px;overflow:hidden;"><div style="width:${w}%;height:100%;background:${rateCol(g.prf)};"></div></div>${rate}</div></td></tr>`;
+  }).join('');
+  return `<div style="display:flex;gap:36px;flex-wrap:wrap;padding:8px 0 6px;">
+    <div style="flex:1.3;min-width:420px;">
+      <div style="font-size:11.5px;font-weight:700;color:var(--text2);margin-bottom:5px;">카테고리별</div>
+      <table style="width:100%;border-collapse:collapse;font-size:11.5px;"><thead><tr style="color:var(--text3);text-align:left;">
+        <th style="padding:4px 8px;">카테고리</th><th style="padding:4px 8px;text-align:right;">캠페인</th><th style="padding:4px 8px;text-align:right;">매출</th><th style="padding:4px 8px;text-align:right;">매입액</th><th style="padding:4px 8px;text-align:right;">매출이익</th><th style="padding:4px 8px;text-align:right;">이익율</th><th style="padding:4px 8px;text-align:right;">CTR(문자)</th><th style="padding:4px 8px;text-align:right;">1만건당 이익</th>
+      </tr></thead><tbody>${catRows}</tbody></table>
+    </div>
+    <div style="flex:1;min-width:300px;border-left:1px solid var(--border);padding-left:28px;">
+      <div style="font-size:11.5px;font-weight:700;color:var(--text2);margin-bottom:5px;">월별 추이</div>
+      <table style="width:100%;border-collapse:collapse;font-size:11.5px;"><thead><tr style="color:var(--text3);text-align:left;">
+        <th style="padding:4px 8px;">월</th><th style="padding:4px 8px;text-align:right;">매출</th><th style="padding:4px 8px;text-align:right;">매출이익</th><th style="padding:4px 8px;">이익율</th>
+      </tr></thead><tbody>${monthRows}</tbody></table>
+    </div>
+  </div>`;
+}
+
+function perfMPExcel() {
+  const camps = _perfMPCamps();
+  if (!camps.length) { toast('내보낼 데이터가 없습니다.', 'warn'); return; }
+  const rows = _perfMPAgg(camps, c => c.media || '(미지정)').sort((a, b) => b.prf - a.prf);
+  const out = [['매체사', '캠페인수', '취급고', '매출(실청구)', '매입액', '대행수수료', '매출이익', '이익율(%)', '실발송(문자)', 'CTR(문자,%)', '1만건당 이익(원)']];
+  rows.forEach(r => out.push([
+    r.key, r.n, Math.round(r.gross), Math.round(r.amt), Math.round(r.buy), Math.round(r.fee), Math.round(r.prf),
+    r.rate == null ? '' : +r.rate.toFixed(1),
+    r.sent > 0 ? Math.round(r.sent) : '',
+    r.ctr == null ? '' : +r.ctr.toFixed(2),
+    r.per10k == null ? '' : Math.round(r.per10k),
+  ]));
+  _xlsxDownload(out, `매체수익성_${_todayStr()}${_perfMPProd ? '_' + _perfMPProd : ''}.xlsx`);
+  toast(`✓ 엑셀 다운로드 (${rows.length}개 매체사)`, 'ok');
 }
 
 // ══════════════════════════════════════════
