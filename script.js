@@ -1475,12 +1475,12 @@ const FIELD_LABELS = {
 const PRODUCT_FIELD_LABELS = {
   CPA: {
     date:'집행 시작일', dateEnd:'집행 종료일', qty:'정산수량(DB등록수)', sellUnit:'정산단가', buyUnit:'매입단가',
-    comm:'수수료율', agrate:'대행(%)', billBase:'정산기준', cpaFeeYn:'대행수수료여부',
+    comm:'수수료율', agrate:'대행료율', billBase:'정산기준', cpaFeeYn:'대행수수료여부',
     adcostFixed:'광고비 수동입력', buyAmtFixed:'매입액 수동입력', revFixed:'매출수익 수동입력', profitFixed:'이익 수동입력',
   },
   DA: {
     date:'노출 시작일', dateEnd:'노출 종료일', daAdcost:'광고비', daBillBase:'정산기준', daFeeYn:'대행수수료여부',
-    comm:'수수료율', buyUnit:'매입단가', agrate:'대행(%)',
+    comm:'수수료율', buyUnit:'매입단가', agrate:'대행료율',
     daImp:'노출수', daClick:'클릭수', daConv:'전환수', daRev:'광고 매출',
   },
   CPS: {
@@ -3666,7 +3666,7 @@ function calcReg() {
   const rSellHint = document.getElementById('r_sellBillQtyHint');
   if (rSellHint) rSellHint.textContent = s ? `정산수량: ${sellBill.toLocaleString()} 건` : '정산수량: —';
   const rBuyHint = document.getElementById('r_buyBillQtyHint');
-  if (rBuyHint) rBuyHint.textContent = s ? `정산수량: ${buyBill.toLocaleString()} 건` : '정산수량: —';
+  if (rBuyHint) rBuyHint.textContent = s ? `인정수량: ${buyBill.toLocaleString()} 건` : '인정수량: —';
   const eu   = d > 0 ? d : u;
   const buyU = u ? Math.round(u * (1 - c / 100)) : 0;
   const rBuyEl = document.getElementById('r_buyUnit');
@@ -4568,7 +4568,7 @@ function calcEdit() {
   const eSellHint = document.getElementById('e_sellBillQtyHint');
   if (eSellHint) eSellHint.textContent = s ? `정산수량: ${sellBill.toLocaleString()} 건` : '정산수량: —';
   const eBuyHint = document.getElementById('e_buyBillQtyHint');
-  if (eBuyHint) eBuyHint.textContent = s ? `정산수량: ${buyBill.toLocaleString()} 건` : '정산수량: —';
+  if (eBuyHint) eBuyHint.textContent = s ? `인정수량: ${buyBill.toLocaleString()} 건` : '인정수량: —';
   const eu   = d > 0 ? d : u;
   const buyU = u ? Math.round(u * (1 - c / 100)) : 0;
   const eBuyEl = document.getElementById('e_buyUnit');
@@ -6270,7 +6270,7 @@ const CAMP_XLSX_HEADERS_BASIC = [
   '발송예약수량 *', '서비스수량', '서비스적용(광고주) *', '서비스적용(매체) *',
   '정산기준(광고주) *', '매출단가 *', '할인단가', '광고비(수동) *', '실청구(수동) *', '수수료율(%)',
   '정산기준(매체) *', '매입단가(수동) *', '매입액(수동) *',
-  '매출수익(수동) *', '대행(%)', '이익(수동) *',
+  '매출수익(수동) *', '대행료율(%)', '이익(수동) *',
   '타겟조건 *', '디타겟조건', '발송문구 *', '특기사항',
   '실발송수량 *', '클릭수 *', 'DB등록수', '클릭률(%) 자동계산', 'DB등록률(%) 자동계산',
 ];
@@ -6838,7 +6838,7 @@ async function downloadSettlementExcel() {
     { header: '매입액',        width: 14, numFmt: '#,##0' },
     { header: 'VAT포함(매입)', width: 15, numFmt: '#,##0' },
     { header: '정산율(%)',     width: 10, numFmt: '0.0' },
-    { header: '대행수수료%',   width: 12, numFmt: '0.0' },
+    { header: '대행료율(%)',   width: 12, numFmt: '0.0' },
     { header: '대행수수료',    width: 14, numFmt: '#,##0' },
     { header: '매출이익',      width: 14, numFmt: '#,##0' },
     { header: '매출이익율(%)', width: 13, numFmt: '0.0' },
@@ -6889,7 +6889,7 @@ async function downloadSettlementExcel() {
       r(_campAdcost(c)), r(a.amt ?? a.adc), r((a.amt ?? a.adc) + a.adcVat), r(+a.stlRate.toFixed(1)),
       c.media, MEDIA_DATA.find(x => x.company === c.media)?.invoiceTo || '',
       rb(c.buyUnit), rb(buyQty), rb(a.buyAmt), rb(a.buyAmt + a.buyVat), rb(+a.stlRate.toFixed(1)),
-      r(c.comm), r(a.agFee), r(a.prf), r(+a.prfRate.toFixed(1)),
+      r(c.agrate || 0), r(a.agFee), r(a.prf), r(+a.prfRate.toFixed(1)), // 대행료율 — 예전엔 c.comm(수수료율)이 잘못 들어갔음(정산 화면은 agrate)
       c.invoiceOut ? '발행' : '미발행',
       c.payIn      ? '완료' : '미완료',
       c.invoiceIn  ? '발행' : '미발행',
@@ -8878,10 +8878,10 @@ function _campWarnings(c) {
   const s = _stlAmt(c), w = [], M = v => _fmtMoney(v) + '원';
   const isDA = ['DA','IPTV'].includes(c.product);
   const comm = c.comm || 0, ag = c.agrate || 0;
-  if (ag >= 100)   w.push(`대행율이 ${ag}%예요`);
+  if (ag >= 100)   w.push(`대행료율이 ${ag}%예요`);
   const sl = SELLER_DATA.find(x => x.company === c.seller && (x.type === '대행사' || x.type === '랩사'));
   if (sl && sl.agrate && !ag)
-    w.push(`매출처(${c.seller}) 대행료율은 ${sl.agrate}%인데 이 캠페인 대행율은 0%예요`);
+    w.push(`매출처(${c.seller}) 대행료율은 ${sl.agrate}%인데 이 캠페인 대행료율은 0%예요`);
   if (comm >= 100) w.push(`수수료율이 ${comm}%예요`);
   if (isDA) {
     const auto = Math.round((c.daAdcost || 0) * (1 - comm / 100));
@@ -10015,7 +10015,7 @@ function renderStlCampaignView(data, container) {
         <th style="text-align:right;">매입액</th>
         <th style="text-align:right;">VAT포함</th>
         <th style="text-align:right;">정산율</th>
-        <th class="grp-pnl" style="text-align:center;">대행수수료%</th>
+        <th class="grp-pnl" style="text-align:center;">대행료율</th>
         <th style="text-align:right;">대행수수료</th>
         <th style="text-align:right;">매출이익</th>
         <th style="text-align:center;">매출이익율</th>
@@ -10170,7 +10170,7 @@ function renderStlGroupView(data, container, groupKey, groupLabel) {
         <th style="text-align:right;">매입액</th>
         <th style="text-align:right;">VAT포함</th>
         <th style="text-align:right;">정산율</th>
-        <th class="grp-pnl" style="text-align:center;">대행수수료%</th>
+        <th class="grp-pnl" style="text-align:center;">대행료율</th>
         <th style="text-align:right;">대행수수료</th>
         <th style="text-align:right;">매출이익</th>
         <th style="text-align:center;">매출이익율</th>
@@ -14977,7 +14977,7 @@ function renderKpiGrandTable() {
     </tr></thead>
     <tbody>
       <tr><td style="${tdL}">${_kpiTipLabel('실청구액 기준(대행수수료 차감 전)', '취급고', '7px 12px')}</td><td style="${tdAN}">${_fmtKpi(totTurn)}</td>${cols.map(c => actCell(c, turn)).join('')}</tr>
-      <tr><td style="${tdL}">${_kpiTipLabel('취급고 − 대행수수료(실청구액 × 대행%)', '매출', '7px 12px')}</td><td style="${tdAN}">${_fmtKpi(totAct)}</td>${cols.map(c => actCell(c)).join('')}</tr>
+      <tr><td style="${tdL}">${_kpiTipLabel('취급고 − 대행수수료(실청구액 × 대행료율)', '매출', '7px 12px')}</td><td style="${tdAN}">${_fmtKpi(totAct)}</td>${cols.map(c => actCell(c)).join('')}</tr>
       <tr><td style="${tdL}">${_kpiTipLabel('매출 목표입니다 — 월별로 입력한 값의 합', '매출 KPI', '7px 12px')}</td><td style="${tdAN}">${_fmtKpi(totTgt)}</td>${cols.map(tgtCell).join('')}</tr>
       <tr><td style="${tdL}">${_kpiTipLabel('매출 ÷ 매출 KPI로 자동 계산됩니다', 'KPI 달성률', '7px 12px')}</td><td style="${tdAC}">${_kpiRateHtml(totAct, totTgt)}</td>${cols.map(rateCell).join('')}</tr>
       <tr><td style="${tdL}">${_kpiTipLabel('각 브랜드에서 수기 입력된 광고주 월 KPI 달성률의 평균입니다 — 매출과는 무관', '광고주별 KPI 달성률(평균)', '7px 12px')}</td><td style="${tdAC}font-weight:600;">${totalAdvAvg == null ? nd : totalAdvAvg + '%'}</td>${cols.map(advRateCell).join('')}</tr>
@@ -15279,7 +15279,7 @@ function renderKpiOrgTable(targetId, orgFilterOverride) {
 
       const sumRows = [
         { label:_kpiTipLabel('실청구액 기준(대행수수료 차감 전)', '취급고', '7px 10px'), total:`<td style="${tdSVY}">${_fmtKpi(totBTurn)}</td>`, cells: cols.map(c => sActCell(c, bTurn)).join('') },
-        { label:_kpiTipLabel('취급고 − 대행수수료(실청구액 × 대행%)', '매출', '7px 10px'), total:`<td style="${tdSVY}">${_fmtKpi(totBAct)}</td>`,  cells: cols.map(c => sActCell(c)).join('') },
+        { label:_kpiTipLabel('취급고 − 대행수수료(실청구액 × 대행료율)', '매출', '7px 10px'), total:`<td style="${tdSVY}">${_fmtKpi(totBAct)}</td>`,  cells: cols.map(c => sActCell(c)).join('') },
         { label:_kpiTipLabel('매출 목표입니다 — 월별로 입력한 값의 합', '매출 KPI', '7px 10px'), total:`<td style="${tdSVY}">${_fmtKpi(totBTgt)}</td>`,               cells: cols.map(sTgtCell).join('') },
         { label:_kpiTipLabel('매출 ÷ 매출 KPI로 자동 계산됩니다', '매출 KPI 달성률', '7px 10px'),                 total:`<td style="${tdSCY}">${_kpiRateHtml(totBAct,totBTgt)}</td>`,  cells: cols.map(sRateCell).join('') },
         { label:_kpiTipLabel('각 브랜드에서 수기 입력된 광고주 월 KPI 달성률의 평균입니다 — 매출과는 무관', '광고주별 KPI 달성률(평균)', '7px 10px'),  total:`<td style="${tdSCY}">${_kpiRateNumHtml(totBClientRate)}</td>`, cells: cols.map(sClientRateCell).join('') },
@@ -15366,7 +15366,7 @@ function renderKpiOrgTable(targetId, orgFilterOverride) {
       // 두고 렌더링에서만 뺐다(2026-08-28, 나중에 다시 보여줄 수도 있어 삭제하지 않음).
       const rows = [
         { label:_kpiTipLabel('실청구액 기준(대행수수료 차감 전)', '취급고', '7px 10px'), total:`<td style="${tdAN}">${_fmtKpi(totTurn)}</td>`, cells: cols.map(c => actCell(c, turns)).join('') },
-        { label:_kpiTipLabel('취급고 − 대행수수료(실청구액 × 대행%)', '매출', '7px 10px'), total:`<td style="${tdAN}">${_fmtKpi(totAct)}</td>`,  cells: cols.map(c => actCell(c)).join('') },
+        { label:_kpiTipLabel('취급고 − 대행수수료(실청구액 × 대행료율)', '매출', '7px 10px'), total:`<td style="${tdAN}">${_fmtKpi(totAct)}</td>`,  cells: cols.map(c => actCell(c)).join('') },
         { label:_kpiTipLabel('매출 목표입니다 — 월별로 입력한 값의 합', '매출 KPI', '7px 10px'),        total:`<td style="${tdAN}">${_fmtKpi(totTgt)}</td>`,          cells: cols.map(tgtCell).join('') },
         { label:_kpiTipLabel('매출 ÷ 매출 KPI로 자동 계산됩니다', '매출 KPI 달성률', '7px 10px'),          total:`<td style="${tdAC}">${_kpiRateHtml(totAct,totTgt)}</td>`, cells: cols.map(c=>rateCell(c,acts,tgts)).join('') },
         { label:_kpiTipLabel('각 브랜드에서 수기 입력된 광고주 월 KPI 달성률의 평균입니다 — 매출과는 무관', '광고주별 KPI 달성률(평균)', '7px 10px'), total:`<td style="${tdAC}">${_kpiRateNumHtml(totTClientRate)}</td>`, cells: cols.map(tClientRateCell).join('') },

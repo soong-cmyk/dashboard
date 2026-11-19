@@ -706,7 +706,7 @@
                   <div style="font-size:10px;font-weight:700;color:var(--text2);margin-bottom:8px;letter-spacing:.04em;">매입</div>
                   <div class="amount-flow">
                     <div class="a-row"><span class="a-lbl">정산기준</span><span class="a-val" id="dBuyBillBaseVal">—</span></div>
-                    <div class="a-row"><span class="a-lbl">정산수량</span><span class="a-val f-mono" id="dBuyBillQty">—</span></div>
+                    <div class="a-row"><span class="a-lbl">인정수량</span><span class="a-val f-mono" id="dBuyBillQty">—</span></div>
                     <div class="a-row"><span class="a-lbl">매입단가</span><span class="a-val" id="dBuyUnit">—</span></div>
                     <div class="a-row result"><span class="a-lbl">매입액 <span style="font-size:10px;font-weight:400;color:var(--text3);" id="dBuyBillBaseLbl"></span></span><span class="a-val" id="dBuyAmt">—</span></div>
                   </div>
@@ -1043,7 +1043,7 @@
                   <input type="number" class="form-input auto" id="e_da_rev" placeholder="자동계산" oninput="this.dataset.manual='1';calcDAEdit()" onblur="if(!this.value){delete this.dataset.manual;calcDAEdit();}">
                   <span class="form-hint">광고비 × 수수료율 (직접 입력 시 고정)</span>
                 </div>
-                <div class="fg"><label class="form-label">대행 (%)</label>
+                <div class="fg"><label class="form-label">대행료율 (%)</label>
                   <input type="number" class="form-input" id="e_da_agrate" oninput="calcDAEdit()">
                 </div>
                 <div class="fg full"><label class="form-label">이익</label>
@@ -1122,7 +1122,7 @@
                   <input type="number" class="form-input auto" id="e_cpa_rev" placeholder="자동계산" oninput="this.dataset.manual='1';calcCPAEdit()" onblur="if(!this.value){delete this.dataset.manual;calcCPAEdit();}">
                   <span class="form-hint">광고비 × 수수료율 (직접 입력 시 고정)</span>
                 </div>
-                <div class="fg"><label class="form-label">대행 (%)</label>
+                <div class="fg"><label class="form-label">대행료율 (%)</label>
                   <input type="number" class="form-input" id="e_cpa_agrate" oninput="calcCPAEdit()">
                 </div>
                 <div class="fg full"><label class="form-label">이익</label>
@@ -1221,7 +1221,7 @@
                     <option value="actual">실발송수량 기준</option>
                     <option value="sched">발송예약수량 기준</option>
                   </select>
-                  <span class="form-hint" id="e_buyBillQtyHint">정산수량: —</span>
+                  <span class="form-hint" id="e_buyBillQtyHint">인정수량: —</span>
                 </div>
                 <div class="fg"><label class="form-label">매입단가 (원)</label>
                   <input type="number" step="0.1" class="form-input" id="e_buyUnit" placeholder="자동계산"
@@ -1231,7 +1231,7 @@
                 <div class="fg"><label class="form-label">매입액</label>
                   <input type="number" class="form-input" id="e_buyAmt" placeholder="자동계산"
                     oninput="this.dataset.manual='1';calcEdit()" onblur="if(!this.value){delete this.dataset.manual;calcEdit();}">
-                  <span class="form-hint">매입단가 × 정산수량 (직접 입력 시 고정)</span>
+                  <span class="form-hint">매입단가 × 인정수량 (직접 입력 시 고정)</span>
                 </div>
 
                 <!-- 손익 섹션 구분선 -->
@@ -1242,7 +1242,7 @@
                     oninput="this.dataset.manual='1';calcEdit()" onblur="if(!this.value){delete this.dataset.manual;calcEdit();}">
                   <span class="form-hint">광고비 − 매입액 (직접 입력 시 고정)</span>
                 </div>
-                <div class="fg"><label class="form-label">대행 (%)</label>
+                <div class="fg"><label class="form-label">대행료율 (%)</label>
                   <input type="number" class="form-input" id="e_agrate" oninput="calcEdit()">
                 </div>
                 <div class="fg"><label class="form-label">이익</label>
@@ -3055,7 +3055,7 @@
                 <input type="number" class="form-input auto" id="r_da_rev" placeholder="자동계산" oninput="this.dataset.manual='1';calcDA()" onblur="if(!this.value){delete this.dataset.manual;calcDA();}">
                 <span class="form-hint">광고비 × 수수료율 (직접 입력 시 고정)</span>
               </div>
-              <div class="fg"><label class="form-label">대행 (%)</label>
+              <div class="fg"><label class="form-label">대행료율 (%)</label>
                 <input type="number" class="form-input" id="r_da_agrate" oninput="calcDA()">
               </div>
               <div class="fg full"><label class="form-label">이익</label>
@@ -3107,7 +3107,7 @@
                 <input type="number" class="form-input auto" id="r_cpa_rev" placeholder="자동계산" oninput="this.dataset.manual='1';calcCPA()" onblur="if(!this.value){delete this.dataset.manual;calcCPA();}">
                 <span class="form-hint">광고비 × 수수료율 (직접 입력 시 고정)</span>
               </div>
-              <div class="fg"><label class="form-label">대행 (%)</label>
+              <div class="fg"><label class="form-label">대행료율 (%)</label>
                 <input type="number" class="form-input" id="r_cpa_agrate" oninput="calcCPA()">
               </div>
               <div class="fg full"><label class="form-label">이익</label>
@@ -3193,7 +3193,7 @@
                   <option value="actual">실발송수량 기준</option>
                   <option value="sched">발송예약수량 기준</option>
                 </select>
-                <span class="form-hint" id="r_buyBillQtyHint">정산수량: —</span>
+                <span class="form-hint" id="r_buyBillQtyHint">인정수량: —</span>
               </div>
               <div class="fg"><label class="form-label">매입단가 (원)</label>
                 <input type="number" step="0.1" class="form-input" id="r_buyUnit" placeholder="자동계산"
@@ -3202,7 +3202,7 @@
               <div class="fg"><label class="form-label">매입액</label>
                 <input type="number" class="form-input" id="r_buyAmt" placeholder="자동계산"
                   oninput="this.dataset.manual='1';calcReg()" onblur="if(!this.value){delete this.dataset.manual;calcReg();}">
-                <span class="form-hint">매입단가 × 정산수량 (직접 입력 시 고정)</span></div>
+                <span class="form-hint">매입단가 × 인정수량 (직접 입력 시 고정)</span></div>
 
               <!-- 손익 -->
               <div class="form-section-lbl">손익</div>
@@ -3210,7 +3210,7 @@
                 <input type="number" class="form-input" id="r_rev" placeholder="자동계산"
                   oninput="this.dataset.manual='1';calcReg()" onblur="if(!this.value){delete this.dataset.manual;calcReg();}">
                 <span class="form-hint">광고비 − 매입액 (직접 입력 시 고정)</span></div>
-              <div class="fg"><label class="form-label">대행 (%)</label>
+              <div class="fg"><label class="form-label">대행료율 (%)</label>
                 <input type="number" class="form-input" id="r_agrate" oninput="calcReg()"></div>
               <div class="fg"><label class="form-label">이익</label>
                 <input type="number" class="form-input" id="r_profit" placeholder="자동계산"

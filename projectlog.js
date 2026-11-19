@@ -6833,7 +6833,7 @@ function _plGBrandMonthlyHtml(company, brandKey, brandLabel, year, opts) {
         </tr>
         <tr>
           ${infoCells[1]}
-          <td style="${tdLbl}" ${_tip('취급고 − 대행수수료(실청구액 × 대행%)입니다')}>매출</td>
+          <td style="${tdLbl}" ${_tip('취급고 − 대행수수료(실청구액 × 대행료율)입니다')}>매출</td>
           ${cell(tdYr, 'net', '', _fmtKpi(totalNet))}
           ${months.map(m => cell(tdVal, 'net', m.ym, _fmtKpi(m.net))).join('')}
         </tr>
