@@ -3582,6 +3582,54 @@ function onRegProductChange() {
 }
 
 
+// ══════════════════════════════════════════
+// 연도 선택지 공통 규칙 (2026-11-19 사용자 결정): 2025년 ~ (올해+1)년.
+// 해가 바뀌면 자동으로 뒤로 늘어난다(2027년이 되면 2025~2028). 예외: KPI 목표 등록/수정(_kiYearOptions)은 2026년부터(별도 결정).
+// ⚠️ 저장된 값이 범위 밖(예: 2024년 캠페인·지급내역 수정)이면 그 연도를 선택지에 끼워 넣는다(_setYearSel) —
+//    안 그러면 select 값이 빈칸이 되고, 그대로 저장하면 날짜가 '-10-01'처럼 깨진다.
+// ══════════════════════════════════════════
+const YEAR_OPT_FROM = 2025;
+function _yearOptRange(extra) {
+  const to = new Date().getFullYear() + 1;
+  const ys = new Set();
+  for (let y = YEAR_OPT_FROM; y <= to; y++) ys.add(y);
+  (extra || []).forEach(y => { if (+y) ys.add(+y); });   // 범위 밖이어도 지금 선택된 값은 유지
+  return [...ys].sort((a, b) => a - b);
+}
+// select의 연도 옵션을 규칙대로 다시 만든다. 값이 ''인 옵션(연도 전체)은 맨 앞에 유지, 현재 값 유지.
+// 표시 형식('2026' / '2026년')은 기존 옵션을 따라간다(suffix 지정 시 그것).
+function _fillYearSelect(sel, suffix) {
+  if (!sel) return;
+  const opts = [...sel.options];
+  const blank = opts.find(o => o.value === '');
+  const sfx = suffix != null ? suffix : (opts.some(o => o.value && /년$/.test(o.textContent)) ? '년' : '');
+  const cur = sel.value;
+  sel.innerHTML = '';
+  if (blank) sel.appendChild(blank);
+  _yearOptRange(cur ? [cur] : []).forEach(y => { const o = document.createElement('option'); o.value = String(y); o.textContent = y + sfx; sel.appendChild(o); });
+  sel.value = cur;
+}
+// 연도 select에 값 넣기 — 선택지에 없으면 그 연도를 정렬 위치에 끼워 넣고 선택
+function _setYearSel(sel, y) {
+  if (!sel || !y) return;
+  y = String(y);
+  if (![...sel.options].some(o => o.value === y)) {
+    const sfx = [...sel.options].some(o => o.value && /년$/.test(o.textContent)) ? '년' : '';
+    const o = document.createElement('option'); o.value = y; o.textContent = y + sfx;
+    const after = [...sel.options].find(x => x.value && +x.value > +y);
+    sel.insertBefore(o, after || null);
+  }
+  sel.value = y;
+}
+// index.html의 연도 select들(옵션 비어 있음)을 규칙대로 채운다 — 스크립트는 body 끝에서 로드되므로 요소가 이미 있음.
+// 표시 형식은 예전 그대로: 필터는 '2026', 캠페인 날짜(DA·CPA·퍼미션콜)는 '2026년'
+['stl-year', 'pay-year', 'tax-year', 'perf-f-year', 'pr-year'].forEach(id => _fillYearSelect(document.getElementById(id), ''));
+['e_da_year', 'e_da_eyear', 'r_da_year', 'r_da_eyear'].forEach(id => {
+  const el = document.getElementById(id);
+  _fillYearSelect(el, '년');
+  if (el && !el.value) el.value = String(new Date().getFullYear());   // 예전 HTML 기본 선택(올해)과 같게
+});
+
 function _populateCpsMonthSelects(prefix) {
   const now = new Date();
   const curY = now.getFullYear();
@@ -3590,10 +3638,10 @@ function _populateCpsMonthSelects(prefix) {
     const yEl = document.getElementById(`${prefix}_cps_${type}_year`);
     const mEl = document.getElementById(`${prefix}_cps_${type}_month`);
     if (yEl && !yEl.options.length) {
-      for (let y = curY - 1; y <= curY + 1; y++) {
+      _yearOptRange().forEach(y => {
         const o = document.createElement('option'); o.value = String(y); o.textContent = y + '년';
         yEl.appendChild(o);
-      }
+      });
       yEl.value = String(curY);
     }
     if (mEl && !mEl.options.length) {
@@ -3849,8 +3897,7 @@ function _daSyncEndToStartMonth(p) {
 function _daStlFill(p) {
   const yEl = document.getElementById(`${p}_da_stl_year`), mEl = document.getElementById(`${p}_da_stl_month`);
   if (yEl && !yEl.options.length) {
-    const curY = new Date().getFullYear();
-    for (let y = 2024; y <= curY + 2; y++) { const o = document.createElement('option'); o.value = String(y); o.textContent = y + '년'; yEl.appendChild(o); }
+    _yearOptRange().forEach(y => { const o = document.createElement('option'); o.value = String(y); o.textContent = y + '년'; yEl.appendChild(o); });
   }
   if (mEl && !mEl.options.length) {
     for (let m = 1; m <= 12; m++) { const o = document.createElement('option'); o.value = String(m).padStart(2, '0'); o.textContent = m + '월'; mEl.appendChild(o); }
@@ -3860,7 +3907,7 @@ function _daStlSet(p, ym, manual) {
   _daStlFill(p);
   const [y, m] = (ym || '').split('-');
   const yEl = document.getElementById(`${p}_da_stl_year`), mEl = document.getElementById(`${p}_da_stl_month`);
-  if (yEl && y) yEl.value = y;
+  if (yEl && y) _setYearSel(yEl, y);
   if (mEl && m) mEl.value = m;
   const wrap = document.getElementById(`${p}_da_stl_wrap`);
   if (wrap) { if (manual) wrap.dataset.manual = '1'; else delete wrap.dataset.manual; }
@@ -4299,7 +4346,7 @@ function openCopyCampaign() {
     _populateCpsMonthSelects('r');
     // 집행월
     const execParts = (c.date || '').split('-');
-    _set('r_cps_exec_year',  execParts[0] || '');
+    if (execParts[0]) _setYearSel(document.getElementById('r_cps_exec_year'), execParts[0]); else _set('r_cps_exec_year', '');
     _set('r_cps_exec_month', execParts[1] || '');
     // 정산월은 복사하지 않음 (새 캠페인이므로 새로 입력)
     _set('r_cps_stl_year',  '');
@@ -4422,14 +4469,14 @@ function openEdit() {
     const eDAYear  = document.getElementById('e_da_year');
     const eDAMonth = document.getElementById('e_da_month');
     const eDADay   = document.getElementById('e_da_day');
-    if (eDAYear  && dateParts[0]) eDAYear.value  = dateParts[0];
+    if (eDAYear  && dateParts[0]) _setYearSel(eDAYear, dateParts[0]);   // 범위 밖 연도(예: 2024)도 끼워 넣어 빈칸 저장 방지
     if (eDAMonth && dateParts[1]) eDAMonth.value = dateParts[1];
     if (eDADay   && dateParts[2]) eDADay.value   = dateParts[2].split(' ')[0].padStart(2,'0');
     const endParts = (c.dateEnd || '').split('-');
     const eDAEYear  = document.getElementById('e_da_eyear');
     const eDAEMonth = document.getElementById('e_da_emonth');
     const eDAEDay   = document.getElementById('e_da_eday');
-    if (eDAEYear  && endParts[0]) eDAEYear.value  = endParts[0];
+    if (eDAEYear  && endParts[0]) _setYearSel(eDAEYear, endParts[0]);
     if (eDAEMonth && endParts[1]) eDAEMonth.value = endParts[1];
     if (eDAEDay   && endParts[2]) eDAEDay.value   = endParts[2].padStart(2,'0');
     const setEl = (id, val) => { const el = document.getElementById(id); if (el) el.value = val ?? ''; };
@@ -4460,7 +4507,7 @@ function openEdit() {
     const dateParts = (c.date || '').split('-');
     const eDAYear  = document.getElementById('e_da_year');
     const eDAMonth = document.getElementById('e_da_month');
-    if (eDAYear  && dateParts[0]) eDAYear.value  = dateParts[0];
+    if (eDAYear  && dateParts[0]) _setYearSel(eDAYear, dateParts[0]);   // 범위 밖 연도(예: 2024)도 끼워 넣어 빈칸 저장 방지
     if (eDAMonth && dateParts[1]) eDAMonth.value = dateParts[1];
     const setEl = (id, val) => { const el = document.getElementById(id); if (el) el.value = val ?? ''; };
     setEl('e_pc_adv_unit', c.pcAdvUnit || '');
@@ -4474,14 +4521,14 @@ function openEdit() {
     const eDAYear  = document.getElementById('e_da_year');
     const eDAMonth = document.getElementById('e_da_month');
     const eDADay   = document.getElementById('e_da_day');
-    if (eDAYear  && dateParts[0]) eDAYear.value  = dateParts[0];
+    if (eDAYear  && dateParts[0]) _setYearSel(eDAYear, dateParts[0]);   // 범위 밖 연도(예: 2024)도 끼워 넣어 빈칸 저장 방지
     if (eDAMonth && dateParts[1]) eDAMonth.value = dateParts[1];
     if (eDADay   && dateParts[2]) eDADay.value   = dateParts[2].split(' ')[0].padStart(2,'0');
     const endParts = (c.dateEnd || '').split('-');
     const eDAEYear  = document.getElementById('e_da_eyear');
     const eDAEMonth = document.getElementById('e_da_emonth');
     const eDAEDay   = document.getElementById('e_da_eday');
-    if (eDAEYear  && endParts[0]) eDAEYear.value  = endParts[0];
+    if (eDAEYear  && endParts[0]) _setYearSel(eDAEYear, endParts[0]);
     if (eDAEMonth && endParts[1]) eDAEMonth.value = endParts[1];
     if (eDAEDay   && endParts[2]) eDAEDay.value   = endParts[2].padStart(2,'0');
     const setEl = (id, val) => { const el = document.getElementById(id); if (el) el.value = val ?? ''; };
@@ -4511,11 +4558,11 @@ function openEdit() {
     const dateParts = (c.date || '').split('-');
     const setEl = (id, val) => { const el = document.getElementById(id); if (el) el.value = val ?? ''; };
     // 집행월 (e_cps_exec_year/month)
-    setEl('e_cps_exec_year',  dateParts[0] || '');
+    if (dateParts[0]) _setYearSel(document.getElementById('e_cps_exec_year'), dateParts[0]); else setEl('e_cps_exec_year', '');
     setEl('e_cps_exec_month', dateParts[1] || '');
     // 정산월 (e_cps_stl_year/month)
     const stlParts = (c.stlMonth || '').split('-');
-    setEl('e_cps_stl_year',  stlParts[0] || '');
+    if (stlParts[0]) _setYearSel(document.getElementById('e_cps_stl_year'), stlParts[0]); else setEl('e_cps_stl_year', '');
     setEl('e_cps_stl_month', stlParts[1] || '');
     setEl('e_cps_final_sales', c.cpsFinalSales || '');
     setEl('e_cps_total_comm',  c.cpsTotalComm  || '');
@@ -7438,7 +7485,8 @@ function renderMonthly() {
   const curMonth = String(now.getMonth() + 1).padStart(2, '0');
   // DATA는 windowing(최근 범위만 로드)되므로, 연도 목록은 DATA가 아니라 별도 인덱스(_campKnownYears)에서
   // 가져온다 — 아직 인덱스 문서가 도착 전이면 최소한 올해는 선택 가능하도록 폴백.
-  const years = (_campKnownYears.length ? _campKnownYears.map(String) : [curYear]);
+  // 연도 선택지 공통 규칙(2025~올해+1, _yearOptRange). 예전엔 데이터 있는 연도(_campKnownYears)만 보여줬음
+  const years = _yearOptRange().map(String);
   if (yearSel.options.length === 0) {
     years.forEach(y => { const o = document.createElement('option'); o.value=y; o.textContent=y+'년'; yearSel.appendChild(o); });
     yearSel.value = years.includes(curYear) ? curYear : years[years.length-1];
@@ -8556,7 +8604,7 @@ function openPaymentReg(idx) {
   // 연/월 셀렉트: 기존 period(YYYY-MM)에서 추출, 없으면 현재 연-월
   const now = new Date();
   const periodMatch = (d.period || '').match(/^(\d{4})-(\d{2})/);
-  document.getElementById('pr-year').value  = periodMatch ? periodMatch[1] : String(now.getFullYear());
+  _setYearSel(document.getElementById('pr-year'), periodMatch ? periodMatch[1] : String(now.getFullYear()));   // 범위 밖 지급월도 끼워 넣음
   document.getElementById('pr-month').value = periodMatch ? periodMatch[2] : String(now.getMonth()+1).padStart(2,'0');
   document.getElementById('pr-cat').value     = p.cat;
   document.getElementById('pr-media').value   = p.media;
@@ -11367,7 +11415,7 @@ function _taxJumpToGroup(gid) {
       // 나머지(월/담당자/광고주/퀵필터)는 전부 해제한다.
       const yearMatch = (rep.month || '').match(/(\d{4})년/);
       const yearSel = document.getElementById('tax-year');
-      if (yearMatch && yearSel) yearSel.value = yearMatch[1];
+      if (yearMatch && yearSel) _setYearSel(yearSel, yearMatch[1]);   // 범위 밖 연도 건도 바로가기 되게
       const monthSel = document.getElementById('tax-month'); if (monthSel) monthSel.value = '';
       const mgrSel = document.getElementById('tax-fManager'); if (mgrSel) mgrSel.value = '';
       const compInp = document.getElementById('tax-fCompany'); if (compInp) compInp.value = '';
@@ -11913,7 +11961,7 @@ function taxManualAddRow(rowData) {
   const year = rowData?.year || (rowData?.month ? parseInt((rowData.month.match(/(\d{4})년/) || [])[1]) : now.getFullYear());
   const mon  = rowData?.mon  || (rowData?.month ? parseInt((rowData.month.match(/(\d+)월/)   || [])[1]) : now.getMonth() + 1);
   const curY = now.getFullYear();
-  const yearOpts = [curY - 2, curY - 1, curY, curY + 1].map(y =>
+  const yearOpts = _yearOptRange([year]).map(y =>   // 연도 공통 규칙 + 이 행의 연도
     `<option value="${y}" ${y === year ? 'selected' : ''}>${y}년</option>`).join('');
   const monOpts = Array.from({length: 12}, (_, i) => {
     const m = i + 1;
@@ -12328,7 +12376,7 @@ function taxGenNext() {
       // 말일로 맞춘다(2026-09-10, 사용자 요청 — 배치 처리 시점과 실제 청구월이 다를 수 있어서).
       const groupIssDefault = _taxMonthEndStr(repYear, repMon);
       const _curY = _rn.getFullYear();
-      const _yearOpts = [_curY-2,_curY-1,_curY,_curY+1].map(y=>`<option value="${y}" ${y===repYear?'selected':''}>${y}년</option>`).join('');
+      const _yearOpts = _yearOptRange([repYear]).map(y=>`<option value="${y}" ${y===repYear?'selected':''}>${y}년</option>`).join('');
       const _monOpts  = Array.from({length:12},(_,i)=>{const m=i+1;return `<option value="${m}" ${m===repMon?'selected':''}>${m}월</option>`;}).join('');
 
       // 캠페인 행 — 공급가액 읽기전용, 담당자 자동채움
@@ -12468,7 +12516,7 @@ function taxGenManualAddRow(gi, repYear, repMon) {
   const curY = now.getFullYear();
   const y = repYear || curY;
   const m = repMon  || now.getMonth() + 1;
-  const yearOpts = [curY-2,curY-1,curY,curY+1].map(yr=>`<option value="${yr}" ${yr===y?'selected':''}>${yr}년</option>`).join('');
+  const yearOpts = _yearOptRange([y]).map(yr=>`<option value="${yr}" ${yr===y?'selected':''}>${yr}년</option>`).join('');
   const monOpts  = Array.from({length:12},(_,i)=>{const mo=i+1;return `<option value="${mo}" ${mo===m?'selected':''}>${mo}월</option>`;}).join('');
   const tbody = document.getElementById(`tax-gen-manual-rows-${gi}`);
   if (!tbody) return;
@@ -12698,7 +12746,7 @@ function taxEditGroup(gid) {
     const mStr = t.month || '';
     const ry   = parseInt((mStr.match(/(\d{4})년/)||[])[1]) || curY;
     const rm   = parseInt((mStr.match(/(\d+)월/)  ||[])[1]) || curM;
-    const yearOpts = [curY-2,curY-1,curY,curY+1].map(y=>`<option value="${y}" ${y===ry?'selected':''}>${y}년</option>`).join('');
+    const yearOpts = _yearOptRange([ry]).map(y=>`<option value="${y}" ${y===ry?'selected':''}>${y}년</option>`).join('');
     const monOpts  = Array.from({length:12},(_,i)=>{const m=i+1;return `<option value="${m}" ${m===rm?'selected':''}>${m}월</option>`;}).join('');
     const supply = t.supplyAmt || 0;
     return `<tr class="tax-gen-manual-row" data-tid="${t.id}" data-supply="${supply}">
@@ -14749,12 +14797,11 @@ function renderKpiOrgSalesStep2List() {
   }).join('');
 }
 
-// 캠페인 데이터가 있는 연도(_campKnownYears, campaignYears 인덱스) + 올해/내년은 항상 포함 —
-// 데이터가 아직 없는 내년 목표를 KPI 등록/수정에서 미리 입력해두는 워크플로가 막히지 않게.
+// KPI 화면 연도 — 공통 규칙(2025~올해+1). 내년은 항상 포함되므로
+// 데이터가 아직 없는 내년 목표를 KPI 등록/수정에서 미리 입력해두는 워크플로가 막히지 않는다.
 function _kpiYearOptions() {
-  const cy = new Date().getFullYear();
-  const years = new Set([...(_campKnownYears || []), cy, cy + 1]);
-  if (_kpiYear) years.add(+_kpiYear);
+  // 연도 선택지 공통 규칙(2025~올해+1, _yearOptRange) + 지금 보고 있는 연도. 내년 목표 미리 입력 워크플로는 그대로 가능
+  const years = _yearOptRange(_kpiYear ? [_kpiYear] : []);
   return [...years].sort((a, b) => b - a).map(y =>
     `<option value="${y}"${String(y) === _kpiYear ? ' selected' : ''}>${y}년</option>`
   ).join('');

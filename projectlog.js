@@ -6510,9 +6510,8 @@ function _plGBrandDetailRow(company, brandKey, brandLabel, year, colspan) {
   </tr>`;
 }
 function _plGYearOptions() {
-  const cur = new Date().getFullYear();
-  const years = [cur - 2, cur - 1, cur, cur + 1];
-  return years.map(y => `<option value="${y}" ${String(y) === _plGState.year ? 'selected' : ''}>${y}년</option>`).join('');
+  const years = _yearOptRange(_plGState.year ? [_plGState.year] : []);   // 연도 공통 규칙(2025~올해+1, script.js) + 보고 있는 연도
+  return years.map(y => `<option value="${y}" ${String(y) === String(_plGState.year) ? 'selected' : ''}>${y}년</option>`).join('');
 }
 function _plGYearChange(y) { _plGState.year = y; _plGRenderAnnual(); }
 
@@ -6629,8 +6628,7 @@ function _plBuildGoalModalShell() {
   document.body.appendChild(overlay);
 }
 function _plGoalYearOptions() {
-  const cur = new Date().getFullYear();
-  const years = [cur - 2, cur - 1, cur, cur + 1, cur + 2];
+  const years = _yearOptRange(_plGoalModalYear ? [_plGoalModalYear] : []);   // 연도 공통 규칙(2025~올해+1, script.js) + 선택 연도
   return years.map(y => `<option value="${y}" ${String(y) === String(_plGoalModalYear) ? 'selected' : ''}>${y}년</option>`).join('');
 }
 function plOpenGoalModal() {
@@ -6974,8 +6972,7 @@ function _plBuildMonthlyGoalModalShell() {
   document.body.appendChild(overlay);
 }
 function _plMonthlyGoalYearOptions() {
-  const cur = new Date().getFullYear();
-  const years = [cur - 2, cur - 1, cur, cur + 1];
+  const years = _yearOptRange(_plMonthlyGoalModalYear ? [_plMonthlyGoalModalYear] : []);   // 연도 공통 규칙(2025~올해+1, script.js) + 선택 연도
   return years.map(y => `<option value="${y}" ${String(y) === String(_plMonthlyGoalModalYear) ? 'selected' : ''}>${y}년</option>`).join('');
 }
 function _plMonthlyGoalYearChange(y) {
