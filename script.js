@@ -105,6 +105,7 @@ let _perfProfitSort = { key: 'prf', dir: -1 }; // 광고주 수익성 정렬
 let _perfProfitRowsShown = []; // 수익성: 현재 렌더된 정렬 행(드릴다운 조회용)
 let _perfMRCat = '';  // 매체 추천: 선택 카테고리('' = 전체)
 let _perfMRSort = { key: 'ctr', dir: -1 };
+let _perfMRGroup = '문자'; // 매체 추천: 상품군('문자'|'DA'|'CPA') — 상품마다 발송/노출 뜻과 CTR 수준이 달라 섞지 않음
 let _perfMRRowsShown = []; // 매체 추천: 현재 렌더된 정렬 행(드릴다운 조회용)
 let _perfMPSort = { key: 'prf', dir: -1 }; // 매체 수익성 정렬
 let _perfMPRowsShown = []; // 매체 수익성: 현재 렌더된 정렬 행(드릴다운 조회용)
@@ -15893,7 +15894,8 @@ function perfSwitchTab(tab, fromPop, initial) {
   if (timeSubEl) timeSubEl.style.display = tab === 'time'   ? 'flex' : 'none';
   // 상단 '문자 기준' 안내는 히스토리 탭(CPA·DA 포함)에선 숨긴다
   const noteEl = document.getElementById('perf-f-note');
-  if (noteEl) noteEl.style.display = (tab === 'history' || tab === 'dataqa' || tab === 'profit' || tab === 'mprofit') ? 'none' : '';
+  // 매체 추천은 탭 안 상품군 선택이 기준을 보여주므로 숨김(DA·CPA 선택 시 '문자 기준' 표시가 틀리게 됨)
+  if (noteEl) noteEl.style.display = (tab === 'history' || tab === 'dataqa' || tab === 'profit' || tab === 'mprofit' || tab === 'mrank') ? 'none' : '';
   // 사용자가 '광고주 히스토리' 탭을 직접 누르면 필터 초기화(처음 진입·뒤로가기 복원은 제외)
   if (tab === 'history' && !fromPop && !initial) _perfApplyHistoryState(null);
   if (tab === 'matrix')  renderPerfMatrix();
@@ -16522,32 +16524,58 @@ function perfMPExcel() {
 // ══════════════════════════════════════════
 // 매체 추천/랭킹: 카테고리 선택 → 매체별 CTR·전환율·CPA·취급고 랭킹 + 최고 매체 뱃지
 // ══════════════════════════════════════════
+// 상품군 — 문자=문자 발송 상품(_mlyIsSend: DA·IPTV·CPA·CPS·퍼미션콜 제외), DA=DA·IPTV(노출=daImp), CPA(노출=c.actual)
+const _PERF_MR_GROUPS = [
+  { key: '문자', label: '문자', reach: '실발송', test: c => _mlyIsSend(c) },
+  { key: 'DA',   label: 'DA·IPTV', reach: '노출', test: c => c.product === 'DA' || c.product === 'IPTV' },
+  { key: 'CPA',  label: 'CPA', reach: '노출', test: c => c.product === 'CPA' },
+];
+function _perfMRGroupDef() { return _PERF_MR_GROUPS.find(g => g.key === _perfMRGroup) || _PERF_MR_GROUPS[0]; }
+// 매체 추천 대상: 성과(발송·노출/클릭/전환) 중 하나라도 있는 캠페인 중 선택 상품군만 — CPA처럼 CTR 없는 건도 CPA 상품군에서 전환율·CPA로 랭킹
+function _perfMRData() {
+  const grp = _perfMRGroupDef();
+  return _perfBaseData({ includeAll: true }).filter(c => {
+    if (!grp.test(c)) return false;
+    const m = _perfMetrics(c); return m.reach != null || m.clicks != null || m.conv != null;
+  });
+}
+
 function renderPerfMediaRank() {
   const container = document.getElementById('perf-view-mrank');
   if (!container) return;
-  // 성과(발송·노출/클릭/전환) 중 하나라도 있으면 포함 — CPA처럼 CTR 없는 건도 전환율·CPA로 랭킹에 반영
-  const data = _perfBaseData({ includeAll: true }).filter(c => { const m = _perfMetrics(c); return m.reach != null || m.clicks != null || m.conv != null; });
-  if (!data.length) { container.innerHTML = '<div style="padding:48px;text-align:center;color:var(--text3);font-size:13px;">성과 입력된 캠페인이 없습니다.</div>'; return; }
+  const grp = _perfMRGroupDef();
+  const grpBtns = _PERF_MR_GROUPS.map(g => {
+    const on = g.key === grp.key;
+    return `<button onclick="_perfMRGroup='${g.key}';renderPerfMediaRank()" style="padding:4px 14px;border-radius:20px;font-size:12px;font-weight:600;cursor:pointer;border:1px solid ${on ? 'var(--accent)' : 'var(--border)'};background:${on ? 'var(--accent)' : 'transparent'};color:${on ? '#fff' : 'var(--text2)'};">${g.label}</button>`;
+  }).join('');
+  const grpBar = `<span style="font-size:12px;font-weight:600;">상품군</span><div style="display:flex;gap:6px;">${grpBtns}</div>`;
+  const data = _perfMRData();
+  if (!data.length) { container.innerHTML = `<div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;">${grpBar}</div><div style="padding:48px;text-align:center;color:var(--text3);font-size:13px;">${grp.label} 상품군에 성과 입력된 캠페인이 없습니다.</div>`; return; }
   const cats = [...new Set(data.map(c => _getCat(c)).filter(Boolean))].sort();
   const cat = _perfMRCat && cats.includes(_perfMRCat) ? _perfMRCat : '';
   const scope = cat ? data.filter(c => _getCat(c) === cat) : data;
 
+  // 비율은 '분자·분모가 둘 다 입력된 캠페인끼리만' 계산 — 미입력을 0으로 섞으면 CTR·전환율은 낮게, CPA는 비싸게 왜곡됨
   const byMedia = {};
   scope.forEach(c => {
     const m = _perfMetrics(c);
     const med = c.media || '(미지정)';
-    const g = byMedia[med] || (byMedia[med] = { media: med, n: 0, gross: 0, reach: 0, clicks: 0, conv: 0 });
+    const g = byMedia[med] || (byMedia[med] = { media: med, n: 0, gross: 0, reach: 0, clicks: 0, conv: 0, ctrReach: 0, ctrClicks: 0, cvrReach: 0, cvrConv: 0, cpaGross: 0, cpaConv: 0 });
+    const t = _campTurnover(c);
     g.n++;
-    g.gross += _campTurnover(c);
+    g.gross += t;
     if (m.reach  != null) g.reach  += m.reach;
     if (m.clicks != null) g.clicks += m.clicks;
     if (m.conv   != null) g.conv   += m.conv;
+    if (m.reach > 0 && m.clicks != null) { g.ctrReach += m.reach; g.ctrClicks += m.clicks; }
+    if (m.reach > 0 && m.conv   != null) { g.cvrReach += m.reach; g.cvrConv   += m.conv; }
+    if (m.conv != null)                  { g.cpaGross += t;       g.cpaConv   += m.conv; }
   });
   let rows = Object.values(byMedia).map(g => ({
     ...g,
-    ctr: g.reach > 0 ? g.clicks / g.reach * 100 : null,
-    cvr: g.reach > 0 ? g.conv / g.reach * 100 : null,
-    cpa: g.conv > 0 ? g.gross / g.conv : null,
+    ctr: g.ctrReach > 0 ? g.ctrClicks / g.ctrReach * 100 : null,
+    cvr: g.cvrReach > 0 ? g.cvrConv / g.cvrReach * 100 : null,
+    cpa: g.cpaConv  > 0 ? g.cpaGross / g.cpaConv : null,
   }));
   const bestOf = (key, min) => {
     const v = rows.filter(r => r[key] != null);
@@ -16574,7 +16602,7 @@ function renderPerfMediaRank() {
   const catOptions = `<option value="">전체 카테고리</option>` + cats.map(c => `<option value="${_escHtml(c)}"${c === cat ? ' selected' : ''}>${_escHtml(c)}</option>`).join('');
   const COLS = [
     { key: 'media', label: '매체', align: 'left' }, { key: 'n', label: '캠페인수', align: 'right' },
-    { key: 'gross', label: '취급고', align: 'right' }, { key: 'reach', label: '발송·노출', align: 'right' },
+    { key: 'gross', label: '취급고', align: 'right' }, { key: 'reach', label: grp.reach, align: 'right' },
     { key: 'clicks', label: '클릭', align: 'right' }, { key: 'ctr', label: 'CTR', align: 'right' },
     { key: 'conv', label: 'DB·전환', align: 'right' }, { key: 'cvr', label: '전환율', align: 'right' },
     { key: 'cpa', label: 'CPA', align: 'right' },
@@ -16604,11 +16632,14 @@ function renderPerfMediaRank() {
   if (bCpa) rec.push(`CPA 최저 <b>${_escHtml(bCpa)}</b>`);
 
   container.innerHTML = `
-    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
-      <span style="font-size:12px;font-weight:600;">카테고리</span>
+    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px;">
+      ${grpBar}
+      <span style="font-size:12px;font-weight:600;margin-left:8px;">카테고리</span>
       <select class="form-sel" style="width:170px;" onchange="_perfMRCat=this.value;renderPerfMediaRank()">${catOptions}</select>
       ${rec.length ? `<span style="font-size:12px;color:var(--text2);">🏆 ${rec.join(' · ')}</span>` : ''}
-      <span style="margin-left:auto;font-size:11px;color:var(--text3);">CTR·전환율=발송 기준(가중) · CPA=취급고÷DB·전환 · 헤더 클릭 정렬</span>
+    </div>
+    <div style="font-size:11px;color:var(--text3);margin-bottom:12px;">
+      CTR = 클릭÷${grp.reach} · 전환율 = DB·전환÷${grp.reach} · CPA = 취급고÷DB·전환 — 각 비율은 두 값이 모두 입력된 캠페인끼리만 계산(가중). 🏆는 선택한 상품군 안에서만 비교. 헤더 클릭 정렬.
     </div>
     <table style="width:100%;border-collapse:collapse;font-size:12px;"><thead><tr>${th}</tr></thead><tbody>${body}</tbody></table>`;
 }
@@ -16636,7 +16667,8 @@ function perfMRToggle(i) {
 }
 
 function _perfMRDetail(media) {
-  const data = _perfBaseData({ includeAll: true }).filter(c => { const m = _perfMetrics(c); return m.reach != null || m.clicks != null || m.conv != null; });
+  const data = _perfMRData();
+  const reachLbl = _perfMRGroupDef().reach;
   const cats = [...new Set(data.map(c => _getCat(c)).filter(Boolean))];
   const cat = _perfMRCat && cats.includes(_perfMRCat) ? _perfMRCat : '';
   const camps = data.filter(c => (c.media || '(미지정)') === media && (!cat || _getCat(c) === cat))
@@ -16662,7 +16694,7 @@ function _perfMRDetail(media) {
   }).join('');
   return `<table style="width:100%;border-collapse:collapse;font-size:11.5px;margin-top:6px;"><thead><tr style="color:var(--text3);text-align:left;">
     <th style="padding:4px 8px;">발송일</th><th style="padding:4px 8px;">브랜드</th><th style="padding:4px 8px;">광고주</th><th style="padding:4px 8px;">카테고리</th><th style="padding:4px 8px;">상품</th>
-    <th style="padding:4px 8px;text-align:right;">발송·노출</th><th style="padding:4px 8px;text-align:right;">클릭</th><th style="padding:4px 8px;text-align:right;">CTR</th><th style="padding:4px 8px;text-align:right;">DB·전환</th>
+    <th style="padding:4px 8px;text-align:right;">${reachLbl}</th><th style="padding:4px 8px;text-align:right;">클릭</th><th style="padding:4px 8px;text-align:right;">CTR</th><th style="padding:4px 8px;text-align:right;">DB·전환</th>
   </tr></thead><tbody>${rows}</tbody></table>`;
 }
 
