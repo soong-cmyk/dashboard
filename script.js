@@ -1428,6 +1428,9 @@ async function submitUserReg() {
 }
 
 let filtered = [...DATA];
+// 캠페인목록 체크 선택(캠페인 id) — 엑셀 다운로드를 체크한 행만으로 좁힐 때 사용.
+// 페이지 이동해도 유지, 필터를 바꾸면 초기화(applyFilter). 실시간 갱신·화면 복귀 땐 유지.
+let _campSel = new Set();
 let activeStatus = 'all';
 let currentPage = 1;
 let PAGE_SIZE = 10;
@@ -2411,7 +2414,7 @@ function renderTable(data) {
   document.getElementById('tbody').innerHTML = pageData.map(c => {
     const i = DATA.indexOf(c);
     return `<tr onclick="openDetail(${i})">
-      <td onclick="event.stopPropagation()"><input type="checkbox"></td>
+      <td onclick="event.stopPropagation()"><input type="checkbox" data-id="${_escHtml(String(c.id))}" ${_campSel.has(String(c.id)) ? 'checked' : ''} onchange="campSelToggle(this)"></td>
       <td class="td-dim">${_getCat(c)}</td>
       <td class="td-num">${_formatDateRange(c)}</td>
       <td class="td-bold"><span style="font-size:10.5px;font-weight:400;color:var(--text3);">(${c.id})</span> ${c.content||_cCompany(c)}<span style="color:var(--text2);font-weight:400;">_${c.media}</span></td>
@@ -2426,6 +2429,7 @@ function renderTable(data) {
       <td><span class="badge b-${c.status}">${c.status}</span></td>
     </tr>`;
   }).join('');
+  _campSelSync();
 }
 
 function goPage(n)  { currentPage = n; renderTable(filtered); }
@@ -2452,7 +2456,8 @@ function _populateAdvFilter() {
 }
 function _campOrgFilterChange() { _populateAdvFilter(); applyFilter(); }
 
-function applyFilter() {
+// keepSel: 실시간 갱신·화면 복귀처럼 사용자가 필터를 바꾼 게 아닌 재조회 — 체크 선택 유지(목록에서 빠진 건만 제거)
+function applyFilter(keepSel) {
   const cat    = document.getElementById('fCat').value;
   const prod   = document.getElementById('fProd').value;
   const media  = document.getElementById('fMedia').value;
@@ -2481,6 +2486,12 @@ function applyFilter() {
     if (to   && dateStr > to)   return false;
     return true;
   }).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  if (keepSel === true) {
+    const ids = new Set(filtered.map(c => String(c.id)));
+    _campSel.forEach(id => { if (!ids.has(id)) _campSel.delete(id); });
+  } else {
+    _campSel.clear();
+  }
   currentPage = 1;
   renderTable(filtered);
 }
@@ -2544,7 +2555,7 @@ function _restoreFilterState(screen) {
     const boardEl = document.getElementById('board-' + activeStatus);
     if (boardEl) boardEl.classList.add('active-board');
     _populateAdvFilter();
-    applyFilter();
+    applyFilter(true);
     // applyFilter가 1페이지로 되돌리므로 저장해둔 페이지로 다시 그림(범위 넘으면 renderTable이 1로 보정)
     if (s.page > 1) { currentPage = s.page; renderTable(filtered); }
     // goScreen이 맨 위로 스크롤한 뒤라 렌더 다음 프레임에 스크롤 위치 복원
@@ -2602,8 +2613,29 @@ function resetFilter() {
   applyFilter();
 }
 
+// 헤더 체크박스 — 현재 페이지에 보이는 행만 일괄 선택/해제
 function toggleAll(el) {
-  document.querySelectorAll('#tbody input[type=checkbox]').forEach(c => c.checked = el.checked);
+  document.querySelectorAll('#tbody input[type=checkbox][data-id]').forEach(c => {
+    c.checked = el.checked;
+    if (el.checked) _campSel.add(c.dataset.id); else _campSel.delete(c.dataset.id);
+  });
+  _campSelSync();
+}
+function campSelToggle(el) {
+  if (el.checked) _campSel.add(el.dataset.id); else _campSel.delete(el.dataset.id);
+  _campSelSync();
+}
+// 헤더 체크박스 상태 + 엑셀 버튼 문구를 선택 상태에 맞춤
+function _campSelSync() {
+  const boxes = [...document.querySelectorAll('#tbody input[type=checkbox][data-id]')];
+  const all = document.getElementById('camp-chk-all');
+  if (all) {
+    const n = boxes.filter(b => b.checked).length;
+    all.checked = boxes.length > 0 && n === boxes.length;
+    all.indeterminate = n > 0 && n < boxes.length;
+  }
+  const btn = document.getElementById('btn-camp-xlsx');
+  if (btn) btn.textContent = _campSel.size ? `⬇ 엑셀 다운로드 (${_campSel.size}건 선택)` : '⬇ 엑셀 다운로드';
 }
 
 // 상세보기의 "성과 입력/수정" 버튼 활성화 여부 — openDetail()에서 호출.
@@ -6694,11 +6726,13 @@ function downloadCampaignsExcel() {
     'ID', '카테고리', '캠페인명', '매체사', '상품', '매출처', '광고내용',
     '담당자', '부서', '발송일시',
     '발송예약수량', '실발송수량',
-    '매출단가(원)', '할인금액(원)', '광고비', '실청구액', 'vat포함',
+    '매출단가(원)', '할인단가 (원/건)', '광고비', '실청구액', 'vat포함',
     '매입단가(원)', '서비스물량', '매입액', 'vat포함',
     '수수료율(%)', '대행료율(%)', '단계', '클릭수', 'CTR(%)'
   ];
-  const rows = [headers, ...filtered.map(c => {
+  // 체크한 행이 있으면 그것만, 없으면 현재 필터 결과 전체
+  const src = _campSel.size ? filtered.filter(c => _campSel.has(String(c.id))) : filtered;
+  const rows = [headers, ...src.map(c => {
     const ctrVal = c.ctr != null ? (typeof c.ctr === 'string' ? parseFloat(c.ctr) : c.ctr) : '';
     const opsUser = USERS.find(u => u.name === c.ops);
     const deptDisplay = opsUser ? [opsUser.bonbu, opsUser.dept].filter(Boolean).join(' ') : c.dept;
@@ -6722,7 +6756,7 @@ function downloadCampaignsExcel() {
     ];
   })];
   _xlsxDownload(rows, `캠페인목록_${_todayStr()}.xlsx`);
-  toast('✓ 캠페인 목록 엑셀 다운로드 완료', 'ok');
+  toast(_campSel.size ? `✓ 선택한 ${src.length}건 엑셀 다운로드 완료` : '✓ 캠페인 목록 엑셀 다운로드 완료', 'ok');
 }
 
 // 정산탭 scope 필터용 — 캠페인의 '성과입력' 완료 여부(상품별 기준). DA/IPTV=광고비(daAdcost), CPA=_stlHas,
@@ -13487,7 +13521,7 @@ function _campApplySnapshot(snap) {
   if (sid === 'screen-campaigns') {
     // 실시간 갱신(다른 사람 수정 등)으로 보던 페이지가 1페이지로 튀지 않게 유지
     const keepPage = currentPage;
-    applyFilter();
+    applyFilter(true);
     if (keepPage > 1) { currentPage = keepPage; renderTable(filtered); }
   }
   if (sid === 'screen-calendar')  renderCalendar();

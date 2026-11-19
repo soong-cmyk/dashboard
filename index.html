@@ -479,7 +479,7 @@
           <div class="table-header">
             <span class="table-count">총 <b id="shownCnt">6</b>건 &nbsp;|&nbsp; 총 광고비 <b id="shownAdc">—</b></span>
             <div style="flex:1;"></div>
-            <button class="btn btn-ghost btn-sm" onclick="downloadCampaignsExcel()">⬇ 엑셀 다운로드</button>
+            <button class="btn btn-ghost btn-sm" id="btn-camp-xlsx" onclick="downloadCampaignsExcel()">⬇ 엑셀 다운로드</button>
             <select class="form-sel" style="height:30px;font-size:12px;padding:0 8px;width:auto;"
               onchange="changePageSize(this.value)">
               <option value="10">10개씩 보기</option>
@@ -491,7 +491,7 @@
             <table id="campaignsList">
               <thead>
                 <tr>
-                  <th style="width:38px;text-align:center;"><input type="checkbox" onclick="toggleAll(this)"></th>
+                  <th style="width:38px;text-align:center;"><input type="checkbox" id="camp-chk-all" onclick="toggleAll(this)"></th>
                   <th style="text-align:center;">카테고리</th>
                   <th style="text-align:center;">발송일시</th>
                   <th style="text-align:center;">캠페인명</th>
