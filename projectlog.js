@@ -18,7 +18,8 @@
 // 기존 컬렉션 접근 시 데이터 변경 대신 에러가 발생한다.
 // ══════════════════════════════════════════════════════════
 const PL_WRITABLE = ['projectLogs', 'projectLogHistory', 'projectLogDeleted', 'projectLogImages',
-                      'projectLogComments', 'projectGoals', 'projectLogTasks'];
+                      'projectLogComments', 'projectGoals', 'projectLogTasks',
+                      'quickWriteEvents']; // 빠른 작성(베타)·이어쓰기 AI 사람별 사용 기록 (2026-11-23)
 
 function _plDb(name) {
   if (!PL_WRITABLE.includes(name)) {
@@ -5278,8 +5279,11 @@ async function plSaveLog() {
     });
 
     localStorage.removeItem(PL_DRAFT_KEY); // 이전 버전에서 남아있을 수 있는 임시저장 정리
-    if (_plQw && _plDraft.blocks.some(b => b.qw)) _plQwAfterSave(savedDocs, _plDraft.blocks);
-    _plQwAfterContSave(savedDocs);
+    // 측정 기록은 일지가 이미 저장된 뒤라, 여기서 무슨 일이 있어도 "저장 중 오류"로 번지면 안 된다(중복 저장 위험)
+    try {
+      if (_plQw && _plDraft.blocks.some(b => b.qw)) _plQwAfterSave(savedDocs, _plDraft.blocks);
+      _plQwAfterContSave(savedDocs);
+    } catch (e) { console.error('[빠른작성] 저장 기록 실패', e); }
     _plDraft.blocks.forEach(b => b.items.forEach(it => { if (it.qwCont) it.qwContSaved = true; }));
     _plDraft = { blocks: [] };
     closeModal('pl-modal-write');
@@ -5335,13 +5339,20 @@ function _plQwCost(usage, model) {
 }
 function _plQwLog(event, extra) {
   if (!currentUser || currentUser.isAdmin) return; // 관리자 계정은 기록하지 않음(사용자 결정)
-  const now = new Date();
-  _plDb('quickWriteEvents').add(Object.assign({
-    sessionId: _plQw?.sessionId || null, event,
-    userId: currentUser.id || '', userName: currentUser.name || '',
-    bonbu: currentUser.bonbu || '', dept: currentUser.dept || '',
-    at: now.toISOString(), date: _plTodayStr(),
-  }, extra || {})).catch(e => console.error('[빠른작성] 기록 실패', e));
+  // 기록은 부가 기능 — 어떤 이유로 실패해도(허용 목록 누락, 연결 끊김, 값 오류) 정리·저장 흐름을 절대 멈추지
+  // 않는다. 예전엔 허용 목록(PL_WRITABLE) 누락으로 여기서 예외가 나서 일반 계정의 정리가 안 되고, 저장 직후
+  // 예외로 "저장 중 오류"가 떠 중복 저장 위험까지 있었다(2026-11-23, 사용자 콘솔 리포트).
+  try {
+    const now = new Date();
+    const rec = Object.assign({
+      sessionId: _plQw?.sessionId || null, event,
+      userId: currentUser.id || '', userName: currentUser.name || '',
+      bonbu: currentUser.bonbu || '', dept: currentUser.dept || '',
+      at: now.toISOString(), date: _plTodayStr(),
+    }, extra || {});
+    // Firestore는 undefined 값이 있으면 저장을 거부한다 — JSON 왕복으로 undefined 칸을 걸러냄
+    _plDb('quickWriteEvents').add(JSON.parse(JSON.stringify(rec))).catch(e => console.error('[빠른작성] 기록 실패', e));
+  } catch (e) { console.error('[빠른작성] 기록 실패', e); }
 }
 
 function plOpenQuickWrite() {
