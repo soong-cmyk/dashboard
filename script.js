@@ -576,7 +576,7 @@ async function renderUsageQuickWrite() {
 function _usageQwRows() {
   const users = USERS.filter(u => !u.isAdmin && u.id !== 'user');
   const by = {};
-  const blank = (id, name, dept) => ({ id, name, dept, open: 0, req: 0, fail: 0, save: 0, chg: 0, edits: 0, savedLogs: 0, contReq: 0, contSave: 0, split: 0, cost: 0, inTok: 0, outTok: 0, calls: 0, last: '' });
+  const blank = (id, name, dept) => ({ id, name, dept, open: 0, req: 0, fail: 0, save: 0, chg: 0, edits: 0, savedLogs: 0, contReq: 0, contSave: 0, split: 0, cost: 0, inTok: 0, outTok: 0, calls: 0, sugg: 0, link: 0, skip: 0, last: '' });
   users.forEach(u => { by[u.id] = blank(u.id, u.name, [u.bonbu, u.dept].filter(Boolean).join(' ')); });
   _usageQwEvents.forEach(e => {
     let r = by[e.userId];
@@ -586,6 +586,10 @@ function _usageQwRows() {
     if (e.event === 'fail' || e.event === 'cont_fail') r.fail++;
     if (e.event === 'cont_request') r.contReq++;
     if (e.event === 'split') r.split++;
+    if (e.event === 'cont_suggest') r.sugg++;
+    if (e.event === 'cont_link') r.link++;
+    if (e.event === 'cont_unlink') r.link = Math.max(0, r.link - 1);
+    if (e.event === 'cont_skip') r.skip++;
     if (e.event === 'save') {
       if (e.mode === 'continue') r.contSave++; else { r.save++; r.chg += e.targetChangedBlocks || 0; }
       r.edits += e.editedCount || 0; r.savedLogs += e.logCount || 0;
@@ -640,6 +644,7 @@ function _renderUsageQwBody() {
       ${kpi('평균 고친 칸', savedLogs ? (sum('edits') / savedLogs).toFixed(1) + '칸' : '—', '저장 일지 1건당 유형·진척률·내용·하위줄')}
       ${kpi('실제 AI 비용', usd(sum('cost')), `AI 호출 ${sum('calls')}회 · 1회 평균 ${sum('calls') ? usd(sum('cost') / sum('calls')) : '—'} · 입력 ${sum('inTok').toLocaleString()} / 출력 ${sum('outTok').toLocaleString()} 토큰`)}
       ${kpi('이어쓰기 AI', `${sum('contSave')}/${sum('contReq')}`, '저장 / 정리 요청 · 블록 분리 ' + sum('split') + '회')}
+      ${kpi('이어쓰기 후보 연결', sum('sugg') ? Math.round(sum('link') / sum('sugg') * 100) + '%' : '—', `후보 제시 ${sum('sugg')}건 중 연결 ${sum('link')} · 새 일지로 ${sum('skip')} · 그냥 둠 ${Math.max(0, sum('sugg') - sum('link') - sum('skip'))}`)}
     </div>
     <div class="table-card">
       <div class="table-header"><span class="card-title" style="font-size:15px;font-weight:600;">사람별 요약</span><span style="font-size:11px;color:var(--text3);margin-left:8px;">한 번도 안 연 사람도 0으로 보여요 · 줄을 누르면 아래에 기록이 열려요</span></div>
@@ -656,7 +661,7 @@ function _usageQwDetailHtml(r) {
   const head = `<div class="table-header"><span class="card-title" style="font-size:15px;font-weight:600;">${_escHtml(r.name)} · 기록</span><span style="font-size:11px;color:var(--text3);margin-left:8px;">최근 ${_usageQwDays}일 · ${evs.length}건</span></div>`;
   if (!evs.length) return head + '<div style="padding:20px;color:var(--text3);font-size:13px;">이 기간에 빠른 작성을 연 기록이 없어요.</div>';
   const label = { open: '열기', close: '정리 요청 없이 닫음', request: 'AI 정리 요청', done: 'AI 정리 완료', fail: 'AI 정리 실패', target: '대상 확인', save: '저장', abandon: '정리 후 저장 안 하고 닫음',
-    split: '블록 분리', cont_request: '이어쓰기 AI 요청', cont_done: '이어쓰기 AI 정리 완료', cont_fail: '이어쓰기 AI 실패', cont_abandon: '이어쓰기 AI 후 저장 안 하고 닫음' };
+    split: '블록 분리', cont_suggest: '이어쓰기 후보 제시', cont_link: '이어쓰기 후보 연결', cont_unlink: '이어쓰기 연결 취소', cont_skip: '후보 무시(새 일지로)', cont_request: '이어쓰기 AI 요청', cont_done: '이어쓰기 AI 정리 완료', cont_fail: '이어쓰기 AI 실패', cont_abandon: '이어쓰기 AI 후 저장 안 하고 닫음' };
   const color = { fail: 'var(--red)', cont_fail: 'var(--red)', save: 'var(--green)', done: '#7c4ddc', request: '#7c4ddc', cont_done: '#7c4ddc', cont_request: '#7c4ddc' };
   const costTxt = e => (e.inputTokens != null || e.costUsd != null)
     ? `<span style="color:var(--text3);font-size:11.5px;"> · 입력 ${(e.inputTokens || 0).toLocaleString()} / 출력 ${(e.outputTokens || 0).toLocaleString()} 토큰${e.costUsd != null ? ' · $' + e.costUsd.toFixed(4) : ''}</span>` : '';
@@ -665,7 +670,7 @@ function _usageQwDetailHtml(r) {
   const pre = t => `<pre style="margin:0;white-space:pre-wrap;font-family:inherit;font-size:12px;">${_escHtml(t || '')}</pre>`;
   const aiText = blocks => (blocks || []).map(b => `[${b.target?.text || ''}${b.target?.kind === 'media' ? ' · 매체' : b.target?.kind === 'internal' ? ' · 내부' : ''}]\n` +
     (b.items || []).map(it => `${it.type} · ${it.stage || (it.progress != null ? it.progress + '%' : '-')}\n${it.summary}${(it.details || []).map(d => '\nㄴ ' + d).join('')}${(it.medias || []).length ? '\n(매체: ' + it.medias.join(', ') + ')' : ''}`).join('\n\n')).join('\n\n');
-  const saveText = items => (items || []).map(x => `[${x.target}] ${x.logType === '시스템제약' ? '매체정보' : x.logType} · ${x.progress ?? '-'}%${x.targetChanged ? ' (대상 바꿈)' : ''}${x.manualItem ? ' (직접 추가한 항목)' : ''}\n${x.summary}${(x.detail || []).map(d => '\nㄴ ' + d).join('')}${(x.editedFields || []).length ? '\n→ 고친 칸: ' + x.editedFields.join(', ') : ''}`).join('\n\n');
+  const saveText = items => (items || []).map(x => `[${x.target}] ${x.logType === '시스템제약' ? '매체정보' : x.logType} · ${x.progress ?? '-'}%${x.targetChanged ? ' (대상 바꿈)' : ''}${x.manualItem ? ' (직접 추가한 항목)' : ''}${x.continued ? (x.resolved ? ' (이어쓰기·완료 처리)' : ' (이어쓰기)') : ''}\n${x.summary}${(x.detail || []).map(d => '\nㄴ ' + d).join('')}${(x.editedFields || []).length ? '\n→ 고친 칸: ' + x.editedFields.join(', ') : ''}`).join('\n\n');
   const rowsHtml = evs.map(e => {
     let d = '';
     if (e.event === 'request') d = `메모 ${e.memoLen || 0}자`;
@@ -684,6 +689,10 @@ function _usageQwDetailHtml(r) {
     if (e.event === 'fail' || e.event === 'cont_fail') d = `<span style="color:var(--red);">${_escHtml(e.error || '')}</span>${costTxt(e)}`;
     if (e.event === 'cont_request') d = `메모 ${e.memoLen || 0}자`;
     if (e.event === 'split') d = `${_escHtml(e.from || '')} → <b>${_escHtml(e.to || '')}</b> · ${_escHtml(e.summary || '')}`;
+    if (e.event === 'cont_suggest') d = `${_escHtml(e.target || '')} · "${_escHtml(e.summary || '')}" → 후보 ${e.candCount || 0}건`;
+    if (e.event === 'cont_link') d = `"${_escHtml(e.summary || '')}" → <b>${_escHtml(e.logSummary || '')}</b> (${e.logProgress ?? '-'}%)에 이어서`;
+    if (e.event === 'cont_unlink') d = `"${_escHtml(e.summary || '')}"${e.reason === 'target_changed' ? ' · 대상이 바뀌어 자동 해제' : ''}`;
+    if (e.event === 'cont_skip') d = `"${_escHtml(e.summary || '')}" · 후보 ${(e.candIds || []).length}건 무시`;
     if (e.event === 'cont_abandon') d = `걸린 시간 ${Math.round((e.durationSec || 0) / 60 * 10) / 10}분`;
     if (e.event === 'cont_done') {
       const saved = _usageQwEvents.find(x => x.sessionId && x.sessionId === e.sessionId && x.event === 'save');

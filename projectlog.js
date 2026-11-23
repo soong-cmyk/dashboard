@@ -2224,6 +2224,15 @@ ${typeTxtCss}
 .pl-qw-open{border:1px solid #9b7be0;color:#6f45c9;background:rgba(124,77,220,.08);font-weight:700;}
 .pl-qw-open:hover{background:rgba(124,77,220,.15);}
 .pl-qw-beta{font-size:10px;font-weight:700;padding:0 5px;border-radius:999px;background:#7c4ddc;color:#fff;margin-left:3px;vertical-align:1px;}
+.pl-qw-cont{margin:6px 0 2px 22px;padding:7px 10px;border:1px dashed var(--accent);border-radius:6px;background:var(--accent-light);font-size:12px;}
+.pl-qw-cont.linked{border-style:solid;display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
+.pl-qw-cont.linked .pl-qw-mini{margin-left:auto;}
+.pl-qw-cont-t{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-weight:700;color:var(--accent);margin-bottom:4px;}
+.pl-qw-cont-t .pl-qw-mini{margin-left:auto;font-weight:400;}
+.pl-qw-cont-row{display:flex;align-items:center;gap:6px;padding:3px 0;border-top:1px solid var(--border);min-width:0;}
+.pl-qw-cont-row:first-of-type{border-top:0;}
+.pl-qw-cont-row .f-mono{font-size:11px;color:var(--text3);flex:0 0 auto;}
+.pl-qw-cont-sum{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .pl-split-row{display:flex;flex-wrap:wrap;gap:5px;margin:5px 0 0 22px;}
 .pl-split-btn{border:1px dashed var(--border2);background:none;color:var(--text3);border-radius:5px;padding:2px 9px;font-size:11px;cursor:pointer;}
 .pl-split-btn:hover{border-color:var(--accent);color:var(--accent);}
@@ -4422,6 +4431,7 @@ function _plRenderItemHtml(block, bi, ii, it, showMediaRow) {
   return `<div class="pl-item${isNewGroup ? ' pl-newgroup' : ''}" data-bi="${bi}" data-ii="${ii}">
     ${_plRefLogCardHtml(it.refLog)}
     ${_plContAiHtml(bi, ii, it)}
+    ${_plQwContSuggestHtml(block, bi, ii, it)}
     <div class="pl-media-row">${_plItemTargetField(block, bi, ii, it)}</div>
     <div class="pl-irow${stageOn ? ' pl-irow-nopct' : ''}">
       ${typeFieldHtml}
@@ -5221,7 +5231,7 @@ async function plSaveLog() {
         // 빠른 작성(베타)으로 만든 블록이면 측정용 표시 — 일지 화면에는 쓰이지 않는 필드
         if (block.qw) {
           doc.aiAssist = it.qwOrig
-            ? { quickWrite: true, sessionId: _plQw?.sessionId || null, targetChanged: !!block.qw.changed, editedFields: _plQwEditedFields(it) }
+            ? { quickWrite: true, sessionId: _plQw?.sessionId || null, targetChanged: !!block.qw.changed, editedFields: _plQwEditedFields(it), contLinked: !!it.qwContLinked }
             : { quickWrite: true, sessionId: _plQw?.sessionId || null, targetChanged: !!block.qw.changed, manualItem: true, editedFields: [] };
         } else if (it.qwCont && it.qwOrig) {
           // 이어쓰기 칸 안 'AI로 정리'로 채운 항목
@@ -5584,6 +5594,15 @@ function _plQwAfterTarget(block) {
   // AI가 찾은 후보(1개면 그것, 여러 개면 그중 하나)를 그대로 골랐으면 '바꿈' 아님, 그 밖의 대상이면 바꿈
   block.qw.changed = !block.qw.cands.some(c => _plQwTargetSig(c) === sig);
   if (!wasConfirmed) _plQwLog('target', { from: block.qw.from, label: _plQwBlockLabel(block), changed: block.qw.changed });
+  // 이어쓰기 후보에 연결해 둔 항목이 있는데 대상이 바뀌어 그 일지와 대상이 달라졌으면 연결을 푼다
+  block.items.forEach(it => {
+    if (!it.qwContLinked) return;
+    const log = PL_LOGS.find(l => l.id === it.qwContLinked.logId);
+    if (log && _plQwLogMatchesBlock(block, log)) return;
+    _plQwLog('cont_unlink', { logId: it.qwContLinked.logId, summary: it.summary || '', reason: 'target_changed' });
+    it.refLog = null; it.continuedFromId = null; it.qwContLinked = null; it.resolveChecked = false;
+  });
+  block.items.forEach(it => { it.qwContDismiss = false; it.qwSuggestLogged = false; });
   _plQwApplyStages(block, false);
 }
 function _plQwBlockLabel(b) {
@@ -5646,6 +5665,7 @@ function _plQwAfterSave(savedDocs, blocksSnapshot) {
     logType: s.doc.logType, summary: s.doc.summary, progress: s.doc.progress,
     detail: (s.doc.detail || []).map(d => d.text), editedFields: s.doc.aiAssist.editedFields || [],
     targetChanged: !!s.doc.aiAssist.targetChanged, manualItem: !!s.doc.aiAssist.manualItem,
+    continued: !!s.doc.continuedFromId, resolved: !!s.doc.continuedFromId && s.doc.progress >= 100,
   }));
   _plQwLog('save', {
     logCount: items.length,
@@ -5707,11 +5727,91 @@ function _plSplitItem(bi, ii, mi) {
   if (!media) setTimeout(() => document.getElementById(`pl-tgt-${bi + 1}`)?.focus(), 350);
 }
 
+// ── 빠른 작성 결과에 '이어쓰기 후보' 제시 (2026-11-23) ──
+// 빠른 작성으로만 쓰면 이전 일지와 연결이 끊겨(미완료 목록에 옛 건이 남고, 경과 링크·원작성자 알림이 없음)
+// 이어쓰기가 무력해진다는 우려 → 대상 확인이 끝난 블록의 항목마다 '같은 대상의 내 미완료 일지'를 찾아
+// 보여주고, 사람이 [이어서 쓰기]를 눌러야만 연결한다(기존 _plContinueFromLog와 같은 값을 채움 → 저장·
+// 알림·미완료 목록 처리는 기존 경로 그대로). AI를 쓰지 않으며 저장을 막지 않는다.
+// 일지 l이 블록 대상과 같은 대상인지 — 광고주·브랜드는 seller+content(캠페인 일지 포함), 매체·내부업무는 각자
+function _plQwLogMatchesBlock(block, l) {
+  if (!block || !l) return false;
+  if (block.scope === 'media') return l.scope === 'media' && l.media === block.media;
+  if (block.scope === 'internal') return l.scope === 'internal' && l.seller === block.seller;
+  if (l.scope === 'media' || l.scope === 'internal') return false;
+  return l.seller === block.seller && (l.content || null) === (block.content || null);
+}
+function _plQwContCands(block, it) {
+  if (!block || !block.scope || typeof _plContinueCandidates !== 'function') return [];
+  const usedIds = new Set();
+  _plDraft.blocks.forEach(b => b.items.forEach(x => { if (x !== it && x.continuedFromId) usedIds.add(x.continuedFromId); }));
+  const same = l => !usedIds.has(l.id) && _plQwLogMatchesBlock(block, l);
+  const medias = new Set(_plItemMediaList(it));
+  const mediaHit = l => medias.size && [l.media, ...(l.refMediaNames || [])].some(m => m && medias.has(m)) ? 1 : 0;
+  return _plContinueCandidates().filter(same)
+    .sort((a, b) => (mediaHit(b) - mediaHit(a)) || (b.createdAt || '').localeCompare(a.createdAt || ''))
+    .slice(0, 3);
+}
+function _plQwContSuggestHtml(block, bi, ii, it) {
+  if (!block?.qw || !block.qw.confirmed || !it.qwOrig || it.qwCont) return '';
+  if (it.refLog && it.qwContLinked) {
+    return `<div class="pl-qw-cont linked">🔗 위 이전 기록에 <b>이어서 쓰는 중</b>이에요. 저장하면 이전 기록은 미완료 목록에서 빠져요.
+      <button type="button" class="pl-qw-mini" onclick="plQwUnlinkCont(${bi},${ii})">연결 취소</button></div>`;
+  }
+  if (it.refLog || it.qwContDismiss) return '';
+  const cands = _plQwContCands(block, it);
+  if (!cands.length) return '';
+  if (!it.qwSuggestLogged) {
+    it.qwSuggestLogged = true;
+    _plQwLog('cont_suggest', { target: _plQwBlockLabel(block), summary: it.summary || '', candCount: cands.length, candIds: cands.map(c => c.id) });
+  }
+  it.qwContCandIds = cands.map(c => c.id);
+  return `<div class="pl-qw-cont"><div class="pl-qw-cont-t">🔗 이어쓰기 후보 <span class="form-hint">이 내용이 아래 일지의 후속이면 연결하세요</span>
+      <button type="button" class="pl-qw-mini" onclick="plQwSkipCont(${bi},${ii})">새 일지로</button></div>
+    ${cands.map((l, ci) => `<div class="pl-qw-cont-row"><span class="f-mono">${_escHtml((l.logDate || '').slice(5).replace('-', '/'))}</span>
+      <span class="badge pl-lg-${l.logType}">${_escHtml(_plTypeLabel(l.logType || ''))}</span>
+      <span class="pl-qw-cont-sum">${_escHtml(l.summary || '')}</span><span class="f-mono">${l.progress}%</span>
+      <button type="button" class="pl-qw-mini yes" onclick="plQwLinkCont(${bi},${ii},${ci})">이어서 쓰기</button></div>`).join('')}
+  </div>`;
+}
+function plQwLinkCont(bi, ii, ci) {
+  const block = _plDraft.blocks[bi];
+  const it = block?.items[ii];
+  const id = it?.qwContCandIds?.[ci];
+  const log = id ? _plContinueTarget(PL_LOGS.find(l => l.id === id)) : null;
+  if (!log || !_plQwLogMatchesBlock(block, log)) { _plRenderWriteModal(); return; } // 후보 목록이 오래됐으면(대상 변경 직후) 다시 그림
+  it.refLog = { logDate: log.logDate, logType: log.logType, progress: log.progress, summary: log.summary, writer: log.writer, detail: log.detail };
+  it.continuedFromId = log.id;
+  it.qwContLinked = { logId: log.id };
+  // 캠페인 일지를 이어쓰면 같은 캠페인으로(블록이 광고주/프로젝트 단계일 때), 공동작업자도 이어받음 — _plContinueFromLog와 동일
+  if (log.campaignId && _plItemMultiCampEligible(block) && !_plItemCampsList(it).length) _plItemSetCamps(it, [log.campaignId]);
+  if (!(it.collaborators || []).length) it.collaborators = (log.collaborators || []).map(c => ({ id: c.id, name: c.name }));
+  // 이슈·요청을 이어쓰면 기본 유형은 '대응'(기존 이어쓰기 규칙) — AI 추천을 사람이 아직 안 바꿨을 때만
+  if (['이슈', '요청'].includes(log.logType) && it.logType === it.qwOrig?.logType) { it.logType = '대응'; it.qwOrig.logType = '대응'; }
+  _plQwLog('cont_link', { target: _plQwBlockLabel(block), summary: it.summary || '', logId: log.id, logSummary: log.summary || '', logProgress: log.progress });
+  _plRenderWriteModal();
+}
+function plQwUnlinkCont(bi, ii) {
+  const it = _plDraft.blocks[bi]?.items[ii];
+  if (!it?.qwContLinked) return;
+  _plQwLog('cont_unlink', { logId: it.qwContLinked.logId, summary: it.summary || '' });
+  it.refLog = null; it.continuedFromId = null; it.qwContLinked = null; it.resolveChecked = false;
+  _plRenderWriteModal();
+}
+function plQwSkipCont(bi, ii) {
+  const block = _plDraft.blocks[bi];
+  const it = block?.items[ii];
+  if (!it) return;
+  it.qwContDismiss = true;
+  _plQwLog('cont_skip', { target: _plQwBlockLabel(block), summary: it.summary || '', candIds: it.qwContCandIds || [] });
+  _plRenderWriteModal();
+}
+
 // ── 이어쓰기 칸 안 '줄글 → AI 정리' (2026-11-23) ──
 // 대상은 이전 기록으로 이미 정해져 있어 대상 확인이 없다. 이전 기록을 참고해 내용·유형·진척률을 채우고,
 // 끝난 것 같으면 "완료 처리" 체크를 '제안'만 한다(완료 처리는 원본을 닫고 알림이 가므로 AI가 체크하지 않음).
 function _plContAiHtml(bi, ii, it) {
-  if (!it.refLog) return '';
+  // 빠른 작성으로 이미 채운 항목을 이어쓰기 후보에 연결한 경우엔 AI 정리 칸을 또 띄우지 않는다
+  if (!it.refLog || (it.qwOrig && !it.contAi)) return '';
   const st = it.contAi || {};
   if (st.done) {
     return `<div class="pl-cont-ai done">✨ AI가 아래 칸을 채웠어요. <span class="pl-qw-chip" style="position:static;">AI</span> 표시 칸이 맞는지 봐 주세요.${st.resolve ? ' <b>이 기록으로 끝난 것 같아요</b> — 맞으면 아래 "완료 처리"를 체크하세요.' : ''}
