@@ -314,9 +314,9 @@ function checkAuth() {
   try {
     const u = JSON.parse(saved);
     if (!u || !u.id || !u.name) { localStorage.removeItem('cu'); return false; }
-    // 12시간 세션 만료
+    // 7일 세션 만료 (2026-11-24, 12시간 → 7일. 새 코드 반영은 배포 감지 새로고침이 맡으므로 매일 재로그인할 필요 없음)
     const loginAt = +localStorage.getItem('_loginAt') || 0;
-    if (loginAt && Date.now() - loginAt > 12 * 60 * 60 * 1000) {
+    if (loginAt && Date.now() - loginAt > 7 * 24 * 60 * 60 * 1000) {
       localStorage.removeItem('cu');
       localStorage.removeItem('_loginAt');
       return false;
@@ -8989,7 +8989,7 @@ let _campFullyWatching = false;
     return;
   }
   // 세션이 살아있어 로그인 화면 없이 바로 복원되는 경우(탭 재방문/새로고침)도
-  // login()과 마찬가지로 배포 버전을 확인한다 — 12시간 세션 동안은 로그인 화면을
+  // login()과 마찬가지로 배포 버전을 확인한다 — 7일 세션 동안은 로그인 화면을
   // 거치지 않으므로 이 체크가 없으면 그 사이의 배포를 영영 못 받게 된다.
   const _reloading = await _checkDeployVersion('initRoute');
   if (_reloading) return;
