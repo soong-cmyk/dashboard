@@ -97,6 +97,24 @@ function _renderCalLegend() {
 // ══════════════════════════════════════════
 const DATA = [];
 let _nextCampaignNum = 1;
+// 캠페인 ID = C-{등록 연도}-{그 해 순번 4자리}. 예전엔 'C-2026-'이 고정이라 2027년에도 C-2026-…으로 만들어졌다
+// → 등록하는 날의 연도를 쓰고, 순번은 연도마다 0001부터(프로젝트 일지 PL-연도-번호와 같은 방식, 2026-11-24).
+// 다른 연도 번호와는 앞자리가 달라 겹치지 않는다. 페이지를 켜 둔 채 해가 바뀌면 _campNewId가 그 해 기준으로 다시 센다.
+let _nextCampaignYear = new Date().getFullYear();
+function _campRecalcNextNum() {
+  const y = new Date().getFullYear();
+  const re = new RegExp(`^C-${y}-(\\d+)$`);
+  _nextCampaignNum = DATA.reduce((max, c) => {
+    const m = c.id && String(c.id).match(re);
+    return m ? Math.max(max, parseInt(m[1], 10) + 1) : max;
+  }, 1);
+  _nextCampaignYear = y;
+}
+function _campNewId() {
+  const y = new Date().getFullYear();
+  if (y !== _nextCampaignYear) _campRecalcNextNum();
+  return `C-${y}-` + String(_nextCampaignNum++).padStart(4, '0');
+}
 let _perfTab = 'matrix';
 let _perfMatrixSub = 'cat';
 let _perfMatrixCatSel = null; // 매트릭스 광고주별 범례 카테고리 필터: null=전체, Set=선택된 것만
@@ -4186,7 +4204,7 @@ function submitReg() {
   }
 
   if (!_fbIdGuard(['campaigns'])) return; // 캐시만 받은 직후엔 번호 겹침 방지
-  const newId = 'C-2026-' + String(_nextCampaignNum++).padStart(4, '0');
+  const newId = _campNewId();
   const _rYear  = document.getElementById('r_da_year').value;
   const _rMonth = document.getElementById('r_da_month').value;
   const _rDay   = isDA ? (document.getElementById('r_da_day').value  || '01') : '01';
@@ -6918,7 +6936,7 @@ async function campXlsxImport() {
         const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
         await _fbSaveMedia({ type: '매체사', company: r.mediaName, createdAt: todayStr });
       }
-      const id = 'C-2026-' + String(_nextCampaignNum++).padStart(4, '0');
+      const id = _campNewId();
       const doc = Object.assign({}, r.doc, { id, regDate });
       await _fbSaveCampaign(doc);
       successCnt++;
@@ -13768,10 +13786,7 @@ function _campApplySnapshot(snap) {
   DATA.length = 0;
   DATA.push(..._campMap.values());
   DATA.sort((a, b) => (b.regDate || '').localeCompare(a.regDate || ''));
-  _nextCampaignNum = DATA.reduce((max, c) => {
-    const m = c.id && c.id.match(/C-\d{4}-(\d+)$/);
-    return m ? Math.max(max, parseInt(m[1]) + 1) : max;
-  }, 1);
+  _campRecalcNextNum();
   // 새로고침 시 캠페인 상세 복원 (최초 1회) — windowing으로 로드 범위 밖의 옛날 캠페인이면
   // 그 1건만 추가로 조회해서 링크가 깨지지 않게 한다.
   if (window._pendingDetailId) {
