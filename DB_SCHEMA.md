@@ -1,6 +1,6 @@
 # Firestore DB Schema
 
-총 **34개** 컬렉션 (운영 데이터 · 삭제 백업 · 사용현황 · 프로젝트 일지 · AI · 서버 전용). 폐기된 `pipeline` 포함.
+총 **35개** 컬렉션 (운영 데이터 · 삭제 백업 · 사용현황 · 프로젝트 일지 · AI · 서버 전용). 폐기된 `pipeline` 포함.
 
 > **보정 이력 (2026-11-23)** — 코드(`*.js`, `dashboard-functions/functions/index.js`)의 실제 저장 필드와 대조
 > - 누락 컬렉션 15개 추가: `deleted_sellers` `deleted_media` `errorEvents` `aiQueries` `aiRules`
@@ -710,6 +710,22 @@ KPI 메뉴에서 사용. 본부·팀 단위 **매출(이익) 목표**를 월별�
 
 ---
 
+## 33. `userActivity` — 사람별 마지막 활동
+
+문서 ID: 사용자 ID (사람당 문서 1개, 덮어쓰기 — 쌓이지 않음)
+
+| 필드 | 타입 | 설명 |
+|------|------|------|
+| userId | string | 사용자 ID |
+| name | string | 사용자 이름 |
+| lastAt | Timestamp | 마지막 메뉴 이동 시각 (serverTimestamp, 최대 1시간 오차) |
+| lastScreen | string | 그때 연 메뉴 (screen 이름) |
+
+> 메뉴 이동(`goScreen`) 때 `_activityTouch`가 사람당 **1시간에 1번만** 쓴다(브라우저 localStorage `_actAt_{id}`로 간격 체크). 관리자는 기록 안 함.
+> 로그인 유지가 7일로 늘어(2026-11-24) 로그인 기록만으론 최근 사용 여부를 알기 어려워 추가. 보는 곳: 접속 기록 창(Ctrl+Shift+L).
+
+---
+
 ## 컬렉션 요약
 
 | # | 컬렉션 | 용도 | 실시간 구독 | 비고 |
@@ -748,6 +764,7 @@ KPI 메뉴에서 사용. 본부·팀 단위 **매출(이익) 목표**를 월별�
 | 30 | `quickWriteEvents` | 빠른 작성·이어쓰기 AI 사람별 기록 | — | 관리자 제외, 메모·AI결과·비용 포함 |
 | 31 | `userAuth` | 비밀번호 해시 | — | 🔒 서버 전용 |
 | 32 | `perfReminders` | 성과 미입력 알림 발송 기록 | — | 🔒 서버 전용 |
+| 33 | `userActivity` | 사람별 마지막 활동 | — | 사람당 1문서 덮어쓰기, 1시간 1회, 관리자 제외 |
 
 ---
 

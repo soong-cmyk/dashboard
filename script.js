@@ -520,16 +520,74 @@ function logout() {
   localStorage.removeItem('_loginAt');
   goScreen('login');
 }
+// ── 사람별 마지막 활동 (2026-11-24) ──
+// 로그인 유지가 7일로 늘어 로그인 기록만으론 "요즘 쓰는지"를 알기 어려워서, 메뉴 이동 때
+// userActivity/{userId} 문서 하나를 덮어쓴다(사람당 문서 1개 — 기록이 쌓이지 않음).
+// 비용을 줄이려고 사람당 1시간에 1번만 쓴다(그래서 표시 시각은 최대 1시간 오차). 관리자는 기록 안 함.
+// users 문서에 넣지 않는 이유: 모두가 users를 실시간 구독 중이라 쓸 때마다 전원에게 읽기·재렌더가 생김.
+const _ACT_INTERVAL_MS = 60 * 60 * 1000;
+let _actMemAt = 0; // localStorage를 못 쓰는 브라우저용 대체값
+function _activityTouch(screen) {
+  try {
+    if (!window._db || !currentUser || !currentUser.id || currentUser.isAdmin) return;
+    const key = '_actAt_' + currentUser.id;
+    let last = _actMemAt;
+    try { last = Math.max(last, +localStorage.getItem(key) || 0); } catch (e) {}
+    const now = Date.now();
+    if (now - last < _ACT_INTERVAL_MS) return;
+    _actMemAt = now;
+    try { localStorage.setItem(key, String(now)); } catch (e) {}
+    window._db.collection('userActivity').doc(currentUser.id).set({
+      userId: currentUser.id,
+      name: currentUser.name || '',
+      lastAt: firebase.firestore.FieldValue.serverTimestamp(),
+      lastScreen: screen || ''
+    }, { merge: true }).catch(e => console.warn('[활동기록] 저장 실패:', e && (e.code || e.message)));
+  } catch (e) { /* 부가 기록이라 화면 이동을 막지 않음 */ }
+}
+function _actAgo(dt) {
+  const m = Math.floor((Date.now() - dt.getTime()) / 60000);
+  if (m < 60) return '1시간 이내';
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}시간 전`;
+  return `${Math.floor(h / 24)}일 전`;
+}
 async function openLoginHistory() {
   if (!currentUser?.isAdmin && currentUser?.id !== 'soongeun' && currentUser?.id !== 'jaehyun') return;
   const el = document.getElementById('login-history-list');
   if (el) el.innerHTML = '<div style="padding:20px;color:var(--text3);text-align:center;">불러오는 중...</div>';
   openModal('modalLoginHistory');
   try {
-    const snap = await window._db.collection('loginHistory').orderBy('loginAt', 'desc').limit(100).get();
+    const [actSnap, snap] = await Promise.all([
+      window._db.collection('userActivity').get().catch(e => { console.warn('[활동기록] 조회 실패:', e); return null; }),
+      window._db.collection('loginHistory').orderBy('loginAt', 'desc').limit(100).get()
+    ]);
     if (!el) return;
-    if (snap.empty) { el.innerHTML = '<div style="padding:20px;color:var(--text3);text-align:center;">기록 없음</div>'; return; }
-    const rows = snap.docs.map(d => {
+    const pad = n => String(n).padStart(2, '0');
+    const fmt = dt => `${dt.getFullYear()}-${pad(dt.getMonth()+1)}-${pad(dt.getDate())} ${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
+    // ① 사람별 마지막 활동 — 관리자·테스트 계정 제외, 기록 없는 사람도 표시. 최근 활동 순.
+    const act = {};
+    if (actSnap) actSnap.forEach(d => { const r = d.data(); if (r.lastAt?.toDate) act[d.id] = r; });
+    const lastLogin = {};
+    snap.docs.forEach(d => { const r = d.data(); const uid = r.userId || r.id; if (uid && !lastLogin[uid] && r.loginAt?.toDate) lastLogin[uid] = r.loginAt.toDate(); });
+    const people = USERS.filter(u => u.id && !u.isAdmin && u.id !== 'user')
+      .map(u => ({ u, a: act[u.id], at: act[u.id] ? act[u.id].lastAt.toDate() : null }))
+      .sort((x, y) => (y.at ? y.at.getTime() : 0) - (x.at ? x.at.getTime() : 0));
+    const actRows = people.map(({ u, a, at }) => {
+      const stale = !at || (Date.now() - at.getTime()) > 7 * 86400000;
+      const ll = lastLogin[u.id];
+      return `<div style="display:flex;gap:12px;padding:7px 16px;border-bottom:1px solid var(--border);font-size:13px;align-items:center;${stale ? 'color:var(--text3);' : ''}">
+        <span style="font-weight:600;min-width:56px;">${_escHtml(u.name || u.id)}</span>
+        <span style="color:var(--text3);font-size:12px;min-width:70px;">${_escHtml(u.dept || '')}</span>
+        <span style="font-family:monospace;min-width:120px;">${at ? fmt(at) : '기록 없음'}</span>
+        <span style="font-size:12px;min-width:64px;">${at ? _actAgo(at) : ''}</span>
+        <span style="font-size:12px;color:var(--text3);">${a ? _escHtml(USAGE_SCREEN_LABELS[a.lastScreen] || a.lastScreen || '') : ''}</span>
+        <span style="margin-left:auto;font-size:11.5px;color:var(--text3);" title="최근 로그인(최근 100건 안에서)">${ll ? '로그인 ' + fmt(ll).slice(5) : ''}</span>
+      </div>`;
+    }).join('');
+    const head = t => `<div style="padding:10px 16px 6px;font-size:12px;font-weight:700;color:var(--text2);">${t}</div>`;
+    // ② 로그인 기록(기존)
+    const rows = snap.empty ? '<div style="padding:20px;color:var(--text3);text-align:center;">기록 없음</div>' : snap.docs.map(d => {
       const r = d.data();
       const dt = r.loginAt?.toDate ? r.loginAt.toDate() : new Date(0);
       const pad = n => String(n).padStart(2, '0');
@@ -541,8 +599,11 @@ async function openLoginHistory() {
         <span style="margin-left:auto;color:var(--text3);font-size:12px;">로그인</span>
       </div>`;
     }).join('');
-    el.style.cssText = 'overflow-y:auto;max-height:400px;';
-    el.innerHTML = rows;
+    el.style.cssText = 'overflow-y:auto;max-height:70vh;';
+    el.innerHTML = head('사람별 마지막 활동 <span style="font-weight:400;color:var(--text3);">· 메뉴 이동 기준, 1시간 단위 기록 · 관리자 제외 · 7일 넘으면 흐리게</span>')
+      + actRows
+      + head('로그인 기록 <span style="font-weight:400;color:var(--text3);">· 최근 100건</span>')
+      + rows;
   } catch(e) {
     if (el) el.innerHTML = '<div style="padding:20px;color:var(--danger);">불러오기 실패</div>';
   }
@@ -1946,6 +2007,7 @@ function goScreen(name, skipPush) {
   // (2026-09-17, 사용자 요청 — "일일이 새로고침 안 해도 되게"). 로그인 화면 자체는 login()이
   // 이미 별도로 체크하므로 중복 체크하지 않는다.
   if (name !== 'login') _checkDeployVersionThrottled();
+  if (name !== 'login') _activityTouch(name);
   // 현재 화면이 campaigns/settlement이면 필터 상태 저장 (뒤로가기 복원용)
   const _curScreen = (window.location.hash || '').replace('#', '').split('/')[0];
   if (['campaigns', 'settlement', 'tax'].includes(_curScreen)) {
