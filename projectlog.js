@@ -224,6 +224,7 @@ function _plRecentCutoff() {
 }
 function _plApplySnapshot(snap) {
   if (typeof _fbMarkSynced === 'function') _fbMarkSynced('projectLogs', snap);
+  if (typeof _fbMetaOnly === 'function' && _fbMetaOnly(snap)) return; // 데이터 변화 없는 메타데이터 알림
   snap.docChanges().forEach(ch => {
     if (ch.type === 'removed') _plLogsMap.delete(ch.doc.id);
     else _plLogsMap.set(ch.doc.id, ch.doc.data());
@@ -262,7 +263,7 @@ function _plWatchLogs() {
   _plWatchStarted = true;
   try {
     _plDb('projectLogs').where('logDate', '>=', _plRecentCutoff())
-      .onSnapshot(_plApplySnapshot, err => console.error('[projectlog] 구독 오류', err));
+      .onSnapshot(typeof _FB_META !== 'undefined' ? _FB_META : {}, _plApplySnapshot, err => console.error('[projectlog] 구독 오류', err));
   } catch (e) {
     console.error('[projectlog] 구독 실패', e);
   }

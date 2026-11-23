@@ -13766,9 +13766,18 @@ function _campRecentCutoff() {
 // 최댓값+1로 만들고 그 번호 문서에 set(덮어쓰기)하므로, 캐시만 받은 1~2초 사이에 저장하면 그사이 다른 사람이
 // 만든 같은 번호를 덮어쓸 수 있다 → 서버 데이터를 한 번 받기 전에는 새 번호 저장을 잠깐 막는다.
 // 캐시가 꺼져 있으면(_fbPersistOn=false) 아무것도 막지 않아 지금까지와 동일.
+// ※ 캐시 내용이 서버와 같으면 "캐시→서버 확인 완료"는 데이터 변화 없는 메타데이터 변화라, 구독에
+//   includeMetadataChanges:true를 주지 않으면 fromCache:false 스냅샷이 영영 안 와서 저장이 계속 막혔다
+//   (2026-11-24 "서버의 최신 데이터를 받는 중" 무한 반복 버그). 그래서 이 세 구독은 메타데이터 변화도 받고,
+//   데이터 변화 없는 알림(_fbMetaOnly)은 표시만 하고 다시 그리지 않는다.
 const _fbSynced = { campaigns: false, taxInvoices: false, projectLogs: false };
+const _FB_META = { includeMetadataChanges: true };
 function _fbMarkSynced(key, snap) {
   if (snap && snap.metadata && !snap.metadata.fromCache) _fbSynced[key] = true;
+}
+// 문서 내용 변화 없이 메타데이터(캐시→서버 확인, 저장 대기→완료)만 바뀐 알림인지
+function _fbMetaOnly(snap) {
+  return !!(snap && snap.docChanges && snap.docChanges().length === 0 && !snap.empty);
 }
 function _fbIdGuard(keys) {
   if (!window._fbPersistOn) return true;
@@ -13779,6 +13788,7 @@ function _fbIdGuard(keys) {
 
 function _campApplySnapshot(snap) {
   _fbMarkSynced('campaigns', snap);
+  if (_fbMetaOnly(snap)) return;
   snap.docChanges().forEach(ch => {
     if (ch.type === 'removed') _campMap.delete(ch.doc.id);
     else _campMap.set(ch.doc.id, ch.doc.data());
@@ -13843,7 +13853,7 @@ function _fbWatchCampaigns() {
   if (!window._db || _campWatchStarted) return;
   _campWatchStarted = true;
   window._db.collection('campaigns').where('date', '>=', _campRecentCutoff())
-    .onSnapshot(_campApplySnapshot, e => console.error('[FB] 캠페인 구독 실패:', e));
+    .onSnapshot(_FB_META, _campApplySnapshot, e => console.error('[FB] 캠페인 구독 실패:', e));
 }
 // 특정 연도가 기본 범위 밖이면(오래된 KPI/정산/월별/캘린더 조회) 그 연도만 추가 구독
 function _campEnsureYearLoaded(year, containerId) {
@@ -14279,8 +14289,9 @@ async function _taxRestoreFromLog(logId) {
 }
 function _fbWatchTax() {
   if (!window._db) return;
-  window._db.collection('taxInvoices').onSnapshot(snap => {
+  window._db.collection('taxInvoices').onSnapshot(_FB_META, snap => {
     _fbMarkSynced('taxInvoices', snap);
+    if (_fbMetaOnly(snap)) return;
     TAX_DATA.length = 0;
     snap.forEach(d => TAX_DATA.push(d.data()));
     TAX_DATA.sort((a, b) => (b.id||0) - (a.id||0));
