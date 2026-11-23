@@ -1690,7 +1690,7 @@ function _plStageRowHtml(ctxKey, a, b, pctHtml) {
   return `<div class="pl-stage-row">
     <span class="pl-stage-l">진척률 단계</span>
     <select id="pl-stage-${ctxKey}-${a}-${b}" class="pl-mini pl-stage-sel" onchange="_plStagePick('${ctxKey}',${a},${b},this.value)">
-      <option value=""${sel === '' ? ' selected' : ''}>단계를 고르면 진척률이 채워져요</option>${opts}
+      <option value=""${sel === '' ? ' selected' : ''}>(진척률 제안) 단계를 고르면 진척률이 채워져요</option>${opts}
       <option value="manual"${sel === 'manual' ? ' selected' : ''}>직접 입력</option>
     </select>
     <span class="pl-stage-std" title="${it.stageStd ? '직접 바꾼 기준표' : '브랜드 업종으로 자동 선택'}">${std} 기준표</span>
