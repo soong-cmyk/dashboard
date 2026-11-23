@@ -546,6 +546,7 @@ function _plRenderShell() {
         <button class="btn btn-outline btn-sm" onclick="_plOpenProgressGuide()">📊 진척률 기준 확인</button>
         <a class="btn btn-outline btn-sm" style="text-decoration:none;" href="프로젝트일지_작성가이드_v2.html" target="_blank" rel="noopener">📖 기능 안내</a>
         <button class="btn btn-outline btn-sm" id="pl-btn-xlsx" style="display:none;" onclick="plOpenXlsxImport()">📥 엑셀 업로드</button>
+        <button class="btn btn-sm pl-qw-open" onclick="plOpenQuickWrite()" title="메모하듯 쓰면 AI가 일지 형식으로 정리해요">✨ 빠른 작성 <span class="pl-qw-beta">베타</span></button>
         <button class="btn btn-primary btn-sm" onclick="plOpenWrite()">+ 일지 작성</button>
       </div>
       <div id="pl-tab-content"></div>
@@ -2219,6 +2220,24 @@ ${typeTxtCss}
 .pl-mtip-btns{display:flex;gap:5px;margin-left:auto;}
 .pl-mtip button{border-radius:5px;padding:3px 9px;font-size:11px;cursor:pointer;border:1px solid var(--border);background:var(--surface);color:var(--text2);}
 .pl-mtip button.pl-mtip-yes{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700;}
+/* 빠른 작성(베타) (2026-11-23) */
+.pl-qw-open{border:1px solid #9b7be0;color:#6f45c9;background:rgba(124,77,220,.08);font-weight:700;}
+.pl-qw-open:hover{background:rgba(124,77,220,.15);}
+.pl-qw-beta{font-size:10px;font-weight:700;padding:0 5px;border-radius:999px;background:#7c4ddc;color:#fff;margin-left:3px;vertical-align:1px;}
+.pl-qw-err{margin-top:8px;padding:8px 10px;border-radius:6px;background:rgba(214,69,69,.08);border:1px solid rgba(214,69,69,.4);color:var(--red);font-size:12px;}
+.pl-qw-banner{margin:0 0 10px;padding:8px 12px;border-radius:8px;border:1px solid #9b7be0;background:rgba(124,77,220,.08);font-size:12px;color:var(--text);}
+.pl-qw-banner b{color:#6f45c9;}
+.pl-qw-bar{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;margin:0 0 8px;padding:7px 10px;border-radius:6px;font-size:12px;}
+.pl-qw-bar.need{background:rgba(240,190,60,.16);border:1px solid rgba(214,160,40,.6);}
+.pl-qw-bar.ok{background:var(--green-bg);border:1px solid var(--green);color:var(--text);}
+.pl-qw-bar .pl-qw-q{font-weight:700;color:#a8710f;}
+.pl-qw-acts{display:flex;align-items:center;flex-wrap:wrap;gap:5px;margin-left:auto;}
+.pl-qw-mini{border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:5px;padding:2px 9px;font-size:11.5px;cursor:pointer;}
+.pl-qw-mini.yes{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700;}
+.pl-qw-bar.ok .pl-qw-mini{margin-left:auto;}
+.pl-qw-fld{position:relative;display:flex;min-width:0;}
+.pl-qw-chip{position:absolute;top:-7px;left:4px;font-size:9px;font-weight:700;line-height:14px;padding:0 5px;border-radius:999px;background:#7c4ddc;color:#fff;pointer-events:none;z-index:1;}
+.pl-qw-chip.edited{background:var(--text3);}
 .pl-opt{display:flex;align-items:center;gap:7px;margin-top:9px;padding-top:9px;border-top:1px dashed var(--border);font-size:11.5px;color:var(--text3);cursor:pointer;flex-wrap:wrap;}
 .pl-opt b{color:var(--accent);font-weight:700;}
 .pl-dot{display:inline-block;width:7px;height:7px;border-radius:50%;}
@@ -3855,14 +3874,27 @@ function _plBuildWriteModalShell() {
   // 있어서, 어느 경로로 닫히든 draft가 비워지도록 class 변화를 직접 감시한다(2026-09-10, 사용자
   // 요청 — 예전엔 닫아도 내용이 남아있던 걸 의도적으로 남겨뒀었는데, 저장 안 할 거면 비우는 게 맞다고 함).
   new MutationObserver(() => {
-    if (!overlay.classList.contains('open')) _plDraft = { blocks: [] };
+    if (overlay.classList.contains('open')) return;
+    // 빠른 작성으로 정리까지 했는데 저장 안 하고 닫으면 'abandon' 한 줄(무엇을 남기고 닫았는지 포함)
+    if (_plQw && _plQw.requested && !_plQw.saved && _plDraft.blocks.some(b => b.qw)) {
+      _plQwLog('abandon', {
+        durationSec: Math.round((Date.now() - (_plQw.startedAt || Date.now())) / 1000),
+        unconfirmedBlocks: _plDraft.blocks.filter(b => b.qw && !b.qw.confirmed).length,
+      });
+      _plQw = null;
+    }
+    _plDraft = { blocks: [] };
   }).observe(overlay, { attributes: true, attributeFilter: ['class'] });
 }
 
 function _plRenderWriteModal() {
   const el = document.getElementById('pl-w-blocks');
   if (!el) return;
-  el.innerHTML = _plDraft.blocks.map((b, bi) => _plRenderBlockHtml(b, bi)).join('');
+  // 빠른 작성(베타)으로 채워진 초안이면 맨 위에 안내 — 블록마다 대상 확인(노란 칸) + AI 추천값 확인
+  const qwBanner = _plDraft.blocks.some(b => b.qw)
+    ? `<div class="pl-qw-banner">✨ <b>AI가 정리한 내용</b>이에요. 블록마다 <b>노란 칸의 대상</b>을 확인해야 저장돼요. <span class="pl-qw-chip" style="position:static;">AI</span> 표시가 붙은 유형·진척률은 추천값이니 맞는지 봐 주세요.</div>`
+    : '';
+  el.innerHTML = qwBanner + _plDraft.blocks.map((b, bi) => _plRenderBlockHtml(b, bi)).join('');
   const hintEl = document.getElementById('pl-w-hint');
   const totalItems = _plDraft.blocks.reduce((s, b) => s + b.items.filter(it => (it.summary || '').trim()).length, 0);
   if (hintEl) hintEl.textContent = `항목 ${totalItems}건이 개별 기록으로 저장됩니다 · 저장 없이 닫으면 내용이 사라집니다`;
@@ -3973,6 +4005,7 @@ function _plBlockPick(bi, ri) {
     // "캠페인 추가 검색" 결과가 매체와 상호배타 규칙 때문에 0건으로 막혀버렸다(2026-09-17, 사용자 리포트).
     block.items.forEach(it => { if (it.campaignId == null) { it.campaignId = block.campaignId; it.media = null; it.refMedia = []; } });
   }
+  _plQwAfterTarget(block); // 빠른 작성 블록이면 사람이 대상을 고른 것 = 확인 처리
   const list = document.getElementById(`pl-tgt-list-${bi}`);
   if (list) list.style.display = 'none';
   _plRenderWriteModal();
@@ -3984,6 +4017,7 @@ function _plBlockPickNewInternal(bi) {
   if (!q) return;
   block.scope = 'internal'; block.seller = q; block.content = null;
   block.campaignId = null; block.media = null; block.product = null;
+  _plQwAfterTarget(block);
   const list = document.getElementById(`pl-tgt-list-${bi}`);
   if (list) list.style.display = 'none';
   _plRenderWriteModal();
@@ -4003,6 +4037,7 @@ function _plBlockPickNewSeller(bi) {
   if (block && SELLER_DATA.some(s => s.company === q)) {
     block.scope = 'advertiser'; block.seller = q; block.content = null;
     block.campaignId = null; block.media = null; block.product = null;
+    _plQwAfterTarget(block);
     _plRenderWriteModal();
     return;
   }
@@ -4020,6 +4055,7 @@ function _plBlockPickNewMedia(bi) {
   if (block && MEDIA_DATA.some(m => m.company === q)) {
     block.scope = 'media'; block.seller = null; block.content = null;
     block.campaignId = null; block.media = q; block.product = null;
+    _plQwAfterTarget(block);
     _plRenderWriteModal();
     return;
   }
@@ -4040,6 +4076,7 @@ function _plHandlePendingNewTarget(kind, company) {
     block.scope = 'media'; block.seller = null; block.content = null;
     block.campaignId = null; block.media = company; block.product = null;
   }
+  _plQwAfterTarget(block);
   if (document.getElementById('pl-modal-write')?.classList.contains('open')) _plRenderWriteModal();
 }
 
@@ -4104,6 +4141,7 @@ function _plBlockSetProject(bi, value) {
     }
   }
   block.scope = block.campaignId ? 'campaign' : (value ? 'project' : 'advertiser');
+  _plQwAfterTarget(block);
   _plRenderWriteModal();
 }
 function _plInternalTaskInput(bi, val) {
@@ -4210,6 +4248,7 @@ function _plRenderBlockHtml(block, bi) {
       <span class="pl-x" style="margin-left:auto;" onclick="_plRemoveBlock(${bi})">✕ 블록 삭제</span>
     </div>
     <div class="pl-bbody">
+      ${_plQwBlockBarHtml(block, bi)}
       ${itemsHtml}
       <div class="pl-add" onclick="_plAddItem(${bi})">＋ 항목 추가${groupableMedia ? ' (같은 매체/캠페인)' : ''}</div>
       ${groupableMedia ? `<div class="pl-add pl-add-group" onclick="_plAddMediaGroup(${bi})">＋ 매체/캠페인 추가</div>` : ''}
@@ -4346,13 +4385,15 @@ function _plItemTargetRemoveCamp(bi, ii, ci) {
 // ── 항목 / ㄴ 하위줄 ──
 function _plRenderItemHtml(block, bi, ii, it, showMediaRow) {
   const ph = PL_SUMMARY_PH[it.logType] || '';
-  const typeFieldHtml = `<select class="pl-mini" style="font-weight:700;" onchange="_plItemTypeChange(${bi},${ii},this.value)">${_plTypeSelectOptions(it.logType)}</select>`;
+  const typeSelHtml = `<select class="pl-mini" style="font-weight:700;" onchange="_plItemTypeChange(${bi},${ii},this.value)">${_plTypeSelectOptions(it.logType)}</select>`;
+  // 빠른 작성으로 채워진 항목은 유형·진척률에 'AI'(그대로) / '수정'(사람이 바꿈) 표시
+  const typeFieldHtml = it.qwOrig ? `<div class="pl-qw-fld">${typeSelHtml}${_plQwItemChip(it, 'type')}</div>` : typeSelHtml;
   // 새 그룹이 시작되는 항목(showMediaRow)은 "+ 항목 추가"로 이어붙인 항목과 구분되게 위쪽 경계를 다르게
   // 준다 — 첫 항목(ii===0)은 바로 위가 블록 헤더라 이미 경계가 있으니 제외.
   const isNewGroup = showMediaRow && ii > 0;
   const stageOn = _plStageOn('w', bi, ii);
   const pctHtml = `<div class="pl-pct-wrap${it.resolveChecked ? ' pl-pct-locked' : ''}"><input type="text" id="pl-pct-w-${bi}-${ii}" class="pl-mini pl-pct" placeholder="진척률" value="${it.progress ?? ''}" ${it.resolveChecked ? 'disabled' : ''}
-        oninput="_plItemField(${bi},${ii},'progress',this.value);_plStageSyncFromInput('w',${bi},${ii})"><span class="pl-pct-suffix">%</span></div>`;
+        oninput="_plItemField(${bi},${ii},'progress',this.value);_plStageSyncFromInput('w',${bi},${ii})"><span class="pl-pct-suffix">%</span>${_plQwItemChip(it, 'progress')}</div>`;
   // 대상 칸(매체/캠페인)은 항목마다 서로 다를 수 있어(참조 캠페인은 항목별로 독립) showMediaRow와
   // 무관하게 항상 보여준다 — showMediaRow는 위쪽 구분선(isNewGroup) 표시에만 쓰인다.
   // 참조 원본 카드(pl-ref-card, 이어쓰기 대상)가 있으면 대상 칸(pl-media-row)보다 먼저 보이게
@@ -5013,6 +5054,8 @@ function _plValidateDraft() {
     const validItems = b.items.filter(it => (it.summary || '').trim());
     if (!validItems.length) return; // 내용이 모두 빈 블록은 저장 시 자동 제외 — 검증 스킵
     if (!b.scope) { errors.push(`블록 ${bi + 1}: 대상을 선택해주세요.`); return; }
+    // 빠른 작성(베타): AI가 찾은 대상은 사람이 노란 칸에서 확인해야 저장된다
+    if (b.qw && !b.qw.confirmed) { errors.push(`블록 ${bi + 1}: AI가 찾은 대상(${_plQwBlockLabel(b)})이 맞는지 노란 칸에서 확인해주세요.`); return; }
     if (b.scope === 'campaign' && !b.campaignId) errors.push(`블록 ${bi + 1}: 캠페인이 선택되지 않았습니다.`);
     if (b.scope === 'media' && !b.media) errors.push(`블록 ${bi + 1}: 매체를 선택해주세요.`);
     if (b.scope === 'project' && (!b.seller || !b.content)) errors.push(`블록 ${bi + 1}: 광고주·프로젝트를 확인해주세요.`);
@@ -5152,6 +5195,12 @@ async function plSaveLog() {
           // 후보에서 빼는 기준이자, 상세 펼침의 "이전/이어서 쓴 기록" 링크의 근거가 된다.
           continuedFromId: it.continuedFromId || null,
         };
+        // 빠른 작성(베타)으로 만든 블록이면 측정용 표시 — 일지 화면에는 쓰이지 않는 필드
+        if (block.qw) {
+          doc.aiAssist = it.qwOrig
+            ? { quickWrite: true, sessionId: _plQw?.sessionId || null, targetChanged: !!block.qw.changed, editedFields: _plQwEditedFields(it) }
+            : { quickWrite: true, sessionId: _plQw?.sessionId || null, targetChanged: !!block.qw.changed, manualItem: true, editedFields: [] };
+        }
         doc.searchText = _plBuildSearchText(doc);
         savedDocs.push({ doc, images });
       });
@@ -5193,6 +5242,7 @@ async function plSaveLog() {
     });
 
     localStorage.removeItem(PL_DRAFT_KEY); // 이전 버전에서 남아있을 수 있는 임시저장 정리
+    if (_plQw && _plDraft.blocks.some(b => b.qw)) _plQwAfterSave(savedDocs, _plDraft.blocks);
     _plDraft = { blocks: [] };
     closeModal('pl-modal-write');
     toast(`✓ 일지 ${savedDocs.length}건 저장되었습니다`, 'ok');
@@ -5207,6 +5257,315 @@ async function plSaveLog() {
   } finally {
     if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = '저장'; }
   }
+}
+
+// ══════════════════════════════════════════════════════════
+// 3-2b. 빠른 작성 (베타) — 줄글 메모 → AI 정리 → 기존 작성 모달에서 확인·저장 (2026-11-23)
+// ══════════════════════════════════════════════════════════
+// 흐름: 메모 한 칸(여러 광고주 가능) → Cloud Function structureProjectLog가 블록/항목으로 정리 →
+// 대상 이름은 AI가 '쓰인 그대로'만 뽑고, 등록된 광고주·브랜드·매체와의 매칭은 여기서 등록 목록으로
+// 결정한다(이름 지어내기 방지) → _plDraft에 채워 기존 작성 모달을 연다 → 블록마다 노란 칸에서 대상을
+// 사람이 확인해야 저장된다(_plValidateDraft). 저장 경로·검사는 기존 그대로(plSaveLog).
+// 측정: quickWriteEvents에 사람별 이벤트를 한 줄씩(관리자 계정 제외), 저장 일지엔 aiAssist 필드.
+let _plQw = null; // 현재 빠른 작성 세션 { sessionId, startedAt, requested, saved, memo }
+const PL_QW_STAGE_PCT = {
+  '분양': { inquiry: 40, check: 40, booking: 50, copy: 70, test: 80, send: 90, report1: 100, report2: 100 },
+  '일반': { inquiry: 20, check: 30, booking: 40, copy: 60, test: 70, send: 80, report1: 90, report2: 100 },
+};
+// PL_STAGE_TABLES의 몇 번째 단계인지 — 단계 줄 select가 AI 추천 단계를 가리키게
+const PL_QW_STAGE_IDX = {
+  '분양': { inquiry: 0, check: 0, booking: 1, copy: 2, test: 3, send: 4, report1: 5, report2: 5 },
+  '일반': { inquiry: 0, check: 1, booking: 2, copy: 3, test: 4, send: 5, report1: 6, report2: 8 },
+};
+
+function _plQwLog(event, extra) {
+  if (!currentUser || currentUser.isAdmin) return; // 관리자 계정은 기록하지 않음(사용자 결정)
+  const now = new Date();
+  _plDb('quickWriteEvents').add(Object.assign({
+    sessionId: _plQw?.sessionId || null, event,
+    userId: currentUser.id || '', userName: currentUser.name || '',
+    bonbu: currentUser.bonbu || '', dept: currentUser.dept || '',
+    at: now.toISOString(), date: _plTodayStr(),
+  }, extra || {})).catch(e => console.error('[빠른작성] 기록 실패', e));
+}
+
+function plOpenQuickWrite() {
+  if (!document.getElementById('pl-modal-qw')) _plBuildQwModalShell();
+  _plQw = { sessionId: `QW-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, startedAt: Date.now(), requested: false, saved: false, memo: '' };
+  const ta = document.getElementById('pl-qw-memo');
+  if (ta) ta.value = '';
+  _plQwSetBusy(false);
+  _plQwSetErr('');
+  openModal('pl-modal-qw');
+  _plQwLog('open');
+  setTimeout(() => document.getElementById('pl-qw-memo')?.focus(), 0);
+}
+function _plBuildQwModalShell() {
+  const overlay = document.createElement('div');
+  overlay.className = 'modal-overlay';
+  overlay.id = 'pl-modal-qw';
+  overlay.innerHTML = `
+    <div class="modal" style="width:760px;max-width:96vw;">
+      <div class="modal-head">
+        <span class="modal-title">✨ 빠른 작성 <span class="pl-qw-beta">베타</span></span>
+        <button class="modal-close" onclick="closeModal('pl-modal-qw')">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-hint" style="margin-bottom:8px;line-height:1.6;">메모하듯 편하게 쓰세요. 여러 광고주·매체 이야기를 한 번에 써도 대상별로 나눠 정리해요.<br>
+          정리된 내용은 늘 쓰던 작성 화면에서 열리고, <b>블록마다 대상(광고주·브랜드·매체)을 직접 확인</b>해야 저장돼요.</div>
+        <textarea id="pl-qw-memo" class="form-input" rows="10" maxlength="4000" style="width:100%;resize:vertical;line-height:1.7;font-family:inherit;"
+          placeholder="예) 서울원 아이파크 국민카드 금액조건 적용해봤는데 광고주 핏이랑 달라서 1·2순위로 다시 제안함. 회신 기다리는 중&#10;&#10;직방에 보험업종 채널톡 되냐고 물어봤는데 분양 말고는 안 한대"></textarea>
+        <div id="pl-qw-err" class="pl-qw-err" style="display:none;"></div>
+      </div>
+      <div class="modal-foot">
+        <span class="form-hint" id="pl-qw-status">AI 정리에는 몇 초 걸려요</span>
+        <div style="margin-left:auto;display:flex;gap:8px;">
+          <button class="btn btn-outline btn-sm" onclick="closeModal('pl-modal-qw')">취소</button>
+          <button class="btn btn-primary btn-sm" id="pl-qw-go" onclick="plQwRun()">AI로 정리하기</button>
+        </div>
+      </div>
+    </div>`;
+  document.body.appendChild(overlay);
+  // 정리 요청 없이 닫으면 'close' 한 줄 — 닫는 경로(X/취소/ESC) 상관없이
+  new MutationObserver(() => {
+    if (overlay.classList.contains('open')) return;
+    if (_plQw && !_plQw.requested && !_plQw.closedLogged) { _plQw.closedLogged = true; _plQwLog('close'); }
+  }).observe(overlay, { attributes: true, attributeFilter: ['class'] });
+}
+function _plQwSetBusy(busy) {
+  const btn = document.getElementById('pl-qw-go'), st = document.getElementById('pl-qw-status'), ta = document.getElementById('pl-qw-memo');
+  if (btn) { btn.disabled = busy; btn.textContent = busy ? '정리하는 중…' : 'AI로 정리하기'; }
+  if (st) st.textContent = busy ? 'AI가 정리하고 있어요 (보통 2~10초)' : 'AI 정리에는 몇 초 걸려요';
+  if (ta) ta.disabled = busy;
+}
+function _plQwSetErr(msg) {
+  const el = document.getElementById('pl-qw-err');
+  if (!el) return;
+  el.textContent = msg || '';
+  el.style.display = msg ? '' : 'none';
+}
+async function plQwRun() {
+  const memo = (document.getElementById('pl-qw-memo')?.value || '').trim();
+  if (!memo) { _plQwSetErr('메모를 먼저 써 주세요.'); return; }
+  if (!window._fbFns) { _plQwSetErr('서버에 연결되지 않았어요. 새로고침 후 다시 시도해 주세요.'); return; }
+  if (!_plQw) plOpenQuickWrite();
+  _plQw.requested = true; _plQw.memo = memo;
+  _plQwSetErr(''); _plQwSetBusy(true);
+  _plQwLog('request', { memoLen: memo.length });
+  const t0 = Date.now();
+  let blocks;
+  try {
+    const res = await window._fbFns.httpsCallable('structureProjectLog')({ memo, today: _plTodayStr() });
+    blocks = res?.data?.blocks || [];
+    if (!blocks.length) throw new Error('정리할 내용을 찾지 못했어요. 조금 더 구체적으로 써 주세요.');
+  } catch (e) {
+    const msg = e?.message || String(e);
+    _plQwLog('fail', { error: msg.slice(0, 300), ms: Date.now() - t0, memo });
+    _plQwSetBusy(false);
+    _plQwSetErr(`정리하지 못했어요: ${msg}`);
+    return;
+  }
+  const draftBlocks = blocks.map(_plQwBuildBlock);
+  _plQwLog('done', {
+    ms: Date.now() - t0, memo, aiResult: blocks,
+    blockCount: draftBlocks.length, itemCount: draftBlocks.reduce((n, b) => n + b.items.length, 0),
+    matched: draftBlocks.map(b => ({ from: b.qw.from, kind: b.qw.kind, cands: b.qw.cands.map(c => c.label) })),
+  });
+  _plQwSetBusy(false);
+  closeModal('pl-modal-qw');
+  _plDraft = { blocks: draftBlocks };
+  plOpenWrite(null, true);
+}
+
+// ── 대상 매칭: AI가 뽑은 이름 → 등록된 광고주/브랜드/매체 후보 ──
+function _plQwNorm(s) { return String(s || '').toLowerCase().replace(/[\s·.,()\[\]\-_/'"]/g, ''); }
+function _plQwNameScore(name, q) {
+  const n = _plQwNorm(name);
+  if (!n || !q || q.length < 2) return 0;
+  if (n === q) return 3;
+  if (n.length >= 2 && (n.includes(q) || q.includes(n))) return 2;
+  return 0;
+}
+function _plQwCandsFor(target) {
+  const q = _plQwNorm(target?.text);
+  const advQ = _plQwNorm(target?.advertiser);
+  const adv = [], media = [];
+  SELLER_DATA.forEach(s => {
+    const sellerOk = !advQ || _plQwNameScore(s.company, advQ) > 0;
+    (s.brands || []).forEach(b => {
+      const sc = _plQwNameScore(b.name, q);
+      if (sc && sellerOk) adv.push({ score: sc + (advQ ? 1 : 0), scope: 'project', seller: s.company, content: b.name, label: `${s.company} › ${b.name}` });
+    });
+    const cs = _plQwNameScore(s.company, q);
+    if (cs) adv.push({ score: cs - 0.5, scope: 'advertiser', seller: s.company, content: null, label: `${s.company} (광고주 전반)` });
+  });
+  MEDIA_DATA.forEach(m => {
+    const sc = _plQwNameScore(m.company, q);
+    if (sc) media.push({ score: sc, scope: 'media', media: m.company, label: `매체 ${m.company}` });
+  });
+  const sortTop = arr => arr.sort((a, b) => b.score - a.score).filter((c, i, all) => all.findIndex(x => x.label === c.label) === i).slice(0, 6);
+  if (target?.kind === 'internal') {
+    const name = (target.text || '').trim();
+    return name ? [{ score: 1, scope: 'internal', seller: name, content: null, label: `내부업무 · ${name}` }] : [];
+  }
+  // 정확히 같은 이름이 있으면 그것만(부분일치 후보는 접는다) — 같은 점수끼리는 모두 후보로
+  const primary = sortTop(target?.kind === 'media' ? media : adv);
+  const list = primary.length ? primary : sortTop(target?.kind === 'media' ? adv : media); // 종류를 잘못 짚은 경우 대비
+  if (!list.length) return [];
+  const best = list[0].score;
+  return best >= 3 ? list.filter(c => c.score >= 3) : list;
+}
+function _plQwTargetSig(b) { return [b.scope || '', b.seller || '', b.content || '', b.media || ''].join('|'); }
+function _plQwApplyCand(block, c) {
+  block.scope = c.scope; block.seller = c.seller || null; block.content = c.content || null;
+  block.media = c.media || null; block.campaignId = null; block.product = null;
+}
+function _plQwMatchMedias(names) {
+  const out = [];
+  (names || []).forEach(n => {
+    const q = _plQwNorm(n);
+    let hit = MEDIA_DATA.find(m => _plQwNorm(m.company) === q) || MEDIA_DATA.find(m => _plQwNameScore(m.company, q) >= 2);
+    if (hit && !out.includes(hit.company)) out.push(hit.company);
+  });
+  return out;
+}
+// AI 결과 블록 → 작성 모달 블록
+function _plQwBuildBlock(ab) {
+  const block = _plEmptyBlock();
+  const cands = _plQwCandsFor(ab.target);
+  if (cands.length === 1) _plQwApplyCand(block, cands[0]);
+  block.qw = { from: ab.target?.text || '', kind: ab.target?.kind || 'advertiser', cands, confirmed: false, changed: false };
+  block.items = (ab.items || []).map(ai => {
+    const it = _plEmptyItem();
+    it.logType = ai.type === '매체정보' ? '시스템제약' : (ai.type || '운영');
+    it.summary = (ai.summary || '').slice(0, 60);
+    const det = (ai.details || []).map(t => ({ label: '', text: t }));
+    while (det.length < 2) det.push({ label: '', text: '' });
+    it.detail = det;
+    if (block.scope !== 'media') _plItemSetMedia(it, _plQwMatchMedias(ai.medias));
+    it.qwStage = ai.stage || null;
+    it.qwProgress = ai.progress;
+    it.progress = '';
+    return it;
+  });
+  if (!block.items.length) block.items = [_plEmptyItem()];
+  _plQwApplyStages(block, true);
+  return block;
+}
+// 기준표(분양/일반)가 대상에 따라 달라지므로, 대상이 정해지거나 바뀔 때 AI 추천 진척률을 다시 매긴다.
+// 사람이 이미 진척률을 고친 항목은 건드리지 않는다.
+function _plQwApplyStages(block, initial) {
+  const std = _plStageStdAuto(block);
+  block.items.forEach(it => {
+    if (!it.qwOrig && !initial) return;
+    const untouched = initial || String(it.progress ?? '') === String(it.qwOrig?.progress ?? '');
+    if (!untouched) return;
+    let pct = '', idx = null;
+    if (it.qwStage && block.scope !== 'media' && PL_STAGE_TYPES.includes(it.logType)) {
+      pct = PL_QW_STAGE_PCT[std][it.qwStage]; idx = PL_QW_STAGE_IDX[std][it.qwStage];
+    } else if (it.qwProgress != null) {
+      pct = it.qwProgress;
+    } else if (it.qwStage) {
+      pct = PL_QW_STAGE_PCT[std][it.qwStage];
+    }
+    it.progress = pct === '' || pct == null ? '' : String(pct);
+    it.stageIdx = idx; it.stageStd = undefined;
+    it.qwOrig = {
+      logType: initial ? it.logType : (it.qwOrig?.logType ?? it.logType),
+      progress: it.progress,
+      summary: initial ? it.summary : (it.qwOrig?.summary ?? it.summary),
+      detail: initial ? _plQwDetailText(it) : (it.qwOrig?.detail ?? _plQwDetailText(it)),
+    };
+  });
+}
+function _plQwDetailText(it) { return (it.detail || []).map(d => (d && d.text || '').trim()).filter(Boolean).join('\n'); }
+function _plQwEditedFields(it) {
+  const o = it.qwOrig;
+  if (!o) return [];
+  const f = [];
+  if (it.logType !== o.logType) f.push('유형');
+  if (String(it.progress ?? '') !== String(o.progress ?? '')) f.push('진척률');
+  if ((it.summary || '').trim() !== (o.summary || '').trim()) f.push('내용');
+  if (_plQwDetailText(it) !== o.detail) f.push('하위줄');
+  return f;
+}
+// 사람이 블록 대상을 바꾸거나(검색창·브랜드) 노란 칸 버튼으로 고르면 호출 — 확인 처리 + 진척률 기준표 재계산
+function _plQwAfterTarget(block) {
+  if (!block || !block.qw || !block.scope) return;
+  const sig = _plQwTargetSig(block);
+  const wasConfirmed = block.qw.confirmed;
+  block.qw.confirmed = true;
+  // AI가 찾은 후보(1개면 그것, 여러 개면 그중 하나)를 그대로 골랐으면 '바꿈' 아님, 그 밖의 대상이면 바꿈
+  block.qw.changed = !block.qw.cands.some(c => _plQwTargetSig(c) === sig);
+  if (!wasConfirmed) _plQwLog('target', { from: block.qw.from, label: _plQwBlockLabel(block), changed: block.qw.changed });
+  _plQwApplyStages(block, false);
+}
+function _plQwBlockLabel(b) {
+  if (b.scope === 'media') return `매체 ${b.media || ''}`;
+  if (b.scope === 'internal') return `내부업무 · ${b.seller || ''}`;
+  return `${b.seller || ''}${b.content ? ' › ' + b.content : ''}`;
+}
+function plQwConfirm(bi) {
+  const block = _plDraft.blocks[bi];
+  if (!block?.qw || !block.scope) return;
+  _plQwAfterTarget(block);
+  _plRenderWriteModal();
+}
+function plQwPickCand(bi, ci) {
+  const block = _plDraft.blocks[bi];
+  const c = block?.qw?.cands[ci];
+  if (!c) return;
+  _plQwApplyCand(block, c);
+  _plQwAfterTarget(block);
+  _plRenderWriteModal();
+}
+function plQwReopen(bi) {
+  const block = _plDraft.blocks[bi];
+  if (block?.qw) { block.qw.confirmed = false; _plRenderWriteModal(); }
+}
+function _plQwBlockBarHtml(block, bi) {
+  const q = block.qw;
+  if (!q) return '';
+  const from = _escHtml(q.from || '');
+  if (q.confirmed) {
+    return `<div class="pl-qw-bar ok">✓ 대상 확인됨 <b>${_escHtml(_plQwBlockLabel(block))}</b>${q.changed ? ' <span class="form-hint">(직접 바꿈)</span>' : ''}
+      <button type="button" class="pl-qw-mini" onclick="plQwReopen(${bi})">다시 확인</button></div>`;
+  }
+  if (block.scope && (q.cands.length <= 1 || q.cands.some(c => _plQwTargetSig(c) === _plQwTargetSig(block)))) {
+    return `<div class="pl-qw-bar need"><span class="pl-qw-q">확인 필요</span> 메모의 "${from}"에서 찾은 대상: <b>${_escHtml(_plQwBlockLabel(block))}</b>
+      <span class="pl-qw-acts"><button type="button" class="pl-qw-mini yes" onclick="plQwConfirm(${bi})">맞아요</button><span class="form-hint">아니면 위 검색창에서 다른 대상을 고르세요</span></span></div>`;
+  }
+  if (q.cands.length > 1) {
+    return `<div class="pl-qw-bar need"><span class="pl-qw-q">확인 필요</span> 메모의 "${from}"과 맞는 대상이 ${q.cands.length}곳이에요.
+      <span class="pl-qw-acts">${q.cands.map((c, ci) => `<button type="button" class="pl-qw-mini" onclick="plQwPickCand(${bi},${ci})">${_escHtml(c.label)}</button>`).join('')}<span class="form-hint">또는 위 검색창에서 고르세요</span></span></div>`;
+  }
+  return `<div class="pl-qw-bar need"><span class="pl-qw-q">확인 필요</span> 메모의 "${from}"을 등록된 광고주·브랜드·매체에서 찾지 못했어요. 위 검색창에서 대상을 골라 주세요.</div>`;
+}
+function _plQwItemChip(it, field) {
+  if (!it.qwOrig) return '';
+  const same = field === 'type' ? it.logType === it.qwOrig.logType : String(it.progress ?? '') === String(it.qwOrig.progress ?? '');
+  if (field === 'progress' && String(it.qwOrig.progress ?? '') === '') return '';
+  return `<span class="pl-qw-chip${same ? '' : ' edited'}">${same ? 'AI' : '수정'}</span>`;
+}
+// 저장 직후 — 일지 문서 aiAssist는 plSaveLog가 넣고, 여기선 사람별 기록(quickWriteEvents)만
+function _plQwAfterSave(savedDocs, blocksSnapshot) {
+  if (!_plQw) return;
+  _plQw.saved = true;
+  const items = savedDocs.filter(s => s.doc.aiAssist).map(s => ({
+    id: s.doc.id, target: _plQwBlockLabel(s.doc.scope === 'campaign' ? Object.assign({}, s.doc, { scope: 'project' }) : s.doc)
+      + (s.doc.scope === 'campaign' && s.doc.campaignId ? ` (${s.doc.campaignId})` : ''),
+    logType: s.doc.logType, summary: s.doc.summary, progress: s.doc.progress,
+    detail: (s.doc.detail || []).map(d => d.text), editedFields: s.doc.aiAssist.editedFields || [],
+    targetChanged: !!s.doc.aiAssist.targetChanged, manualItem: !!s.doc.aiAssist.manualItem,
+  }));
+  _plQwLog('save', {
+    logCount: items.length,
+    targetChangedBlocks: blocksSnapshot.filter(b => b.qw && b.qw.changed).length,
+    editedCount: items.reduce((n, x) => n + x.editedFields.length, 0),
+    durationSec: Math.round((Date.now() - (_plQw.startedAt || Date.now())) / 1000),
+    items,
+  });
+  _plQw = null;
 }
 
 // ── 1회성 이관: 기존 특기사항(c.note) → logType '특기사항' 일지 ─────────────────

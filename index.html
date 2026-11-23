@@ -2090,6 +2090,21 @@
           <button class="view-tab" id="usage-tab-action" onclick="usageSwitchTab('action')">기능 시도</button>
           <button class="view-tab" id="usage-tab-filter" onclick="usageSwitchTab('filter')">필터 이용</button>
           <button class="view-tab" id="usage-tab-login" onclick="usageSwitchTab('login')">로그인 패턴</button>
+          <button class="view-tab" id="usage-tab-qw" onclick="usageSwitchTab('qw')">✨ 빠른 작성</button>
+        </div>
+
+        <!-- 프로젝트일지 빠른 작성(베타) 사람별 기록 — quickWriteEvents (관리자 계정 사용은 기록 안 함) -->
+        <div class="usage-pane" id="usage-pane-qw" style="display:none;">
+          <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;flex-wrap:wrap;">
+            <div class="view-tabs" style="margin:0;">
+              <button class="view-tab active" id="usage-qw-d7" onclick="usageSetQwDays(7)">최근 7일</button>
+              <button class="view-tab" id="usage-qw-d30" onclick="usageSetQwDays(30)">최근 30일</button>
+            </div>
+            <span style="font-size:11px;color:var(--text3);">※ 프로젝트일지 '빠른 작성(베타)' 사용 기록 · 관리자 계정 사용은 기록하지 않아요</span>
+          </div>
+          <div id="usage-qw-body">
+            <div class="table-card"><div style="padding:40px;text-align:center;color:var(--text3);font-size:13px;">불러오는 중...</div></div>
+          </div>
         </div>
 
         <div class="usage-pane" id="usage-pane-login" style="display:none;">

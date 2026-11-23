@@ -544,6 +544,130 @@ function usageSwitchTab(tab) {
   if (tab === 'error') renderUsageErrorStats();
   if (tab === 'filter') renderUsageFilterStats();
   if (tab === 'action') renderUsageActionStats();
+  if (tab === 'qw') renderUsageQuickWrite();
+}
+
+// ── 프로젝트일지 빠른 작성(베타) 사람별 기록 (2026-11-23) ──
+// quickWriteEvents: 이벤트 한 줄씩 { sessionId, event, userId, userName, dept, at, date, ...세부 }
+//   event = open | close(정리 요청 없이 닫음) | request | done(memo·aiResult 포함) | fail | target(대상 확인)
+//         | save(최종 저장 내용·고친 칸) | abandon(정리 후 저장 안 하고 닫음)
+// 관리자 계정은 기록 자체를 안 하므로(projectlog.js _plQwLog) 집계에서도 관리자를 뺀 사용자 전원을 보여준다.
+let _usageQwDays = 7, _usageQwEvents = [], _usageQwSel = null, _usageQwSort = { k: 'save', dir: -1 };
+function usageSetQwDays(n) {
+  _usageQwDays = n;
+  document.getElementById('usage-qw-d7')?.classList.toggle('active', n === 7);
+  document.getElementById('usage-qw-d30')?.classList.toggle('active', n === 30);
+  renderUsageQuickWrite();
+}
+async function renderUsageQuickWrite() {
+  const body = document.getElementById('usage-qw-body');
+  if (!body || !window._db) return;
+  body.innerHTML = '<div class="table-card"><div style="padding:40px;text-align:center;color:var(--text3);font-size:13px;">불러오는 중...</div></div>';
+  const since = new Date(); since.setHours(0, 0, 0, 0); since.setDate(since.getDate() - (_usageQwDays - 1));
+  try {
+    const snap = await window._db.collection('quickWriteEvents').where('date', '>=', _usageDateStr(since)).get();
+    _usageQwEvents = snap.docs.map(d => Object.assign({ _id: d.id }, d.data())).sort((a, b) => (b.at || '').localeCompare(a.at || ''));
+    _renderUsageQwBody();
+  } catch (e) {
+    console.error('[사용현황] 빠른 작성 기록 로드 실패', e);
+    body.innerHTML = `<div class="table-card"><div style="padding:30px;text-align:center;color:var(--red);font-size:13px;">불러오기 실패 (${_escHtml(String(e?.message || e))})</div></div>`;
+  }
+}
+function _usageQwRows() {
+  const users = USERS.filter(u => !u.isAdmin && u.id !== 'user');
+  const by = {};
+  users.forEach(u => { by[u.id] = { id: u.id, name: u.name, dept: [u.bonbu, u.dept].filter(Boolean).join(' '), open: 0, req: 0, fail: 0, save: 0, chg: 0, edits: 0, savedLogs: 0, last: '' }; });
+  _usageQwEvents.forEach(e => {
+    let r = by[e.userId];
+    if (!r) { r = by[e.userId] = { id: e.userId, name: e.userName || e.userId, dept: [e.bonbu, e.dept].filter(Boolean).join(' '), open: 0, req: 0, fail: 0, save: 0, chg: 0, edits: 0, savedLogs: 0, last: '' }; }
+    if (e.event === 'open') r.open++;
+    if (e.event === 'request') r.req++;
+    if (e.event === 'fail') r.fail++;
+    if (e.event === 'save') { r.save++; r.chg += e.targetChangedBlocks || 0; r.edits += e.editedCount || 0; r.savedLogs += e.logCount || 0; }
+    if ((e.at || '') > r.last) r.last = e.at || '';
+  });
+  return Object.values(by).map(r => Object.assign(r, { rate: r.req ? r.save / r.req : null, editAvg: r.savedLogs ? r.edits / r.savedLogs : null }));
+}
+function _usageQwStatus(r) {
+  if (!r.open) return '<span class="badge" style="background:var(--surface2);color:var(--text3);">안 씀</span>';
+  if (!r.save) return '<span class="badge" style="background:rgba(240,190,60,.18);color:#a8710f;">열어만 봄</span>';
+  return r.rate >= 0.7 ? '<span class="badge" style="background:var(--green-bg);color:var(--green);">꾸준히 씀</span>'
+    : '<span class="badge" style="background:rgba(240,190,60,.18);color:#a8710f;">가끔 씀</span>';
+}
+function usageQwSort(k) {
+  _usageQwSort = { k, dir: _usageQwSort.k === k ? -_usageQwSort.dir : -1 };
+  _renderUsageQwBody();
+}
+function usageQwSelect(uid) { _usageQwSel = uid; _renderUsageQwBody(); }
+function _renderUsageQwBody() {
+  const body = document.getElementById('usage-qw-body');
+  if (!body) return;
+  const rows = _usageQwRows();
+  const sum = k => rows.reduce((n, r) => n + (r[k] || 0), 0);
+  const opened = rows.filter(r => r.open).length, savedPeople = rows.filter(r => r.save).length;
+  const req = sum('req'), sv = sum('save'), savedLogs = sum('savedLogs');
+  const kpi = (l, v, s) => `<div class="table-card" style="padding:12px 14px;min-width:0;"><div style="font-size:11.5px;color:var(--text3);">${l}</div><div style="font-size:20px;font-weight:700;font-family:'JetBrains Mono',Consolas,monospace;">${v}</div><div style="font-size:11.5px;color:var(--text2);">${s}</div></div>`;
+  const { k, dir } = _usageQwSort;
+  rows.sort((a, b) => { const va = a[k] ?? -1, vb = b[k] ?? -1; return (typeof va === 'string' ? String(va).localeCompare(String(vb), 'ko') : va - vb) * dir; });
+  const th = (key, label, right) => `<th style="cursor:pointer;${right ? 'text-align:right;' : ''}" onclick="usageQwSort('${key}')">${label}${k === key ? (dir < 0 ? ' ▾' : ' ▴') : ''}</th>`;
+  const fmtAt = s => s ? new Date(s).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
+  const tr = rows.map(r => `<tr style="cursor:pointer;${r.id === _usageQwSel ? 'background:var(--accent-light);' : ''}${r.open ? '' : 'color:var(--text3);'}" onclick="usageQwSelect('${_escHtml(r.id)}')">
+      <td><b>${_escHtml(r.name)}</b></td><td>${_escHtml(r.dept)}</td>
+      <td style="text-align:right;">${r.open}</td><td style="text-align:right;">${r.req}</td><td style="text-align:right;">${r.fail}</td>
+      <td style="text-align:right;">${r.save}</td><td style="text-align:right;">${r.rate == null ? '—' : Math.round(r.rate * 100) + '%'}</td>
+      <td style="text-align:right;">${r.chg}</td><td style="text-align:right;">${r.editAvg == null ? '—' : r.editAvg.toFixed(1)}</td>
+      <td style="white-space:nowrap;">${r.last ? fmtAt(r.last) : '—'}</td><td>${_usageQwStatus(r)}</td></tr>`).join('');
+  body.innerHTML = `
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:12px;">
+      ${kpi('열어 본 사람', `${opened}<span style="font-size:12px;">/${rows.length}명</span>`, `열기 ${sum('open')}회`)}
+      ${kpi('저장한 사람', `${savedPeople}명`, `저장 ${sv}회 · 일지 ${savedLogs}건`)}
+      ${kpi('저장률', req ? Math.round(sv / req * 100) + '%' : '—', `정리 요청 ${req}회 중 · 실패 ${sum('fail')}회`)}
+      ${kpi('대상 바꾼 블록', `${sum('chg')}개`, 'AI가 찾은 대상을 사람이 바꾼 수')}
+      ${kpi('평균 고친 칸', savedLogs ? (sum('edits') / savedLogs).toFixed(1) + '칸' : '—', '저장 일지 1건당 유형·진척률·내용·하위줄')}
+    </div>
+    <div class="table-card">
+      <div class="table-header"><span class="card-title" style="font-size:15px;font-weight:600;">사람별 요약</span><span style="font-size:11px;color:var(--text3);margin-left:8px;">한 번도 안 연 사람도 0으로 보여요 · 줄을 누르면 아래에 기록이 열려요</span></div>
+      <div class="table-wrap"><table class="data-table" style="font-size:12.5px;">
+        <thead><tr>${th('name', '이름')}${th('dept', '소속')}${th('open', '열기', 1)}${th('req', '정리 요청', 1)}${th('fail', '실패', 1)}${th('save', '저장', 1)}${th('rate', '저장률', 1)}${th('chg', '대상 바꿈', 1)}${th('editAvg', '평균 고친 칸', 1)}${th('last', '마지막 사용')}<th>상태</th></tr></thead>
+        <tbody>${tr}</tbody>
+      </table></div>
+    </div>
+    <div class="table-card" style="margin-top:12px;" id="usage-qw-detail">${_usageQwDetailHtml(rows.find(r => r.id === _usageQwSel))}</div>`;
+}
+function _usageQwDetailHtml(r) {
+  if (!r) return '<div style="padding:24px;text-align:center;color:var(--text3);font-size:13px;">위 표에서 사람을 누르면 그 사람의 기록이 시간순으로 나와요.</div>';
+  const evs = _usageQwEvents.filter(e => e.userId === r.id);
+  const head = `<div class="table-header"><span class="card-title" style="font-size:15px;font-weight:600;">${_escHtml(r.name)} · 기록</span><span style="font-size:11px;color:var(--text3);margin-left:8px;">최근 ${_usageQwDays}일 · ${evs.length}건</span></div>`;
+  if (!evs.length) return head + '<div style="padding:20px;color:var(--text3);font-size:13px;">이 기간에 빠른 작성을 연 기록이 없어요.</div>';
+  const label = { open: '열기', close: '정리 요청 없이 닫음', request: 'AI 정리 요청', done: 'AI 정리 완료', fail: 'AI 정리 실패', target: '대상 확인', save: '저장', abandon: '정리 후 저장 안 하고 닫음' };
+  const color = { fail: 'var(--red)', save: 'var(--green)', done: '#7c4ddc', request: '#7c4ddc' };
+  const fmtAt = s => s ? new Date(s).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—';
+  const pre = t => `<pre style="margin:0;white-space:pre-wrap;font-family:inherit;font-size:12px;">${_escHtml(t || '')}</pre>`;
+  const aiText = blocks => (blocks || []).map(b => `[${b.target?.text || ''}${b.target?.kind === 'media' ? ' · 매체' : b.target?.kind === 'internal' ? ' · 내부' : ''}]\n` +
+    (b.items || []).map(it => `${it.type} · ${it.stage || (it.progress != null ? it.progress + '%' : '-')}\n${it.summary}${(it.details || []).map(d => '\nㄴ ' + d).join('')}${(it.medias || []).length ? '\n(매체: ' + it.medias.join(', ') + ')' : ''}`).join('\n\n')).join('\n\n');
+  const saveText = items => (items || []).map(x => `[${x.target}] ${x.logType === '시스템제약' ? '매체정보' : x.logType} · ${x.progress ?? '-'}%${x.targetChanged ? ' (대상 바꿈)' : ''}${x.manualItem ? ' (직접 추가한 항목)' : ''}\n${x.summary}${(x.detail || []).map(d => '\nㄴ ' + d).join('')}${(x.editedFields || []).length ? '\n→ 고친 칸: ' + x.editedFields.join(', ') : ''}`).join('\n\n');
+  const rowsHtml = evs.map(e => {
+    let d = '';
+    if (e.event === 'request') d = `메모 ${e.memoLen || 0}자`;
+    if (e.event === 'done') {
+      const saved = _usageQwEvents.find(x => x.sessionId && x.sessionId === e.sessionId && x.event === 'save');
+      d = `블록 ${e.blockCount || 0}개 · 항목 ${e.itemCount || 0}개 · ${((e.ms || 0) / 1000).toFixed(1)}초`
+        + (e.matched || []).map(m => `<div style="font-size:11.5px;color:var(--text3);">"${_escHtml(m.from)}" → ${m.cands?.length ? _escHtml(m.cands.join(' / ')) : '<span style="color:var(--red);">못 찾음</span>'}</div>`).join('')
+        + `<details style="margin-top:4px;"><summary style="cursor:pointer;color:var(--accent);font-size:12px;">메모 · AI 결과 · 최종 저장 비교</summary>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;margin-top:6px;">
+            <div style="border:1px solid var(--border);border-radius:8px;padding:8px;background:var(--surface2);"><div style="font-size:11.5px;color:var(--text3);margin-bottom:4px;">쓴 메모</div>${pre(e.memo)}</div>
+            <div style="border:1px solid var(--border);border-radius:8px;padding:8px;background:var(--surface2);"><div style="font-size:11.5px;color:var(--text3);margin-bottom:4px;">AI가 정리한 결과</div>${pre(aiText(e.aiResult))}</div>
+            <div style="border:1px solid var(--border);border-radius:8px;padding:8px;background:var(--surface2);"><div style="font-size:11.5px;color:var(--text3);margin-bottom:4px;">실제로 저장한 내용</div>${saved ? pre(saveText(saved.items)) : '<span style="font-size:12px;color:var(--text3);">저장하지 않음</span>'}</div>
+          </div></details>`;
+    }
+    if (e.event === 'fail') d = `<span style="color:var(--red);">${_escHtml(e.error || '')}</span>`;
+    if (e.event === 'target') d = `"${_escHtml(e.from || '')}" → <b>${_escHtml(e.label || '')}</b>${e.changed ? ' <span style="color:#a8710f;">(직접 바꿈)</span>' : ' (AI가 찾은 대상 그대로)'}`;
+    if (e.event === 'save') d = `일지 ${e.logCount || 0}건 · 대상 바꾼 블록 ${e.targetChangedBlocks || 0} · 고친 칸 ${e.editedCount || 0} · 걸린 시간 ${Math.round((e.durationSec || 0) / 60 * 10) / 10}분`;
+    if (e.event === 'abandon') d = `걸린 시간 ${Math.round((e.durationSec || 0) / 60 * 10) / 10}분 · 확인 안 한 블록 ${e.unconfirmedBlocks || 0}개`;
+    return `<tr><td style="white-space:nowrap;color:var(--text2);font-family:'JetBrains Mono',Consolas,monospace;font-size:12px;">${fmtAt(e.at)}</td>
+      <td style="white-space:nowrap;font-weight:700;color:${color[e.event] || 'var(--text)'};">${label[e.event] || _escHtml(e.event)}</td><td style="min-width:0;">${d}</td></tr>`;
+  }).join('');
+  return head + `<div class="table-wrap"><table class="data-table" style="font-size:12.5px;"><thead><tr><th>시각</th><th>행동</th><th>세부</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>`;
 }
 
 async function renderUsageErrorStats() {
