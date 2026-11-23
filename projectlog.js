@@ -2242,6 +2242,18 @@ ${typeTxtCss}
 .pl-cont-ai-t{font-size:12px;font-weight:700;color:#6f45c9;margin-bottom:4px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
 .pl-cont-ai.done{font-size:12px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
 .pl-cont-ai.done .pl-qw-mini{margin-left:auto;}
+.pl-qw-prog{margin-top:10px;padding:10px 12px;border:1px solid #9b7be0;border-radius:8px;background:rgba(124,77,220,.06);}
+.pl-qw-prog-top{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;font-weight:700;color:#6f45c9;margin-bottom:6px;}
+.pl-qw-prog-top .f-mono{font-weight:400;color:var(--text3);font-size:11.5px;}
+.pl-qw-prog-bar{height:8px;border-radius:999px;background:var(--surface2);border:1px solid var(--border);overflow:hidden;}
+.pl-qw-prog-fill{height:100%;border-radius:999px;background:linear-gradient(90deg,#9b7be0,#7c4ddc);transition:width .2s linear;}
+.pl-qw-prog-hint{font-size:11px;color:var(--text3);margin-top:6px;}
+@media (prefers-reduced-motion:reduce){.pl-qw-prog-fill{transition:none;}}
+.pl-qw-fail{margin-top:10px;padding:10px 12px;border:1px solid rgba(214,69,69,.5);border-radius:8px;background:rgba(214,69,69,.07);}
+.pl-qw-fail-t{font-weight:700;color:var(--red);font-size:13px;}
+.pl-qw-fail-msg{font-size:12px;color:var(--text);margin:4px 0 8px;white-space:pre-line;}
+.pl-qw-fail-acts{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.pl-cont-ai.failed{border-color:rgba(214,69,69,.5);background:rgba(214,69,69,.05);}
 .pl-qw-guide{margin:0 0 8px;border:1px solid var(--border);border-radius:6px;background:var(--surface2);padding:6px 10px;font-size:12px;}
 .pl-qw-guide summary{cursor:pointer;font-weight:700;color:var(--text2);}
 .pl-qw-guide ul{margin:6px 0 2px;padding-left:18px;line-height:1.7;color:var(--text);}
@@ -5364,6 +5376,7 @@ function plOpenQuickWrite() {
   if (ta) ta.value = '';
   _plQwSetBusy(false);
   _plQwSetErr('');
+  _plQwProgHide();
   openModal('pl-modal-qw');
   _plQwLog('open');
   setTimeout(() => document.getElementById('pl-qw-memo')?.focus(), 0);
@@ -5396,9 +5409,19 @@ function _plBuildQwModalShell() {
         <textarea id="pl-qw-memo" class="form-input" rows="12" maxlength="4000" style="width:100%;resize:vertical;line-height:1.7;font-family:inherit;"
           placeholder="[랜드로버 평촌 (브리티시오토)]&#10;- 12/15 집행 희망, 하나카드 모수 체크 후 안내 완료&#10;  ㄴ 회신 대기중 (약 19만)&#10;&#10;[메리츠화재 펫보험]&#10;- 롯데카드 11월 5만건 부킹, 실발송 18,600건 확인 → 실정산 예정&#10;&#10;[매체 SKT비즈챗]&#10;- 11월 정산 이상여부 체크, 12월 광고비 지급내역 업데이트 완료&#10;&#10;[내부]&#10;- 11월 월 마감 정산서 업데이트 완료"></textarea>
         <div id="pl-qw-err" class="pl-qw-err" style="display:none;"></div>
+        <div id="pl-qw-prog" class="pl-qw-prog" style="display:none;">
+          <div class="pl-qw-prog-top"><span id="pl-qw-prog-stage">메모를 보내는 중…</span><span id="pl-qw-prog-time" class="f-mono"></span></div>
+          <div class="pl-qw-prog-bar"><div class="pl-qw-prog-fill" id="pl-qw-prog-fill" style="width:0%;"></div></div>
+          <div class="pl-qw-prog-hint">메모가 길면 30초 넘게 걸릴 수 있어요. 창을 닫지 말고 기다려 주세요.</div>
+        </div>
+        <div id="pl-qw-fail" class="pl-qw-fail" style="display:none;">
+          <div class="pl-qw-fail-t">⚠ 정리하지 못했어요</div>
+          <div id="pl-qw-fail-msg" class="pl-qw-fail-msg"></div>
+          <div class="pl-qw-fail-acts"><button type="button" class="btn btn-primary btn-sm" onclick="plQwRun()">다시 시도</button><span class="form-hint">쓴 메모는 그대로 남아 있어요. 계속 실패하면 메모를 두세 번에 나눠 보세요.</span></div>
+        </div>
       </div>
       <div class="modal-foot">
-        <span class="form-hint" id="pl-qw-status">AI 정리에는 몇 초 걸려요</span>
+        <span class="form-hint" id="pl-qw-status">메모 길이에 따라 몇 초~30초 정도 걸려요</span>
         <div style="margin-left:auto;display:flex;gap:8px;">
           <button class="btn btn-outline btn-sm" onclick="closeModal('pl-modal-qw')">취소</button>
           <button class="btn btn-primary btn-sm" id="pl-qw-go" onclick="plQwRun()">AI로 정리하기</button>
@@ -5412,11 +5435,67 @@ function _plBuildQwModalShell() {
     if (_plQw && !_plQw.requested && !_plQw.closedLogged) { _plQw.closedLogged = true; _plQwLog('close'); }
   }).observe(overlay, { attributes: true, attributeFilter: ['class'] });
 }
+// ── AI 정리 진행 표시 (2026-11-24, 사용자 요청 "기다리기 지루함 / 실패하면 실패 화면") ──
+// 서버는 진행률을 알려주지 않으므로 메모 길이로 예상 시간을 잡고, 막대는 95%까지 점점 느려지며 차오르다가
+// 결과가 오면 100%로 채운다. 단계 문구는 진행 정도에 따라 바뀐다.
+function _plProgExpectedSec(memoLen) { return Math.min(90, 6 + (memoLen || 0) / 60); }
+function _plProgPct(elapsedSec, expectedSec) {
+  return Math.min(95, 95 * (1 - Math.exp(-elapsedSec / Math.max(1, expectedSec * 0.6))));
+}
+function _plProgStage(pct, cont) {
+  if (pct < 12) return '메모를 보내는 중…';
+  if (pct < 45) return cont ? 'AI가 이전 기록과 비교하는 중…' : 'AI가 대상별로 나누는 중…';
+  if (pct < 80) return '항목·하위줄·진척률을 정리하는 중…';
+  return '거의 다 됐어요 · 결과를 맞추는 중…';
+}
+let _plQwProgTimer = null;
+function _plQwProgStart(memoLen) {
+  const prog = document.getElementById('pl-qw-prog'), fail = document.getElementById('pl-qw-fail');
+  if (fail) fail.style.display = 'none';
+  if (!prog) return;
+  prog.style.display = '';
+  const t0 = Date.now(), exp = _plProgExpectedSec(memoLen);
+  const tick = () => {
+    const sec = (Date.now() - t0) / 1000, pct = _plProgPct(sec, exp);
+    const fill = document.getElementById('pl-qw-prog-fill'), st = document.getElementById('pl-qw-prog-stage'), tm = document.getElementById('pl-qw-prog-time');
+    if (fill) fill.style.width = pct.toFixed(1) + '%';
+    if (st) st.textContent = _plProgStage(pct, false);
+    if (tm) tm.textContent = `${Math.floor(sec)}초`;
+  };
+  clearInterval(_plQwProgTimer);
+  tick();
+  _plQwProgTimer = setInterval(tick, 200);
+}
+function _plQwProgDone() {
+  clearInterval(_plQwProgTimer); _plQwProgTimer = null;
+  const fill = document.getElementById('pl-qw-prog-fill'), st = document.getElementById('pl-qw-prog-stage');
+  if (fill) fill.style.width = '100%';
+  if (st) st.textContent = '정리 완료! 작성 화면을 여는 중…';
+}
+function _plQwProgFail(msg) {
+  clearInterval(_plQwProgTimer); _plQwProgTimer = null;
+  const prog = document.getElementById('pl-qw-prog'), fail = document.getElementById('pl-qw-fail'), m = document.getElementById('pl-qw-fail-msg');
+  if (prog) prog.style.display = 'none';
+  if (m) m.textContent = msg || '';
+  if (fail) fail.style.display = '';
+}
+function _plQwProgHide() {
+  clearInterval(_plQwProgTimer); _plQwProgTimer = null;
+  ['pl-qw-prog', 'pl-qw-fail'].forEach(id => { const el = document.getElementById(id); if (el) el.style.display = 'none'; });
+}
 function _plQwSetBusy(busy) {
   const btn = document.getElementById('pl-qw-go'), st = document.getElementById('pl-qw-status'), ta = document.getElementById('pl-qw-memo');
   if (btn) { btn.disabled = busy; btn.textContent = busy ? '정리하는 중…' : 'AI로 정리하기'; }
-  if (st) st.textContent = busy ? 'AI가 정리하고 있어요 (보통 2~10초)' : 'AI 정리에는 몇 초 걸려요';
+  if (st) st.textContent = busy ? 'AI가 정리하고 있어요' : '메모 길이에 따라 몇 초~30초 정도 걸려요';
   if (ta) ta.disabled = busy;
+}
+// Firebase 오류를 사람이 읽을 수 있는 문장으로 — 함수 미배포·네트워크는 'internal'만, 제한시간 초과는 deadline-exceeded
+function _plQwFriendlyErr(e, raw) {
+  const code = String(e?.code || '');
+  if (/deadline-exceeded/.test(code) || /deadline/i.test(raw)) return '응답이 너무 오래 걸려 멈췄어요. 메모를 두세 번에 나눠서 다시 시도해 주세요.';
+  if (/^internal$/i.test(String(raw).trim())) return '서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.';
+  if (/unavailable/.test(code)) return 'AI 서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.';
+  return raw;
 }
 function _plQwSetErr(msg) {
   const el = document.getElementById('pl-qw-err');
@@ -5430,7 +5509,9 @@ async function plQwRun() {
   if (!window._fbFns) { _plQwSetErr('서버에 연결되지 않았어요. 새로고침 후 다시 시도해 주세요.'); return; }
   if (!_plQw) plOpenQuickWrite();
   _plQw.requested = true; _plQw.memo = memo;
+  const runSession = _plQw.sessionId;
   _plQwSetErr(''); _plQwSetBusy(true);
+  _plQwProgStart(memo.length);
   _plQwLog('request', { memoLen: memo.length });
   const t0 = Date.now();
   let blocks, cost = {};
@@ -5442,14 +5523,22 @@ async function plQwRun() {
     if (!blocks.length) throw Object.assign(new Error('정리할 내용을 찾지 못했어요. 조금 더 구체적으로 써 주세요.'), { details: res?.data });
   } catch (e) {
     const raw = e?.message || String(e);
-    // 함수가 없거나(미배포) 네트워크 문제면 Firebase가 'internal'만 돌려준다 — 사람이 읽을 수 있게 바꿈
-    const msg = /^internal$/i.test(raw.trim()) ? '서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.' : raw;
+    const msg = _plQwFriendlyErr(e, raw);
     // 잘림·해석 실패도 AI는 이미 호출됐으므로 서버가 details로 준 사용량을 비용으로 기록
     _plQwLog('fail', Object.assign({ error: `${raw}`.slice(0, 300), ms: Date.now() - t0, memo }, _plQwCost(e?.details?.usage, e?.details?.model)));
     _plQwSetBusy(false);
-    _plQwSetErr(`정리하지 못했어요: ${msg}`);
+    _plQwProgFail(msg);
     return;
   }
+  // 기다리다 창을 닫았으면 결과로 작성 화면을 갑자기 열지 않는다(비용·결과는 기록)
+  const qwOpen = document.getElementById('pl-modal-qw')?.classList.contains('open');
+  if (!qwOpen || !_plQw || _plQw.sessionId !== runSession) {
+    _plQwLog('done', { ...cost, sessionId: runSession, ms: Date.now() - t0, memo, aiResult: blocks, discarded: true });
+    _plQwSetBusy(false); _plQwProgHide();
+    return;
+  }
+  _plQwProgDone();
+  await new Promise(r => setTimeout(r, 350)); // 100% 막대를 잠깐 보여주고 넘어감
   const draftBlocks = blocks.map(_plQwBuildBlock);
   _plQwLog('done', {
     ...cost,
@@ -5830,13 +5919,25 @@ function _plContAiHtml(bi, ii, it) {
     return `<div class="pl-cont-ai done">✨ AI가 아래 칸을 채웠어요. <span class="pl-qw-chip" style="position:static;">AI</span> 표시 칸이 맞는지 봐 주세요.${st.resolve ? ' <b>이 기록으로 끝난 것 같아요</b> — 맞으면 아래 "완료 처리"를 체크하세요.' : ''}
       <button type="button" class="pl-qw-mini" onclick="_plContAiReset(${bi},${ii})">다시 쓰기</button></div>`;
   }
-  return `<div class="pl-cont-ai">
+  if (st.busy) {
+    // 진행 막대 — 다시 그려져도 시작 시각 기준으로 이어서 차오르게(타이머는 토큰으로 요소를 찾음)
+    const sec = (Date.now() - (st.startedAt || Date.now())) / 1000, exp = _plProgExpectedSec((st.memo || '').length);
+    const pct = _plProgPct(sec, exp);
+    return `<div class="pl-cont-ai">
+      <div class="pl-qw-prog" style="margin:0;">
+        <div class="pl-qw-prog-top"><span id="pl-cont-st-${st.tok}">${_plProgStage(pct, true)}</span><span id="pl-cont-tm-${st.tok}" class="f-mono">${Math.floor(sec)}초</span></div>
+        <div class="pl-qw-prog-bar"><div class="pl-qw-prog-fill" id="pl-cont-fill-${st.tok}" style="width:${pct.toFixed(1)}%;"></div></div>
+      </div>
+    </div>`;
+  }
+  return `<div class="pl-cont-ai${st.err ? ' failed' : ''}">
+    ${st.err ? `<div class="pl-qw-fail-t" style="margin-bottom:4px;">⚠ 정리하지 못했어요</div>` : ''}
     <div class="pl-cont-ai-t">✨ 줄글로 쓰고 AI로 정리 <span class="pl-qw-beta">베타</span> <span class="form-hint">직접 쓰려면 비워 두고 아래 칸에 바로 쓰세요</span></div>
     <textarea id="pl-cont-${bi}-${ii}" class="pl-mini" rows="2" maxlength="2000" style="width:100%;resize:vertical;font-family:inherit;line-height:1.5;"
       placeholder="예) 신청서 받아서 국민카드에 넘김. 문구 검수 끝났고 12/4 오전 10시 발송 확정. 테스트 문자는 내일 받기로 함"
       oninput="(_plDraft.blocks[${bi}].items[${ii}].contAi=Object.assign(_plDraft.blocks[${bi}].items[${ii}].contAi||{}, {memo:this.value}))">${_escHtml(st.memo || '')}</textarea>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px;">
-      <button type="button" class="pl-qw-mini yes" ${st.busy ? 'disabled' : ''} onclick="plContAiRun(${bi},${ii})">${st.busy ? '정리하는 중…' : 'AI로 정리해서 아래 칸 채우기'}</button>
+      <button type="button" class="pl-qw-mini yes" onclick="plContAiRun(${bi},${ii})">${st.err ? '다시 시도' : 'AI로 정리해서 아래 칸 채우기'}</button>
       ${st.err ? `<span style="color:var(--red);font-size:11.5px;">${_escHtml(st.err)}</span>` : ''}
     </div>
   </div>`;
@@ -5854,8 +5955,19 @@ async function plContAiRun(bi, ii) {
   if (!window._fbFns) { it.contAi = { memo, err: '서버에 연결되지 않았어요. 새로고침 후 다시 시도해 주세요.' }; _plRenderWriteModal(); return; }
   const sessionId = `QWC-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   it.qwContSession = sessionId; _plQwContStarts[sessionId] = Date.now();
-  it.contAi = { memo, busy: true };
+  const tok = sessionId.slice(-12).replace(/[^A-Za-z0-9]/g, '');
+  it.contAi = { memo, busy: true, startedAt: Date.now(), tok };
   _plRenderWriteModal();
+  // 진행 막대 갱신 — 모달이 다시 그려져도 토큰으로 요소를 찾아 이어서 채운다
+  const exp = _plProgExpectedSec(memo.length);
+  const progTimer = setInterval(() => {
+    if (!it.contAi || !it.contAi.busy) { clearInterval(progTimer); return; }
+    const sec = (Date.now() - it.contAi.startedAt) / 1000, pct = _plProgPct(sec, exp);
+    const fill = document.getElementById(`pl-cont-fill-${tok}`), stEl = document.getElementById(`pl-cont-st-${tok}`), tm = document.getElementById(`pl-cont-tm-${tok}`);
+    if (fill) fill.style.width = pct.toFixed(1) + '%';
+    if (stEl) stEl.textContent = _plProgStage(pct, true);
+    if (tm) tm.textContent = `${Math.floor(sec)}초`;
+  }, 200);
   _plQwLog('cont_request', { sessionId, memoLen: memo.length });
   const ref = it.refLog;
   const prev = {
@@ -5868,13 +5980,15 @@ async function plContAiRun(bi, ii) {
     res = (await window._fbFns.httpsCallable('structureProjectLog', { timeout: 125000 })({ mode: 'continue', memo, today: _plTodayStr(), prev }))?.data || {};
     if (!(res.items || []).length) throw Object.assign(new Error('정리할 내용을 찾지 못했어요. 조금 더 구체적으로 써 주세요.'), { details: res });
   } catch (e) {
+    clearInterval(progTimer);
     const raw = e?.message || String(e);
-    const msg = /^internal$/i.test(raw.trim()) ? '서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.' : raw;
+    const msg = _plQwFriendlyErr(e, raw);
     _plQwLog('cont_fail', Object.assign({ sessionId, error: raw.slice(0, 300), ms: Date.now() - t0, memo }, _plQwCost(e?.details?.usage, e?.details?.model)));
-    const cur = _plDraft.blocks[bi]?.items[ii];
-    if (cur === it) { it.contAi = { memo, err: `정리하지 못했어요: ${msg}` }; _plRenderWriteModal(); }
+    it.contAi = { memo, err: msg };
+    if (_plDraft.blocks[bi]?.items[ii] === it) _plRenderWriteModal();
     return;
   }
+  clearInterval(progTimer);
   if (_plDraft.blocks[bi]?.items[ii] !== it) return; // 그새 모달이 닫혔거나 항목이 바뀜
   const floor = ref.progress != null ? Number(ref.progress) : null;
   const fill = (target, ai) => {
