@@ -5359,8 +5359,10 @@ async function plQwRun() {
     blocks = res?.data?.blocks || [];
     if (!blocks.length) throw new Error('정리할 내용을 찾지 못했어요. 조금 더 구체적으로 써 주세요.');
   } catch (e) {
-    const msg = e?.message || String(e);
-    _plQwLog('fail', { error: msg.slice(0, 300), ms: Date.now() - t0, memo });
+    const raw = e?.message || String(e);
+    // 함수가 없거나(미배포) 네트워크 문제면 Firebase가 'internal'만 돌려준다 — 사람이 읽을 수 있게 바꿈
+    const msg = /^internal$/i.test(raw.trim()) ? '서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.' : raw;
+    _plQwLog('fail', { error: `${raw}`.slice(0, 300), ms: Date.now() - t0, memo });
     _plQwSetBusy(false);
     _plQwSetErr(`정리하지 못했어요: ${msg}`);
     return;
