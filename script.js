@@ -576,20 +576,31 @@ async function renderUsageQuickWrite() {
 function _usageQwRows() {
   const users = USERS.filter(u => !u.isAdmin && u.id !== 'user');
   const by = {};
-  users.forEach(u => { by[u.id] = { id: u.id, name: u.name, dept: [u.bonbu, u.dept].filter(Boolean).join(' '), open: 0, req: 0, fail: 0, save: 0, chg: 0, edits: 0, savedLogs: 0, last: '' }; });
+  const blank = (id, name, dept) => ({ id, name, dept, open: 0, req: 0, fail: 0, save: 0, chg: 0, edits: 0, savedLogs: 0, contReq: 0, contSave: 0, split: 0, cost: 0, inTok: 0, outTok: 0, calls: 0, last: '' });
+  users.forEach(u => { by[u.id] = blank(u.id, u.name, [u.bonbu, u.dept].filter(Boolean).join(' ')); });
   _usageQwEvents.forEach(e => {
     let r = by[e.userId];
-    if (!r) { r = by[e.userId] = { id: e.userId, name: e.userName || e.userId, dept: [e.bonbu, e.dept].filter(Boolean).join(' '), open: 0, req: 0, fail: 0, save: 0, chg: 0, edits: 0, savedLogs: 0, last: '' }; }
+    if (!r) r = by[e.userId] = blank(e.userId, e.userName || e.userId, [e.bonbu, e.dept].filter(Boolean).join(' '));
     if (e.event === 'open') r.open++;
     if (e.event === 'request') r.req++;
-    if (e.event === 'fail') r.fail++;
-    if (e.event === 'save') { r.save++; r.chg += e.targetChangedBlocks || 0; r.edits += e.editedCount || 0; r.savedLogs += e.logCount || 0; }
+    if (e.event === 'fail' || e.event === 'cont_fail') r.fail++;
+    if (e.event === 'cont_request') r.contReq++;
+    if (e.event === 'split') r.split++;
+    if (e.event === 'save') {
+      if (e.mode === 'continue') r.contSave++; else { r.save++; r.chg += e.targetChangedBlocks || 0; }
+      r.edits += e.editedCount || 0; r.savedLogs += e.logCount || 0;
+    }
+    // 실제 비용 — AI를 호출한 이벤트(정리 완료·실패)에 서버가 돌려준 토큰으로 계산된 금액이 남아 있다
+    if (['done', 'fail', 'cont_done', 'cont_fail'].includes(e.event) && (e.inputTokens != null || e.costUsd != null)) {
+      r.calls++; r.cost += e.costUsd || 0; r.inTok += e.inputTokens || 0; r.outTok += e.outputTokens || 0;
+    }
     if ((e.at || '') > r.last) r.last = e.at || '';
   });
   return Object.values(by).map(r => Object.assign(r, { rate: r.req ? r.save / r.req : null, editAvg: r.savedLogs ? r.edits / r.savedLogs : null }));
 }
 function _usageQwStatus(r) {
-  if (!r.open) return '<span class="badge" style="background:var(--surface2);color:var(--text3);">안 씀</span>';
+  if (!r.open && !r.contReq) return '<span class="badge" style="background:var(--surface2);color:var(--text3);">안 씀</span>';
+  if (!r.open) return '<span class="badge" style="background:rgba(124,77,220,.12);color:#6f45c9;">이어쓰기 AI만</span>';
   if (!r.save) return '<span class="badge" style="background:rgba(240,190,60,.18);color:#a8710f;">열어만 봄</span>';
   return r.rate >= 0.7 ? '<span class="badge" style="background:var(--green-bg);color:var(--green);">꾸준히 씀</span>'
     : '<span class="badge" style="background:rgba(240,190,60,.18);color:#a8710f;">가끔 씀</span>';
@@ -611,11 +622,14 @@ function _renderUsageQwBody() {
   rows.sort((a, b) => { const va = a[k] ?? -1, vb = b[k] ?? -1; return (typeof va === 'string' ? String(va).localeCompare(String(vb), 'ko') : va - vb) * dir; });
   const th = (key, label, right) => `<th style="cursor:pointer;${right ? 'text-align:right;' : ''}" onclick="usageQwSort('${key}')">${label}${k === key ? (dir < 0 ? ' ▾' : ' ▴') : ''}</th>`;
   const fmtAt = s => s ? new Date(s).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
-  const tr = rows.map(r => `<tr style="cursor:pointer;${r.id === _usageQwSel ? 'background:var(--accent-light);' : ''}${r.open ? '' : 'color:var(--text3);'}" onclick="usageQwSelect('${_escHtml(r.id)}')">
+  const usd = v => '$' + (v || 0).toFixed(v >= 1 ? 2 : 3);
+  const tr = rows.map(r => `<tr style="cursor:pointer;${r.id === _usageQwSel ? 'background:var(--accent-light);' : ''}${(r.open || r.contReq) ? '' : 'color:var(--text3);'}" onclick="usageQwSelect('${_escHtml(r.id)}')">
       <td><b>${_escHtml(r.name)}</b></td><td>${_escHtml(r.dept)}</td>
       <td style="text-align:right;">${r.open}</td><td style="text-align:right;">${r.req}</td><td style="text-align:right;">${r.fail}</td>
       <td style="text-align:right;">${r.save}</td><td style="text-align:right;">${r.rate == null ? '—' : Math.round(r.rate * 100) + '%'}</td>
-      <td style="text-align:right;">${r.chg}</td><td style="text-align:right;">${r.editAvg == null ? '—' : r.editAvg.toFixed(1)}</td>
+      <td style="text-align:right;">${r.chg}</td><td style="text-align:right;">${r.split}</td><td style="text-align:right;">${r.contReq ? `${r.contSave}/${r.contReq}` : '—'}</td>
+      <td style="text-align:right;">${r.editAvg == null ? '—' : r.editAvg.toFixed(1)}</td>
+      <td style="text-align:right;" title="입력 ${r.inTok.toLocaleString()} · 출력 ${r.outTok.toLocaleString()} 토큰 · AI 호출 ${r.calls}회">${r.calls ? usd(r.cost) : '—'}</td>
       <td style="white-space:nowrap;">${r.last ? fmtAt(r.last) : '—'}</td><td>${_usageQwStatus(r)}</td></tr>`).join('');
   body.innerHTML = `
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:12px;">
@@ -624,11 +638,13 @@ function _renderUsageQwBody() {
       ${kpi('저장률', req ? Math.round(sv / req * 100) + '%' : '—', `정리 요청 ${req}회 중 · 실패 ${sum('fail')}회`)}
       ${kpi('대상 바꾼 블록', `${sum('chg')}개`, 'AI가 찾은 대상을 사람이 바꾼 수')}
       ${kpi('평균 고친 칸', savedLogs ? (sum('edits') / savedLogs).toFixed(1) + '칸' : '—', '저장 일지 1건당 유형·진척률·내용·하위줄')}
+      ${kpi('실제 AI 비용', usd(sum('cost')), `AI 호출 ${sum('calls')}회 · 1회 평균 ${sum('calls') ? usd(sum('cost') / sum('calls')) : '—'} · 입력 ${sum('inTok').toLocaleString()} / 출력 ${sum('outTok').toLocaleString()} 토큰`)}
+      ${kpi('이어쓰기 AI', `${sum('contSave')}/${sum('contReq')}`, '저장 / 정리 요청 · 블록 분리 ' + sum('split') + '회')}
     </div>
     <div class="table-card">
       <div class="table-header"><span class="card-title" style="font-size:15px;font-weight:600;">사람별 요약</span><span style="font-size:11px;color:var(--text3);margin-left:8px;">한 번도 안 연 사람도 0으로 보여요 · 줄을 누르면 아래에 기록이 열려요</span></div>
       <div class="table-wrap"><table class="data-table" style="font-size:12.5px;">
-        <thead><tr>${th('name', '이름')}${th('dept', '소속')}${th('open', '열기', 1)}${th('req', '정리 요청', 1)}${th('fail', '실패', 1)}${th('save', '저장', 1)}${th('rate', '저장률', 1)}${th('chg', '대상 바꿈', 1)}${th('editAvg', '평균 고친 칸', 1)}${th('last', '마지막 사용')}<th>상태</th></tr></thead>
+        <thead><tr>${th('name', '이름')}${th('dept', '소속')}${th('open', '열기', 1)}${th('req', '정리 요청', 1)}${th('fail', '실패', 1)}${th('save', '저장', 1)}${th('rate', '저장률', 1)}${th('chg', '대상 바꿈', 1)}${th('split', '블록 분리', 1)}${th('contReq', '이어쓰기 AI', 1)}${th('editAvg', '평균 고친 칸', 1)}${th('cost', '비용', 1)}${th('last', '마지막 사용')}<th>상태</th></tr></thead>
         <tbody>${tr}</tbody>
       </table></div>
     </div>
@@ -639,8 +655,12 @@ function _usageQwDetailHtml(r) {
   const evs = _usageQwEvents.filter(e => e.userId === r.id);
   const head = `<div class="table-header"><span class="card-title" style="font-size:15px;font-weight:600;">${_escHtml(r.name)} · 기록</span><span style="font-size:11px;color:var(--text3);margin-left:8px;">최근 ${_usageQwDays}일 · ${evs.length}건</span></div>`;
   if (!evs.length) return head + '<div style="padding:20px;color:var(--text3);font-size:13px;">이 기간에 빠른 작성을 연 기록이 없어요.</div>';
-  const label = { open: '열기', close: '정리 요청 없이 닫음', request: 'AI 정리 요청', done: 'AI 정리 완료', fail: 'AI 정리 실패', target: '대상 확인', save: '저장', abandon: '정리 후 저장 안 하고 닫음' };
-  const color = { fail: 'var(--red)', save: 'var(--green)', done: '#7c4ddc', request: '#7c4ddc' };
+  const label = { open: '열기', close: '정리 요청 없이 닫음', request: 'AI 정리 요청', done: 'AI 정리 완료', fail: 'AI 정리 실패', target: '대상 확인', save: '저장', abandon: '정리 후 저장 안 하고 닫음',
+    split: '블록 분리', cont_request: '이어쓰기 AI 요청', cont_done: '이어쓰기 AI 정리 완료', cont_fail: '이어쓰기 AI 실패', cont_abandon: '이어쓰기 AI 후 저장 안 하고 닫음' };
+  const color = { fail: 'var(--red)', cont_fail: 'var(--red)', save: 'var(--green)', done: '#7c4ddc', request: '#7c4ddc', cont_done: '#7c4ddc', cont_request: '#7c4ddc' };
+  const costTxt = e => (e.inputTokens != null || e.costUsd != null)
+    ? `<span style="color:var(--text3);font-size:11.5px;"> · 입력 ${(e.inputTokens || 0).toLocaleString()} / 출력 ${(e.outputTokens || 0).toLocaleString()} 토큰${e.costUsd != null ? ' · $' + e.costUsd.toFixed(4) : ''}</span>` : '';
+  const contText = items => (items || []).map((it, i) => `${i ? '(별건) ' : ''}${it.type} · ${it.stage || (it.progress != null ? it.progress + '%' : '-')}\n${it.summary}${(it.details || []).map(d => '\nㄴ ' + d).join('')}`).join('\n\n');
   const fmtAt = s => s ? new Date(s).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—';
   const pre = t => `<pre style="margin:0;white-space:pre-wrap;font-family:inherit;font-size:12px;">${_escHtml(t || '')}</pre>`;
   const aiText = blocks => (blocks || []).map(b => `[${b.target?.text || ''}${b.target?.kind === 'media' ? ' · 매체' : b.target?.kind === 'internal' ? ' · 내부' : ''}]\n` +
@@ -660,9 +680,24 @@ function _usageQwDetailHtml(r) {
             <div style="border:1px solid var(--border);border-radius:8px;padding:8px;background:var(--surface2);"><div style="font-size:11.5px;color:var(--text3);margin-bottom:4px;">실제로 저장한 내용</div>${saved ? pre(saveText(saved.items)) : '<span style="font-size:12px;color:var(--text3);">저장하지 않음</span>'}</div>
           </div></details>`;
     }
-    if (e.event === 'fail') d = `<span style="color:var(--red);">${_escHtml(e.error || '')}</span>`;
+    if (e.event === 'done') d += costTxt(e);
+    if (e.event === 'fail' || e.event === 'cont_fail') d = `<span style="color:var(--red);">${_escHtml(e.error || '')}</span>${costTxt(e)}`;
+    if (e.event === 'cont_request') d = `메모 ${e.memoLen || 0}자`;
+    if (e.event === 'split') d = `${_escHtml(e.from || '')} → <b>${_escHtml(e.to || '')}</b> · ${_escHtml(e.summary || '')}`;
+    if (e.event === 'cont_abandon') d = `걸린 시간 ${Math.round((e.durationSec || 0) / 60 * 10) / 10}분`;
+    if (e.event === 'cont_done') {
+      const saved = _usageQwEvents.find(x => x.sessionId && x.sessionId === e.sessionId && x.event === 'save');
+      d = `${_escHtml(e.target || '')} · 항목 ${e.itemCount || 0}개 · ${((e.ms || 0) / 1000).toFixed(1)}초${e.resolveSuggested ? ' · <b>완료 제안함</b>' : ''}${costTxt(e)}`
+        + `<details style="margin-top:4px;"><summary style="cursor:pointer;color:var(--accent);font-size:12px;">이전 기록 · 메모 · AI 결과 · 최종 저장 비교</summary>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;margin-top:6px;">
+            <div style="border:1px solid var(--border);border-radius:8px;padding:8px;background:var(--surface2);"><div style="font-size:11.5px;color:var(--text3);margin-bottom:4px;">이전 기록</div>${pre(`${e.prev?.summary || ''}${e.prev?.progress != null ? ' (' + e.prev.progress + '%)' : ''}`)}</div>
+            <div style="border:1px solid var(--border);border-radius:8px;padding:8px;background:var(--surface2);"><div style="font-size:11.5px;color:var(--text3);margin-bottom:4px;">쓴 메모</div>${pre(e.memo)}</div>
+            <div style="border:1px solid var(--border);border-radius:8px;padding:8px;background:var(--surface2);"><div style="font-size:11.5px;color:var(--text3);margin-bottom:4px;">AI가 정리한 결과</div>${pre(contText(e.aiResult))}</div>
+            <div style="border:1px solid var(--border);border-radius:8px;padding:8px;background:var(--surface2);"><div style="font-size:11.5px;color:var(--text3);margin-bottom:4px;">실제로 저장한 내용</div>${saved ? pre(saveText(saved.items)) : '<span style="font-size:12px;color:var(--text3);">저장하지 않음</span>'}</div>
+          </div></details>`;
+    }
     if (e.event === 'target') d = `"${_escHtml(e.from || '')}" → <b>${_escHtml(e.label || '')}</b>${e.changed ? ' <span style="color:#a8710f;">(직접 바꿈)</span>' : ' (AI가 찾은 대상 그대로)'}`;
-    if (e.event === 'save') d = `일지 ${e.logCount || 0}건 · 대상 바꾼 블록 ${e.targetChangedBlocks || 0} · 고친 칸 ${e.editedCount || 0} · 걸린 시간 ${Math.round((e.durationSec || 0) / 60 * 10) / 10}분`;
+    if (e.event === 'save') d = (e.mode === 'continue' ? '<b style="color:#6f45c9;">이어쓰기 AI</b> · ' : '') + `일지 ${e.logCount || 0}건 · ${e.mode === 'continue' ? '' : `대상 바꾼 블록 ${e.targetChangedBlocks || 0} · `}고친 칸 ${e.editedCount || 0} · 걸린 시간 ${Math.round((e.durationSec || 0) / 60 * 10) / 10}분`;
     if (e.event === 'abandon') d = `걸린 시간 ${Math.round((e.durationSec || 0) / 60 * 10) / 10}분 · 확인 안 한 블록 ${e.unconfirmedBlocks || 0}개`;
     return `<tr><td style="white-space:nowrap;color:var(--text2);font-family:'JetBrains Mono',Consolas,monospace;font-size:12px;">${fmtAt(e.at)}</td>
       <td style="white-space:nowrap;font-weight:700;color:${color[e.event] || 'var(--text)'};">${label[e.event] || _escHtml(e.event)}</td><td style="min-width:0;">${d}</td></tr>`;
