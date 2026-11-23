@@ -4216,7 +4216,10 @@ function _plBlockSecondaryControl(block, bi) {
   return '';
 }
 function _plRenderBlockHtml(block, bi) {
-  const targetLabel = _plBlockTargetLabel(block);
+  // 빠른 작성에서 AI가 뽑은 대상 이름을 등록 목록에서 못 찾으면 대상 칸이 비어 이름이 사라진 것처럼
+  // 보였다(2026-11-23, 사용자 리포트 "밀크티가 사라져서 헷갈려") — 그 이름을 검색창에 넣어 두어
+  // 보이게 하고, 누르면 바로 그 단어로 검색되게 한다. 고르기 전까지 대상은 여전히 미선택(저장 불가).
+  const targetLabel = _plBlockTargetLabel(block) || (block.qw && !block.scope ? (block.qw.from || '') : '');
   const subLabel = _plBlockSubLabel(block);
   const isInternal = block.scope === 'internal';
   // media scope만 매체가 블록 자체(그 매체 전반)라 그룹핑이 의미 없음. campaign scope도 이제는 항목마다
@@ -4236,7 +4239,7 @@ function _plRenderBlockHtml(block, bi) {
   return `<div class="pl-block" data-bi="${bi}">
     <div class="pl-bhead">
       <div class="combo-wrap" style="position:relative;">
-        <input type="text" class="pl-tgt${targetLabel ? '' : ' empty'}" id="pl-tgt-${bi}"
+        <input type="text" class="pl-tgt${block.scope ? '' : ' empty'}" id="pl-tgt-${bi}"
           value="${_escHtml(targetLabel)}" placeholder="광고주·프로젝트·매체(전반)·내부업무 검색" title="클릭하면 다시 검색"
           oninput="_plBlockSearch(${bi}, this.value)" onfocus="_plBlockSearch(${bi}, this.value)"
           onkeydown="_plComboKeyNav(event,'pl-tgt-list-${bi}')">
@@ -5541,7 +5544,7 @@ function _plQwBlockBarHtml(block, bi) {
     return `<div class="pl-qw-bar need"><span class="pl-qw-q">확인 필요</span> 메모의 "${from}"과 맞는 대상이 ${q.cands.length}곳이에요.
       <span class="pl-qw-acts">${q.cands.map((c, ci) => `<button type="button" class="pl-qw-mini" onclick="plQwPickCand(${bi},${ci})">${_escHtml(c.label)}</button>`).join('')}<span class="form-hint">또는 위 검색창에서 고르세요</span></span></div>`;
   }
-  return `<div class="pl-qw-bar need"><span class="pl-qw-q">확인 필요</span> 메모의 "${from}"을 등록된 광고주·브랜드·매체에서 찾지 못했어요. 위 검색창에서 대상을 골라 주세요.</div>`;
+  return `<div class="pl-qw-bar need"><span class="pl-qw-q">확인 필요</span> 메모의 "${from}"을 등록된 광고주·브랜드·매체에서 찾지 못했어요. 위 대상 칸("${from}")을 눌러 검색하거나 다른 이름으로 찾아 골라 주세요.</div>`;
 }
 function _plQwItemChip(it, field) {
   if (!it.qwOrig) return '';
