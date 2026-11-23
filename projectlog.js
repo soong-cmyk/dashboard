@@ -1677,7 +1677,10 @@ function _plStageSelected(table, it) {
   const i = table.findIndex(s => String(s[1]) === p);
   return i >= 0 ? String(i) : 'manual';
 }
-function _plStageRowHtml(ctxKey, a, b) {
+// 단계 줄이 보이는 항목은 진척률 숫자 칸(pctHtml)을 윗줄(.pl-irow)에서 빼서 이 줄 오른쪽 끝에 붙이고,
+// 윗줄 요약 칸이 오른쪽 끝까지 차게 한다(2026-11-23, 사용자 요청). 단계 줄이 없으면 숫자 칸은 윗줄 그대로.
+function _plStageOn(ctxKey, a, b) { return _plStageEligible(_plCtxTarget(ctxKey, a), _plCtxItem(ctxKey, a, b)); }
+function _plStageRowHtml(ctxKey, a, b, pctHtml) {
   const t = _plCtxTarget(ctxKey, a), it = _plCtxItem(ctxKey, a, b);
   if (!_plStageEligible(t, it)) return '';
   const std = _plStageStd(t, it), table = PL_STAGE_TABLES[std];
@@ -1692,6 +1695,7 @@ function _plStageRowHtml(ctxKey, a, b) {
     </select>
     <span class="pl-stage-std">${std} 기준표${it.stageStd ? '' : ' (브랜드 업종)'}</span>
     <button type="button" class="pl-stage-swap" onclick="_plStageSwap('${ctxKey}',${a},${b})">${other} 기준표로</button>
+    ${pctHtml || ''}
   </div>`;
 }
 function _plStagePick(ctxKey, a, b, val) {
@@ -2201,11 +2205,14 @@ ${typeTxtCss}
 .pl-resolve-row{display:flex;align-items:center;justify-content:center;gap:5px;font-size:12px;font-weight:700;cursor:pointer;color:var(--text2);border:1px dashed var(--border2);border-radius:6px;padding:5px 8px;margin-top:5px;}
 .pl-resolve-row.checked{color:var(--red);border-color:var(--red);background:rgba(214,69,69,.08);}
 /* 작성 도우미 — 진척률 단계 선택 / 매체정보 제안 (2026-11-23) */
-.pl-stage-row{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:5px 0 2px 22px;font-size:11.5px;color:var(--text3);}
+.pl-stage-row{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:5px 32px 2px 22px;font-size:11.5px;color:var(--text3);}
 .pl-stage-row .pl-stage-l{font-weight:700;color:var(--text2);}
 .pl-stage-row .pl-stage-sel{width:auto;max-width:330px;flex:0 1 auto;}
 .pl-stage-swap{background:none;border:1px solid var(--border);border-radius:5px;padding:2px 7px;font-size:11px;color:var(--text2);cursor:pointer;}
 .pl-stage-swap:hover{border-color:var(--accent);color:var(--accent);}
+.pl-irow.pl-irow-nopct{grid-template-columns:82px 1fr 24px;}
+.pl-stage-row .pl-pct-wrap{flex:0 0 72px;width:72px;margin-left:auto;}
+.pl-mtip[hidden]{display:none;}
 .pl-mtip{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 10px;margin:6px 0 2px 22px;padding:7px 10px;border:1px solid rgba(214,160,40,.55);background:rgba(240,190,60,.12);border-radius:6px;font-size:11.5px;color:var(--text);}
 .pl-mtip-btns{display:flex;gap:5px;margin-left:auto;}
 .pl-mtip button{border-radius:5px;padding:3px 9px;font-size:11px;cursor:pointer;border:1px solid var(--border);background:var(--surface);color:var(--text2);}
@@ -4341,6 +4348,9 @@ function _plRenderItemHtml(block, bi, ii, it, showMediaRow) {
   // 새 그룹이 시작되는 항목(showMediaRow)은 "+ 항목 추가"로 이어붙인 항목과 구분되게 위쪽 경계를 다르게
   // 준다 — 첫 항목(ii===0)은 바로 위가 블록 헤더라 이미 경계가 있으니 제외.
   const isNewGroup = showMediaRow && ii > 0;
+  const stageOn = _plStageOn('w', bi, ii);
+  const pctHtml = `<div class="pl-pct-wrap${it.resolveChecked ? ' pl-pct-locked' : ''}"><input type="text" id="pl-pct-w-${bi}-${ii}" class="pl-mini pl-pct" placeholder="진척률" value="${it.progress ?? ''}" ${it.resolveChecked ? 'disabled' : ''}
+        oninput="_plItemField(${bi},${ii},'progress',this.value);_plStageSyncFromInput('w',${bi},${ii})"><span class="pl-pct-suffix">%</span></div>`;
   // 대상 칸(매체/캠페인)은 항목마다 서로 다를 수 있어(참조 캠페인은 항목별로 독립) showMediaRow와
   // 무관하게 항상 보여준다 — showMediaRow는 위쪽 구분선(isNewGroup) 표시에만 쓰인다.
   // 참조 원본 카드(pl-ref-card, 이어쓰기 대상)가 있으면 대상 칸(pl-media-row)보다 먼저 보이게
@@ -4348,15 +4358,14 @@ function _plRenderItemHtml(block, bi, ii, it, showMediaRow) {
   return `<div class="pl-item${isNewGroup ? ' pl-newgroup' : ''}" data-bi="${bi}" data-ii="${ii}">
     ${_plRefLogCardHtml(it.refLog)}
     <div class="pl-media-row">${_plItemTargetField(block, bi, ii, it)}</div>
-    <div class="pl-irow">
+    <div class="pl-irow${stageOn ? ' pl-irow-nopct' : ''}">
       ${typeFieldHtml}
       <input type="text" class="pl-mini" maxlength="60" placeholder="${_escHtml(ph)}" value="${_escHtml(it.summary || '')}"
         oninput="_plItemField(${bi},${ii},'summary',this.value);_plMediaTipSync('w',${bi},${ii})">
-      <div class="pl-pct-wrap${it.resolveChecked ? ' pl-pct-locked' : ''}"><input type="text" id="pl-pct-w-${bi}-${ii}" class="pl-mini pl-pct" placeholder="진척률" value="${it.progress ?? ''}" ${it.resolveChecked ? 'disabled' : ''}
-        oninput="_plItemField(${bi},${ii},'progress',this.value);_plStageSyncFromInput('w',${bi},${ii})"><span class="pl-pct-suffix">%</span></div>
+      ${stageOn ? '' : pctHtml}
       <span class="pl-x" onclick="_plRemoveItem(${bi},${ii})">✕</span>
     </div>
-    ${_plStageRowHtml('w', bi, ii)}
+    ${_plStageRowHtml('w', bi, ii, pctHtml)}
     ${_plDetailRowsHtml(it.detail, 'w', bi, ii)}
     ${_plMediaTipHtml('w', bi, ii)}
     ${_plItemResolveHtml(bi, ii, it)}
@@ -5810,16 +5819,18 @@ function _plEditItemHtml() {
   const d = _plEditDraft;
   const typeOpts = _plTypeSelectOptions(d.logType);
   const ph = PL_SUMMARY_PH[d.logType] || '';
+  const stageOn = _plStageOn('e', 0, 0);
+  const pctHtml = `<div class="pl-pct-wrap${d.resolveChecked ? ' pl-pct-locked' : ''}"><input type="text" id="pl-pct-e-0-0" class="pl-mini pl-pct" placeholder="진척률" value="${d.progress ?? ''}" ${d.resolveChecked ? 'disabled' : ''} oninput="_plEditField('progress',this.value);_plStageSyncFromInput('e',0,0)"><span class="pl-pct-suffix">%</span></div>`;
   return `<div class="pl-item">
     ${d.refLog ? _plRefLogCardHtml(d.refLog) : ''}
     ${_plEditRefCampEligible() ? _plEditRefCampFieldHtml() : ''}
-    <div class="pl-irow">
+    <div class="pl-irow${stageOn ? ' pl-irow-nopct' : ''}">
       <select class="pl-mini" style="font-weight:700;" onchange="_plEditTypeChange(this.value)">${typeOpts}</select>
       <input type="text" class="pl-mini" maxlength="60" placeholder="${_escHtml(ph)}" value="${_escHtml(d.summary || '')}" oninput="_plEditField('summary',this.value);_plMediaTipSync('e',0,0)">
-      <div class="pl-pct-wrap${d.resolveChecked ? ' pl-pct-locked' : ''}"><input type="text" id="pl-pct-e-0-0" class="pl-mini pl-pct" placeholder="진척률" value="${d.progress ?? ''}" ${d.resolveChecked ? 'disabled' : ''} oninput="_plEditField('progress',this.value);_plStageSyncFromInput('e',0,0)"><span class="pl-pct-suffix">%</span></div>
+      ${stageOn ? '' : pctHtml}
       <span></span>
     </div>
-    ${_plStageRowHtml('e', 0, 0)}
+    ${_plStageRowHtml('e', 0, 0, pctHtml)}
     ${_plDetailRowsHtml(d.detail, 'e', 0, 0)}
     ${_plMediaTipHtml('e', 0, 0)}
   </div>`;
@@ -5833,14 +5844,16 @@ function _plEditExtraItemsHtml() {
 function _plEditExtraItemHtml(ei, it) {
   const typeOpts = _plTypeSelectOptions(it.logType);
   const ph = PL_SUMMARY_PH[it.logType] || '';
+  const stageOn = _plStageOn('x', ei, 0);
+  const pctHtml = `<div class="pl-pct-wrap"><input type="text" id="pl-pct-x-${ei}-0" class="pl-mini pl-pct" placeholder="진척률" value="${it.progress ?? ''}" oninput="_plEditExtraField(${ei},'progress',this.value);_plStageSyncFromInput('x',${ei},0)"><span class="pl-pct-suffix">%</span></div>`;
   return `<div class="pl-item pl-newgroup">
-    <div class="pl-irow">
+    <div class="pl-irow${stageOn ? ' pl-irow-nopct' : ''}">
       <select class="pl-mini" style="font-weight:700;" onchange="_plEditExtraTypeChange(${ei},this.value)">${typeOpts}</select>
       <input type="text" class="pl-mini" maxlength="60" placeholder="${_escHtml(ph)}" value="${_escHtml(it.summary || '')}" oninput="_plEditExtraField(${ei},'summary',this.value);_plMediaTipSync('x',${ei},0)">
-      <div class="pl-pct-wrap"><input type="text" id="pl-pct-x-${ei}-0" class="pl-mini pl-pct" placeholder="진척률" value="${it.progress ?? ''}" oninput="_plEditExtraField(${ei},'progress',this.value);_plStageSyncFromInput('x',${ei},0)"><span class="pl-pct-suffix">%</span></div>
+      ${stageOn ? '' : pctHtml}
       <span class="pl-x" onclick="_plEditRemoveExtraItem(${ei})">✕</span>
     </div>
-    ${_plStageRowHtml('x', ei, 0)}
+    ${_plStageRowHtml('x', ei, 0, pctHtml)}
     ${_plDetailRowsHtml(it.detail, 'x', ei, 0)}
     ${_plMediaTipHtml('x', ei, 0)}
   </div>`;
