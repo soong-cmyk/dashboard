@@ -1624,6 +1624,138 @@ const PL_PROGRESS_GUIDE = {
   ],
 };
 const PL_PROGRESS_GUIDE_LABEL = { '분양': '분양 기준', '결과확인가능': '결과 확인 가능', '결과확인불가': '결과 확인 불가' };
+
+// ── 작성 도우미 (2026-11-23, 사용자 요청 "일지 작성 번거로움 개선" 1번안) ──
+// 저장 구조는 그대로 두고 입력 화면에만 붙는 도우미 3가지:
+//  ① ㄴ 하위줄 안내 문구(상대 반응·결과 / 다음 할 일) — _plDetailRowsHtml
+//  ② 진척률 단계 선택 — 위 PL_PROGRESS_GUIDE 표에서 단계를 고르면 진척률 숫자를 채워준다.
+//     광고주 일지(advertiser/project/campaign)의 운영·제안 유형에서만 보이고, 기준표는 브랜드 업종이
+//     '분양'이면 분양, 아니면 일반(결과확인가능 + 확인불가 마무리 단계)을 쓴다. 매체·내부업무 일지나
+//     요청·이슈 등 다른 유형은 지금처럼 숫자만 직접 입력. 숫자 칸은 그대로 남아 직접 입력도 항상 가능.
+//  ③ '매체정보' 제안 — 운영 유형인데 본문에 '불가/정책/운영 안 함' 같은 말이 있으면 매체정보(저장값
+//     '시스템제약')로 바꿀지 묻는다. 막지 않고 "그냥 둘게요"로 닫을 수 있다.
+// 도우미가 쓰는 임시값(stageIdx/stageStd/mediaTipOff)은 저장 코드가 필드를 골라 담으므로 저장되지 않는다.
+const PL_STAGE_TABLES = {
+  '분양': PL_PROGRESS_GUIDE['분양'],
+  '일반': [
+    ...PL_PROGRESS_GUIDE['결과확인가능'].slice(0, 6),
+    ['결과보고1(유입까지의 성과)', 90],
+    ['결과보고1 — 광고주 실제 성과 확인 불가 건(마무리)', 100],
+    ['결과보고2(광고주 실제 성과 반영)', 100],
+  ],
+};
+const PL_STAGE_SCOPES = ['advertiser', 'project', 'campaign'];
+const PL_STAGE_TYPES = ['운영', '제안'];
+// ctxKey: 'w'=작성 모달 항목(a=bi,b=ii) / 'e'=수정 모달 본문 / 'x'=수정 모달 추가항목(a=ei)
+function _plCtxItem(ctxKey, a, b) {
+  if (ctxKey === 'w') return _plDraft.blocks[a]?.items[b] || null;
+  if (ctxKey === 'e') return _plEditDraft || null;
+  if (ctxKey === 'x') return _plEditDraft?.extraItems?.[a] || null;
+  return null;
+}
+function _plCtxTarget(ctxKey, a) {
+  return ctxKey === 'w' ? (_plDraft.blocks[a] || null) : (_plEditDraft || null);
+}
+// 브랜드 업종으로 기준표 자동 선택 — 캠페인 일지는 그 캠페인 카테고리, 아니면 광고주+브랜드의 업종
+function _plStageStdAuto(t) {
+  if (!t || typeof _getCat !== 'function') return '일반';
+  let cat = '';
+  const camp = t.campaignId ? DATA.find(c => c.id === t.campaignId) : null;
+  if (camp) cat = _getCat(camp);
+  else if (t.seller && t.content) cat = _getCat({ seller: t.seller, content: t.content });
+  return cat === '분양' ? '분양' : '일반';
+}
+function _plStageEligible(t, it) {
+  return !!(t && it && PL_STAGE_SCOPES.includes(t.scope) && PL_STAGE_TYPES.includes(it.logType) && !it.resolveChecked);
+}
+function _plStageStd(t, it) { return it.stageStd || _plStageStdAuto(t); }
+// 지금 진척률 숫자에 맞는 단계 — 고른 단계가 그대로면 그것, 아니면 숫자가 같은 첫 단계, 없으면 '직접 입력'
+function _plStageSelected(table, it) {
+  const p = String(it.progress ?? '').trim();
+  if (p === '') return '';
+  if (it.stageIdx != null && table[it.stageIdx] && String(table[it.stageIdx][1]) === p) return String(it.stageIdx);
+  const i = table.findIndex(s => String(s[1]) === p);
+  return i >= 0 ? String(i) : 'manual';
+}
+function _plStageRowHtml(ctxKey, a, b) {
+  const t = _plCtxTarget(ctxKey, a), it = _plCtxItem(ctxKey, a, b);
+  if (!_plStageEligible(t, it)) return '';
+  const std = _plStageStd(t, it), table = PL_STAGE_TABLES[std];
+  const sel = _plStageSelected(table, it);
+  const other = std === '분양' ? '일반' : '분양';
+  const opts = table.map((s, i) => `<option value="${i}"${sel === String(i) ? ' selected' : ''}>${_escHtml(s[0])} · ${s[1]}%</option>`).join('');
+  return `<div class="pl-stage-row">
+    <span class="pl-stage-l">진척률 단계</span>
+    <select id="pl-stage-${ctxKey}-${a}-${b}" class="pl-mini pl-stage-sel" onchange="_plStagePick('${ctxKey}',${a},${b},this.value)">
+      <option value=""${sel === '' ? ' selected' : ''}>단계를 고르면 진척률이 채워져요</option>${opts}
+      <option value="manual"${sel === 'manual' ? ' selected' : ''}>직접 입력</option>
+    </select>
+    <span class="pl-stage-std">${std} 기준표${it.stageStd ? '' : ' (브랜드 업종)'}</span>
+    <button type="button" class="pl-stage-swap" onclick="_plStageSwap('${ctxKey}',${a},${b})">${other} 기준표로</button>
+  </div>`;
+}
+function _plStagePick(ctxKey, a, b, val) {
+  const it = _plCtxItem(ctxKey, a, b);
+  if (!it) return;
+  if (val === 'manual' || val === '') {
+    it.stageIdx = null;
+    const el = document.getElementById(`pl-pct-${ctxKey}-${a}-${b}`);
+    if (el && val === 'manual') { el.focus(); el.select(); }
+    return;
+  }
+  const t = _plCtxTarget(ctxKey, a);
+  const s = PL_STAGE_TABLES[_plStageStd(t, it)][Number(val)];
+  if (!s) return;
+  it.stageIdx = Number(val);
+  it.progress = String(s[1]);
+  const el = document.getElementById(`pl-pct-${ctxKey}-${a}-${b}`);
+  if (el) el.value = it.progress;
+}
+function _plStageSwap(ctxKey, a, b) {
+  const it = _plCtxItem(ctxKey, a, b);
+  if (!it) return;
+  it.stageStd = _plStageStd(_plCtxTarget(ctxKey, a), it) === '분양' ? '일반' : '분양';
+  it.stageIdx = null;
+  _plDetailCtxRerender(ctxKey);
+}
+// 진척률 숫자를 직접 고치면 단계 select도 그 숫자에 맞게(없으면 '직접 입력') 맞춰준다 — 리렌더 없이 DOM만.
+function _plStageSyncFromInput(ctxKey, a, b) {
+  const sel = document.getElementById(`pl-stage-${ctxKey}-${a}-${b}`);
+  const it = _plCtxItem(ctxKey, a, b);
+  if (!sel || !it) return;
+  it.stageIdx = null;
+  sel.value = _plStageSelected(PL_STAGE_TABLES[_plStageStd(_plCtxTarget(ctxKey, a), it)], it);
+}
+
+// ③ 매체정보 제안
+const PL_MEDIA_TIP_RE = /불가|운영\s*안\s*함|운영하지\s*않|정책|제한/;
+function _plMediaTipShow(ctxKey, a, b) {
+  const t = _plCtxTarget(ctxKey, a), it = _plCtxItem(ctxKey, a, b);
+  if (!t || !it || it.mediaTipOff || it.logType !== '운영' || t.scope === 'internal') return false;
+  const text = [it.summary || '', ...(it.detail || []).map(d => (d && d.text) || '')].join(' ');
+  return PL_MEDIA_TIP_RE.test(text);
+}
+function _plMediaTipHtml(ctxKey, a, b) {
+  return `<div class="pl-mtip" id="pl-mtip-${ctxKey}-${a}-${b}"${_plMediaTipShow(ctxKey, a, b) ? '' : ' hidden'}>
+    <span>💡 다른 건에도 해당되는 매체 이야기라면 <b>'매체정보'</b>로 남겨 보세요. 매체별로 모여서 다른 분들도 제안 전에 볼 수 있어요.</span>
+    <span class="pl-mtip-btns"><button type="button" class="pl-mtip-no" onclick="_plMediaTipOff('${ctxKey}',${a},${b})">그냥 둘게요</button><button type="button" class="pl-mtip-yes" onclick="_plMediaTipApply('${ctxKey}',${a},${b})">매체정보로 바꾸기</button></span>
+  </div>`;
+}
+function _plMediaTipSync(ctxKey, a, b) {
+  const el = document.getElementById(`pl-mtip-${ctxKey}-${a}-${b}`);
+  if (el) el.hidden = !_plMediaTipShow(ctxKey, a, b);
+}
+function _plMediaTipOff(ctxKey, a, b) {
+  const it = _plCtxItem(ctxKey, a, b);
+  if (it) it.mediaTipOff = true;
+  _plMediaTipSync(ctxKey, a, b);
+}
+function _plMediaTipApply(ctxKey, a, b) {
+  const it = _plCtxItem(ctxKey, a, b);
+  if (!it) return;
+  it.logType = '시스템제약'; // 화면 표시는 '매체정보'(PL_LOG_TYPE_DISPLAY), 저장값은 기존 그대로
+  _plDetailCtxRerender(ctxKey);
+}
 let _plProgressGuideTab = '분양';
 function _plOpenProgressGuide() {
   if (!document.getElementById('pl-modal-progress')) _plBuildProgressGuideModalShell();
@@ -2068,6 +2200,16 @@ ${typeTxtCss}
 .pl-pct-wrap.pl-pct-locked input{background:var(--green-bg);border-color:var(--green);color:var(--green);font-weight:700;}
 .pl-resolve-row{display:flex;align-items:center;justify-content:center;gap:5px;font-size:12px;font-weight:700;cursor:pointer;color:var(--text2);border:1px dashed var(--border2);border-radius:6px;padding:5px 8px;margin-top:5px;}
 .pl-resolve-row.checked{color:var(--red);border-color:var(--red);background:rgba(214,69,69,.08);}
+/* 작성 도우미 — 진척률 단계 선택 / 매체정보 제안 (2026-11-23) */
+.pl-stage-row{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:5px 0 2px 22px;font-size:11.5px;color:var(--text3);}
+.pl-stage-row .pl-stage-l{font-weight:700;color:var(--text2);}
+.pl-stage-row .pl-stage-sel{width:auto;max-width:330px;flex:0 1 auto;}
+.pl-stage-swap{background:none;border:1px solid var(--border);border-radius:5px;padding:2px 7px;font-size:11px;color:var(--text2);cursor:pointer;}
+.pl-stage-swap:hover{border-color:var(--accent);color:var(--accent);}
+.pl-mtip{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 10px;margin:6px 0 2px 22px;padding:7px 10px;border:1px solid rgba(214,160,40,.55);background:rgba(240,190,60,.12);border-radius:6px;font-size:11.5px;color:var(--text);}
+.pl-mtip-btns{display:flex;gap:5px;margin-left:auto;}
+.pl-mtip button{border-radius:5px;padding:3px 9px;font-size:11px;cursor:pointer;border:1px solid var(--border);background:var(--surface);color:var(--text2);}
+.pl-mtip button.pl-mtip-yes{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700;}
 .pl-opt{display:flex;align-items:center;gap:7px;margin-top:9px;padding-top:9px;border-top:1px dashed var(--border);font-size:11.5px;color:var(--text3);cursor:pointer;flex-wrap:wrap;}
 .pl-opt b{color:var(--accent);font-weight:700;}
 .pl-dot{display:inline-block;width:7px;height:7px;border-radius:50%;}
@@ -3610,7 +3752,7 @@ let _plSearchCache = {};
 // 매체·이미지·링크는 항목(item) 단위로 붙는다 — 항목 하나가 저장되면 각자 독립된 로그 문서가 되므로,
 // 블록에 걸어두면 한 블록 안의 서로 다른 항목들이 매체·링크를 강제로 공유하게 되어 실제 저장 결과와 안 맞았음
 function _plEmptyItem() {
-  return { logType: '운영', summary: '', progress: '', detail: [], media: null, campaignId: null, refCampaigns: [], links: [], images: [], collaborators: [], optOpen: false, continuedFromId: null, attachPath: '', attachName: '' };
+  return { logType: '운영', summary: '', progress: '', detail: [{ label: '', text: '' }, { label: '', text: '' }], media: null, campaignId: null, refCampaigns: [], links: [], images: [], collaborators: [], optOpen: false, continuedFromId: null, attachPath: '', attachName: '' };
 }
 function _plEmptyBlock(extra) {
   const block = Object.assign({
@@ -4209,12 +4351,14 @@ function _plRenderItemHtml(block, bi, ii, it, showMediaRow) {
     <div class="pl-irow">
       ${typeFieldHtml}
       <input type="text" class="pl-mini" maxlength="60" placeholder="${_escHtml(ph)}" value="${_escHtml(it.summary || '')}"
-        oninput="_plItemField(${bi},${ii},'summary',this.value)">
-      <div class="pl-pct-wrap${it.resolveChecked ? ' pl-pct-locked' : ''}"><input type="text" class="pl-mini pl-pct" placeholder="진척률" value="${it.progress ?? ''}" ${it.resolveChecked ? 'disabled' : ''}
-        oninput="_plItemField(${bi},${ii},'progress',this.value)"><span class="pl-pct-suffix">%</span></div>
+        oninput="_plItemField(${bi},${ii},'summary',this.value);_plMediaTipSync('w',${bi},${ii})">
+      <div class="pl-pct-wrap${it.resolveChecked ? ' pl-pct-locked' : ''}"><input type="text" id="pl-pct-w-${bi}-${ii}" class="pl-mini pl-pct" placeholder="진척률" value="${it.progress ?? ''}" ${it.resolveChecked ? 'disabled' : ''}
+        oninput="_plItemField(${bi},${ii},'progress',this.value);_plStageSyncFromInput('w',${bi},${ii})"><span class="pl-pct-suffix">%</span></div>
       <span class="pl-x" onclick="_plRemoveItem(${bi},${ii})">✕</span>
     </div>
+    ${_plStageRowHtml('w', bi, ii)}
     ${_plDetailRowsHtml(it.detail, 'w', bi, ii)}
+    ${_plMediaTipHtml('w', bi, ii)}
     ${_plItemResolveHtml(bi, ii, it)}
     ${_plRenderItemAttachSection(bi, ii, it)}
   </div>`;
@@ -4274,13 +4418,17 @@ function _plDetailCtxRerender(ctxKey) {
   if (ctxKey === 'w') _plRenderWriteModal();
   else _plEditRerender();
 }
+// ① 하위줄 안내 문구 — 첫 줄은 상대 반응·결과, 둘째 줄은 다음 할 일(2026-11-23). 새 항목은 빈 줄 2개로
+// 시작한다(_plEmptyItem). 빈 줄은 저장 시 걸러지므로 안 쓰면 그냥 무시된다.
+const PL_DETAIL_PH = ['상대 반응·결과 (예: 삼성 약 7만 / 하나 미회신)', '다음 할 일 (예: 하나카드 내일 재요청, 금요일까지 광고주 안내)'];
 function _plDetailRowsHtml(detail, ctxKey, a, b) {
   const rows = (detail && detail.length) ? detail : [{ label: '', text: '' }];
   return rows.map((d, di) => {
     const id = `pl-dt-${ctxKey}-${a}-${b}-${di}`;
     const text = d.label ? `${d.label}: ${d.text || ''}` : (d.text || '');
+    const ph = PL_DETAIL_PH[di] || '상세 내용';
     return `<div class="pl-sub" style="grid-template-columns:22px 1fr 24px;align-items:start;"><span class="pl-m" style="margin-top:7px;">ㄴ</span>
-      <textarea id="${id}" class="pl-mini pl-dt-ta" rows="${Math.max(1, String(text).split('\n').length)}" placeholder="상세 내용 (Enter=항목 추가, Shift+Enter=줄바꿈)"
+      <textarea id="${id}" class="pl-mini pl-dt-ta" rows="${Math.max(1, String(text).split('\n').length)}" placeholder="${_escHtml(ph)}" title="Enter=다음 ㄴ 줄 추가, Shift+Enter=줄바꿈"
         style="resize:none;font-family:inherit;line-height:1.4;overflow:hidden;"
         oninput="_plDetailRowInput('${ctxKey}',${a},${b},${di},this.value);_plAutoGrowTextarea(this)"
         onkeydown="_plDetailRowKey(event,'${ctxKey}',${a},${b},${di})">${_escHtml(text)}</textarea>
@@ -4298,6 +4446,7 @@ function _plDetailRowInput(ctxKey, a, b, di, val) {
   const arr = _plDetailCtxArr(ctxKey, a, b);
   if (!arr) return;
   arr[di] = { label: '', text: val };
+  _plMediaTipSync(ctxKey, a, b);
 }
 function _plDetailRowKey(e, ctxKey, a, b, di) {
   const arr = _plDetailCtxArr(ctxKey, a, b);
@@ -5666,11 +5815,13 @@ function _plEditItemHtml() {
     ${_plEditRefCampEligible() ? _plEditRefCampFieldHtml() : ''}
     <div class="pl-irow">
       <select class="pl-mini" style="font-weight:700;" onchange="_plEditTypeChange(this.value)">${typeOpts}</select>
-      <input type="text" class="pl-mini" maxlength="60" placeholder="${_escHtml(ph)}" value="${_escHtml(d.summary || '')}" oninput="_plEditField('summary',this.value)">
-      <div class="pl-pct-wrap${d.resolveChecked ? ' pl-pct-locked' : ''}"><input type="text" class="pl-mini pl-pct" placeholder="진척률" value="${d.progress ?? ''}" ${d.resolveChecked ? 'disabled' : ''} oninput="_plEditField('progress',this.value)"><span class="pl-pct-suffix">%</span></div>
+      <input type="text" class="pl-mini" maxlength="60" placeholder="${_escHtml(ph)}" value="${_escHtml(d.summary || '')}" oninput="_plEditField('summary',this.value);_plMediaTipSync('e',0,0)">
+      <div class="pl-pct-wrap${d.resolveChecked ? ' pl-pct-locked' : ''}"><input type="text" id="pl-pct-e-0-0" class="pl-mini pl-pct" placeholder="진척률" value="${d.progress ?? ''}" ${d.resolveChecked ? 'disabled' : ''} oninput="_plEditField('progress',this.value);_plStageSyncFromInput('e',0,0)"><span class="pl-pct-suffix">%</span></div>
       <span></span>
     </div>
+    ${_plStageRowHtml('e', 0, 0)}
     ${_plDetailRowsHtml(d.detail, 'e', 0, 0)}
+    ${_plMediaTipHtml('e', 0, 0)}
   </div>`;
 }
 // ── "+ 항목 추가" — 수정 중인 로그와 같은 대상(광고주/프로젝트/캠페인/매체)으로, 별도의 새 로그가 될
@@ -5685,11 +5836,13 @@ function _plEditExtraItemHtml(ei, it) {
   return `<div class="pl-item pl-newgroup">
     <div class="pl-irow">
       <select class="pl-mini" style="font-weight:700;" onchange="_plEditExtraTypeChange(${ei},this.value)">${typeOpts}</select>
-      <input type="text" class="pl-mini" maxlength="60" placeholder="${_escHtml(ph)}" value="${_escHtml(it.summary || '')}" oninput="_plEditExtraField(${ei},'summary',this.value)">
-      <div class="pl-pct-wrap"><input type="text" class="pl-mini pl-pct" placeholder="진척률" value="${it.progress ?? ''}" oninput="_plEditExtraField(${ei},'progress',this.value)"><span class="pl-pct-suffix">%</span></div>
+      <input type="text" class="pl-mini" maxlength="60" placeholder="${_escHtml(ph)}" value="${_escHtml(it.summary || '')}" oninput="_plEditExtraField(${ei},'summary',this.value);_plMediaTipSync('x',${ei},0)">
+      <div class="pl-pct-wrap"><input type="text" id="pl-pct-x-${ei}-0" class="pl-mini pl-pct" placeholder="진척률" value="${it.progress ?? ''}" oninput="_plEditExtraField(${ei},'progress',this.value);_plStageSyncFromInput('x',${ei},0)"><span class="pl-pct-suffix">%</span></div>
       <span class="pl-x" onclick="_plEditRemoveExtraItem(${ei})">✕</span>
     </div>
+    ${_plStageRowHtml('x', ei, 0)}
     ${_plDetailRowsHtml(it.detail, 'x', ei, 0)}
+    ${_plMediaTipHtml('x', ei, 0)}
   </div>`;
 }
 function _plEditExtraField(ei, field, val) { const it = _plEditDraft?.extraItems[ei]; if (it) it[field] = val; }
