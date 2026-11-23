@@ -4185,6 +4185,7 @@ function submitReg() {
     }
   }
 
+  if (!_fbIdGuard(['campaigns'])) return; // 캐시만 받은 직후엔 번호 겹침 방지
   const newId = 'C-2026-' + String(_nextCampaignNum++).padStart(4, '0');
   const _rYear  = document.getElementById('r_da_year').value;
   const _rMonth = document.getElementById('r_da_month').value;
@@ -6886,6 +6887,7 @@ function campXlsxRenderPreview() {
 async function campXlsxImport() {
   const validRows = _campXlsxRows.filter(r => r.valid);
   if (!validRows.length) return;
+  if (!_fbIdGuard(['campaigns'])) return; // 캐시만 받은 직후엔 번호 겹침 방지
   const btn = document.getElementById('camp-xlsx-import-btn');
   if (btn) { btn.disabled = true; btn.textContent = '등록하는 중…'; }
   try {
@@ -12232,6 +12234,7 @@ async function saveTaxReg() {
     );
     if (!ok) return;
   }
+  if (!_fbIdGuard(['taxInvoices'])) return; // 등록·수정 모두 새 번호를 만들므로, 캐시만 받은 직후엔 번호 겹침 방지
   if (_saveBtn) { _saveBtn.disabled = true; _saveBtn.textContent = '저장 중…'; }
   try {
   const groupId   = isNew ? _taxNextGroupId() : editGid;
@@ -13740,7 +13743,24 @@ function _campRecentCutoff() {
   return `${new Date().getFullYear() - 2}-01-01`;
 }
 
+// ── 서버 동기화 확인 (2026-11-24, Firestore 오프라인 캐시 도입과 함께) ──
+// 캐시가 켜지면 새로고침 직후 구독이 '캐시 데이터'를 먼저 받는다. 캠페인·세금계산서·일지 번호는 불러온 목록의
+// 최댓값+1로 만들고 그 번호 문서에 set(덮어쓰기)하므로, 캐시만 받은 1~2초 사이에 저장하면 그사이 다른 사람이
+// 만든 같은 번호를 덮어쓸 수 있다 → 서버 데이터를 한 번 받기 전에는 새 번호 저장을 잠깐 막는다.
+// 캐시가 꺼져 있으면(_fbPersistOn=false) 아무것도 막지 않아 지금까지와 동일.
+const _fbSynced = { campaigns: false, taxInvoices: false, projectLogs: false };
+function _fbMarkSynced(key, snap) {
+  if (snap && snap.metadata && !snap.metadata.fromCache) _fbSynced[key] = true;
+}
+function _fbIdGuard(keys) {
+  if (!window._fbPersistOn) return true;
+  if (keys.every(k => _fbSynced[k])) return true;
+  toast('서버의 최신 데이터를 받는 중이에요. 1~2초 뒤 다시 저장해 주세요.', 'warn');
+  return false;
+}
+
 function _campApplySnapshot(snap) {
+  _fbMarkSynced('campaigns', snap);
   snap.docChanges().forEach(ch => {
     if (ch.type === 'removed') _campMap.delete(ch.doc.id);
     else _campMap.set(ch.doc.id, ch.doc.data());
@@ -14245,6 +14265,7 @@ async function _taxRestoreFromLog(logId) {
 function _fbWatchTax() {
   if (!window._db) return;
   window._db.collection('taxInvoices').onSnapshot(snap => {
+    _fbMarkSynced('taxInvoices', snap);
     TAX_DATA.length = 0;
     snap.forEach(d => TAX_DATA.push(d.data()));
     TAX_DATA.sort((a, b) => (b.id||0) - (a.id||0));

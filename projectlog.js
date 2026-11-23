@@ -223,6 +223,7 @@ function _plRecentCutoff() {
   return d.toISOString().slice(0, 10);
 }
 function _plApplySnapshot(snap) {
+  if (typeof _fbMarkSynced === 'function') _fbMarkSynced('projectLogs', snap);
   snap.docChanges().forEach(ch => {
     if (ch.type === 'removed') _plLogsMap.delete(ch.doc.id);
     else _plLogsMap.set(ch.doc.id, ch.doc.data());
@@ -5176,6 +5177,7 @@ function _plChainRootLog(log) {
 async function plSaveLog() {
   const errors = _plValidateDraft();
   if (errors.length) { alert(errors[0]); return; }
+  if (typeof _fbIdGuard === 'function' && !_fbIdGuard(['projectLogs'])) return; // 캐시만 받은 직후엔 번호 겹침 방지
 
   const saveBtn = document.querySelector('#pl-modal-write .modal-foot .btn-primary');
   if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = '저장 중…'; }
@@ -6910,6 +6912,8 @@ async function plSaveEdit() {
   }
   // "+ 항목 추가"로 만든 것 중 내용이 있는 것만 검증(빈 건 저장 시 조용히 건너뜀 — 일지 작성과 동일한 규칙)
   const validExtras = (d.extraItems || []).filter(it => (it.summary || '').trim());
+  // 추가 항목은 새 번호로 저장되므로 캐시만 받은 직후엔 막는다(원본 수정만 할 때는 막지 않음)
+  if (validExtras.length && typeof _fbIdGuard === 'function' && !_fbIdGuard(['projectLogs'])) return;
   for (const it of validExtras) {
     if ((it.summary || '').length > 60) { alert('추가 항목의 내용은 60자 이하로 입력해주세요.'); return; }
     if (it.progress === '' || it.progress == null) { alert('추가 항목의 진척률을 입력해주세요.'); return; }
@@ -9115,6 +9119,7 @@ function _plXlsxRenderPreview() {
 async function plXlsxImport() {
   const validRows = _plXlsxRows.filter(r => r.valid);
   if (!validRows.length) return;
+  if (typeof _fbIdGuard === 'function' && !_fbIdGuard(['projectLogs'])) return; // 캐시만 받은 직후엔 번호 겹침 방지
   const btn = document.getElementById('pl-xlsx-import-btn');
   if (btn) { btn.disabled = true; btn.textContent = '가져오는 중…'; }
   try {
