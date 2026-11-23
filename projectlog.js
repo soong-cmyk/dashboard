@@ -5912,7 +5912,10 @@ function plQwSkipCont(bi, ii) {
 // ── 이어쓰기 칸 안 '줄글 → AI 정리' (2026-11-23) ──
 // 대상은 이전 기록으로 이미 정해져 있어 대상 확인이 없다. 이전 기록을 참고해 내용·유형·진척률을 채우고,
 // 끝난 것 같으면 "완료 처리" 체크를 '제안'만 한다(완료 처리는 원본을 닫고 알림이 가므로 AI가 체크하지 않음).
+// 이어쓰기 칸 'AI로 정리' 표시 여부 — 사용자 요청으로 숨김(2026-11-24, 빠른 작성 버튼과 함께). true로 바꾸면 다시 보임
+const PL_CONT_AI_ENABLED = false;
 function _plContAiHtml(bi, ii, it) {
+  if (!PL_CONT_AI_ENABLED) return '';
   // 빠른 작성으로 이미 채운 항목을 이어쓰기 후보에 연결한 경우엔 AI 정리 칸을 또 띄우지 않는다
   if (!it.refLog || (it.qwOrig && !it.contAi)) return '';
   const st = it.contAi || {};
