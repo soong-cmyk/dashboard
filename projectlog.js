@@ -5358,7 +5358,8 @@ async function plQwRun() {
   const t0 = Date.now();
   let blocks;
   try {
-    const res = await window._fbFns.httpsCallable('structureProjectLog')({ memo, today: _plTodayStr() });
+    // 서버 제한시간(120초)에 맞춰 기다림 — 기본값(70초)이면 긴 메모에서 화면이 먼저 포기한다
+    const res = await window._fbFns.httpsCallable('structureProjectLog', { timeout: 125000 })({ memo, today: _plTodayStr() });
     blocks = res?.data?.blocks || [];
     if (!blocks.length) throw new Error('정리할 내용을 찾지 못했어요. 조금 더 구체적으로 써 주세요.');
   } catch (e) {
