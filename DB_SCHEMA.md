@@ -1,7 +1,15 @@
 # Firestore DB Schema
 
-총 **19개** 컬렉션 (기존 문서 14개 + 사용현황 추적 5개)
+총 **34개** 컬렉션 (운영 데이터 · 삭제 백업 · 사용현황 · 프로젝트 일지 · AI · 서버 전용). 폐기된 `pipeline` 포함.
 
+> **보정 이력 (2026-11-23)** — 코드(`*.js`, `dashboard-functions/functions/index.js`)의 실제 저장 필드와 대조
+> - 누락 컬렉션 15개 추가: `deleted_sellers` `deleted_media` `errorEvents` `aiQueries` `aiRules`
+>   `projectLogs` `projectLogHistory` `projectLogImages` `projectLogComments` `projectLogDeleted` `projectLogTasks` `projectGoals`
+>   `quickWriteEvents`, 서버 전용 `userAuth` `perfReminders`
+> - `users.pw` → 비밀번호는 서버 전용 `userAuth`에 bcrypt 해시로 이전(로그인 시 `users.pw` 평문은 삭제됨)
+> - `sellers`: `brands[].contractYm`, `revBonbu`(매출귀속본부 이력) 추가 / `media`: `taxYn`, `bankUpdatedAt` 추가
+> - `settings/campaignYears` 문서 추가 / `notifications.meta` 필드·프로젝트 일지 알림 유형 추가
+>
 > **보정 이력 (2026-07-31)**
 > - 필드 의미 오류 5건 수정: `content` `promo` `adpromo` `target` `dtarget`
 > - 누락 컬렉션 5개 추가: `screenVisits` `screenStatsDaily` `filterStatsDaily` `errorStatsDaily` `actionStatsDaily`
@@ -18,7 +26,7 @@
 | 필드 | 타입 | 설명 |
 |------|------|------|
 | id | string | 로그인 ID |
-| pw | string | 비밀번호 |
+| pw | string | ⚠ 레거시. 비밀번호는 서버 전용 `userAuth`(bcrypt 해시)로 이전됨 — 로그인 성공 시 이 필드는 삭제된다. 신규 코드에서 읽거나 쓰지 말 것 |
 | name | string | 이름 — **캠페인 `ops`와 매칭되는 키** |
 | bonbu | string | 본부 (`1본부` \| `2본부` \| `3본부`) |
 | dept | string | 팀 (`1팀` \| `2팀` \| `3팀`) |
@@ -245,9 +253,19 @@ campaigns 컬렉션과 동일한 필드 + 아래 추가:
 | type | string | `광고주` \| `대행사` \| `랩사` |
 | company | string | 업체명 |
 | agrate | number | 수수료율 (대행사/랩사 전용) |
-| brands | array | 브랜드 목록 `[{ name, cat }]` — **`campaigns.content`의 소스** |
+| brands | array | 브랜드 목록 `[{ name, cat, contractYm }]` — **`campaigns.content`의 소스**. `contractYm`은 계약 시작월(`YYYY-MM`, 없으면 null) |
+| revBonbu | array | 매출귀속본부 이력 `[{ brand, ym, bonbu }]` — `ym`(`YYYY-MM`)부터 그 광고주(또는 `brand`가 있으면 그 브랜드) 매출을 `bonbu`로 귀속. KPI/매출현황에만 반영 |
 
 > 브랜드 선택 시 `cat`(업종)이 캠페인에 자동 상속된다.
+> 이름을 바꾸면 "삭제 후 재생성"으로 처리되므로, 삭제 전에 항상 `deleted_sellers`에 백업한다.
+
+---
+
+## 6-1. `deleted_sellers` — 삭제·이름변경 전 매출처 백업
+
+문서 ID: `del_{company}_{timestamp}` (슬래시 → 언더스코어)
+
+`sellers` 문서를 그대로 복사해 저장한다. 이름 변경(삭제 후 재생성)이 중간에 끊겨도 복구할 수 있게 하는 안전망(2026-09-22).
 
 ---
 
@@ -273,7 +291,20 @@ campaigns 컬렉션과 동일한 필드 + 아래 추가:
 | contact | string | 담당자 |
 | tel | string | 연락처 |
 | bankHolder / bankName / bankAccount | string | 예금주·은행·계좌 |
+| bankUpdatedAt | string | 계좌 변경 표시 (예: `2026년 11월 변경`, 처음 입력이면 `''`) |
+| taxYn | boolean | 세금계산서 발행 대상 여부 (기본 true) |
 | createdAt | string | 등록일 |
+
+> 캠페인(`campaigns.media`)·프로젝트 일지(`projectLogs.media`/`refMediaNames`)는 매체를 **매체사명 문자열**로 참조한다.
+> 이름을 바꾸면 "삭제 후 재생성"으로 처리되며, 삭제 전에 `deleted_media`에 백업한다.
+
+---
+
+## 7-1. `deleted_media` — 삭제·이름변경 전 매체사 백업
+
+문서 ID: `del_{company}_{timestamp}` (슬래시 → 언더스코어)
+
+`media` 문서를 그대로 복사해 저장한다(`deleted_sellers`와 같은 이유).
 
 ---
 
@@ -311,7 +342,15 @@ campaigns 컬렉션과 동일한 필드 + 아래 추가:
 
 ## 10. `settings` — 설정
 
-문서 ID가 고정된 **4종의 문서**로 구성된다.
+문서 ID가 고정된 **5종의 문서**로 구성된다.
+
+### 10-0. `settings/campaignYears` — 캠페인이 있는 연도 목록
+
+```
+{ years: [2025, 2026, ...] }
+```
+
+- 캠페인 저장 시 그 집행연도가 없으면 `arrayUnion`으로 추가. 캠페인 전체를 읽지 않고도 연도 선택지를 만들기 위한 초경량 인덱스
 
 ### 10-1. `settings/kpi_targets_{year}` — KPI 목표 (연도별)
 
@@ -452,13 +491,17 @@ KPI 메뉴에서 사용. 본부·팀 단위 **매출(이익) 목표**를 월별�
 | toUserId | string | 수신자 사용자 ID |
 | type | string | 알림 유형 |
 | body | string | 알림 내용 텍스트 |
+| meta | object | 부가 정보 (예: `{ logId, actorName }`, 기본 `{}`). AI 챗봇의 관리자 요청은 `inAppOnly: true`로 슬랙 전송을 건너뜀 |
 | createdAt | string | 생성 일시 (ISO 8601) |
 | read | boolean | 읽음 여부 |
 
 **현재 사용 중인 type:**
-`tax_issue` `tax_issue_cancel` `tax_payment` `tax_payment_cancel` `tax_new`
+- 세금계산서: `tax_issue` `tax_issue_cancel` `tax_payment` `tax_payment_cancel` `tax_new` `tax_note_camp`
+- 프로젝트 일지: `pl_comment` `pl_mention` `pl_edit` `pl_response` `pl_resolved` `pl_collab`
+- 서버 예약 작업(성과 미입력 리마인드)도 이 컬렉션에 문서를 만든다
 
-**저장 함수:** `_fbSaveNotification(toUserId, type, body)`
+**저장 함수:** `_fbSaveNotification(toUserId, type, body, meta)`
+> 문서가 생기면 Cloud Function `notifyToSlack`이 슬랙 DM으로도 보낸다(인앱 🔔과 같은 문서).
 
 ---
 
@@ -534,7 +577,136 @@ KPI 메뉴에서 사용. 본부·팀 단위 **매출(이익) 목표**를 월별�
 ```
 
 > 액션 라벨은 코드 상수 `USAGE_ACTION_LABELS`에 정의.
-> 기록 함수: `_usageLogAction(label)`
+> 기록 함수: `_usageLogAction(label)` — **날짜별 합계만** 남고 누가 했는지는 남지 않는다. 관리자는 기록 제외.
+
+---
+
+## 20. `errorEvents` — 에러 원시 이벤트
+
+문서 ID: 자동생성 (add)
+
+| 필드 | 타입 | 설명 |
+|------|------|------|
+| at | Date | 발생 시각 |
+| date | string | 날짜 (`YYYY-MM-DD`) |
+| screen | string | 화면 키 |
+| userId / userName | string\|null | 사용자 |
+| label | string\|null | 에러 구분 (`uncaught` JS예외 · `promise` 등) |
+| message | string | 에러 메시지 |
+| isAdmin | boolean | 관리자 여부 (디버깅용이라 관리자도 기록, 일별 집계 `errorStatsDaily`는 관리자 제외) |
+
+> 같은 (화면·라벨·메시지)가 4초 안에 반복되면 1건만 저장.
+
+---
+
+## 21. `aiQueries` — AI 데이터 질의 챗봇 질의 로그
+
+문서 ID: `aiq_{timestamp}_{random}`
+
+| 필드 | 타입 | 설명 |
+|------|------|------|
+| id | string | 문서 ID |
+| userId / userName / bonbu / dept | string\|null | 질문한 사용자 |
+| question / answer | string | 질문 / 답변 |
+| conversationId / turnIndex | string / number | 대화 묶음과 순서 |
+| toolCalled / toolArgs | string\|null / object\|null | 호출한 도구와 인자 |
+| resolved / noToolMatch / unanswered / adminRequest | boolean | 처리 결과 구분 (`unanswered`는 답변에 📝 마커가 있는 경우) |
+| tokensIn / tokensOut | number | 토큰 사용량 |
+| error | string\|null | 오류 |
+| createdAt / logDate | string | ISO 일시 / `YYYY-MM-DD` |
+
+## 22. `aiRules` — AI 챗봇 추가 규칙
+
+문서 ID: `rule_{timestamp}_{random}` · 필드: `id` `text` `enabled`(boolean) `source`(`manual` 등) `createdBy` `createdByName` `createdAt`
+> Cloud Function `aiQuery`가 켜진 규칙을 시스템 프롬프트에 넣는다.
+
+---
+
+## 23. `projectLogs` — 프로젝트 일지
+
+문서 ID: `PL-YYYY-N` · 저장: `plSaveLog()`(작성), 수정 모달, 엑셀 업로드. **이 파일(projectlog.js)은 `_plDb()`로만 접근 — 허용 컬렉션 목록 `PL_WRITABLE`.**
+
+| 필드 | 타입 | 설명 |
+|------|------|------|
+| id | string | 일지 ID |
+| logDate | string | 작성일 (`YYYY-MM-DD`, 사용자가 고를 수 있음) |
+| writer / writerId / bonbu / dept | string | 작성자 |
+| scope | string | 대상 종류 `advertiser`(광고주 전반) \| `project`(광고주+브랜드) \| `campaign` \| `media`(매체 전반) \| `internal`(내부업무) |
+| seller / content | string\|null | 광고주 / 브랜드 (내부업무는 seller=프로젝트, content=테스크) |
+| campaignId | string\|null | 캠페인 일지면 캠페인 ID |
+| media / product | string\|null | 매체사명(단일) / 상품 |
+| refCampaignIds / refMediaNames | array | 참조 캠페인·매체 (2개 이상 고른 경우) |
+| logType | string | 유형 `운영` `요청` `제안` `이슈` `대응` `결과` `계약` `보상` `시스템제약`(화면 표시는 **매체정보**) `특기사항` 등 |
+| summary | string | 요약 (60자 이하) |
+| detail | array | 하위줄 `[{ label, text }]` (`label`은 레거시) |
+| progress | number\|null | 진척률 0~100 (작성 시 필수). 100 미만 = 미완료 |
+| state | null | 레거시 |
+| important / shared | boolean | 중요 / 공유 표시 |
+| hasImages / imageCount | boolean / number | 이미지 첨부 여부 (이미지는 `projectLogImages`) |
+| links | array | `[{ label, url }]` |
+| attachPath / attachName | string\|null | 공유폴더 경로 / 파일명 |
+| collaborators | array | 공동작업자 `[{ id, name }]` |
+| continuedFromId | string\|null | 이어쓰기한 이전 일지 ID — 이전 일지는 미완료 목록에서 빠지고 이전/다음 기록으로 연결 |
+| threadId / isResolution | string\|null / boolean | 레거시 이슈-대응 묶음 (지금은 `continuedFromId` 사용) |
+| aiAssist | object | 빠른 작성(베타)·이어쓰기 AI로 작성한 경우만. `{ quickWrite \| continueAI, sessionId, targetChanged, editedFields[], contLinked, manualItem }` — 측정용, 화면에서 안 씀 |
+| searchText | string | 검색용 정규화 텍스트 |
+| createdAt / updatedAt | string | ISO 일시 |
+
+## 24. `projectLogHistory` — 일지 변경 이력
+
+문서 ID: 자동생성 (add) · 필드: `logId` `changedBy` `changedAt` `changes[{ field, label, before, after }]` (최초 작성은 `field: '_create'`)
+
+## 25. `projectLogImages` — 일지 이미지
+
+문서 ID: `logId` · 필드: `images`(Base64 배열) `updatedAt` — 문서 1MB 제한 주의
+
+## 26. `projectLogComments` — 일지 댓글
+
+문서 ID: 자동생성 · 필드: `id` `logId` `writer` `writerId` `content`(500자 이하) `mentions[{ id, name }]` `createdAt`
+
+## 27. `projectLogDeleted` — 삭제된 일지
+
+문서 ID: `del_{logId}_{timestamp}` · `projectLogs` 문서 + `deletedAt` `deletedBy`
+
+## 28. `projectLogTasks` — 내부업무 테스크 목록
+
+문서 ID: 자동생성 · 필드: `id` `client`(내부업무 프로젝트명) `name`(테스크명) `createdAt` — 일지 없이 미리 등록한 테스크
+
+## 29. `projectGoals` — 광고주·브랜드 목표
+
+문서 2종이 한 컬렉션에 있다.
+- 연간 광고주 KPI: `id` `seller` `brand` `year` `advKpiDesc`(텍스트) `updatedAt` `updatedBy`
+- 월간 목표: 문서 ID `pgmo_{seller}_{brand}_{YYYY-MM}` · `kind: 'monthly'` `seller` `brand` `ym` `value`(매출 목표) `monthKpi`(메모) `advKpiRate`(%) `updatedAt` `updatedBy`
+- 값을 모두 비우면 문서를 삭제해 "미입력"으로 되돌린다
+
+---
+
+## 30. `quickWriteEvents` — 빠른 작성(베타)·이어쓰기 AI 사람별 사용 기록
+
+문서 ID: 자동생성 · 저장: projectlog.js `_plQwLog()` · **관리자 계정은 기록하지 않음** · 조회: 사용현황 '✨ 빠른 작성' 탭
+
+| 필드 | 타입 | 설명 |
+|------|------|------|
+| sessionId | string | 한 번의 빠른 작성(`QW-…`) 또는 이어쓰기 AI(`QWC-…`) 묶음 |
+| event | string | `open` `close`(정리 요청 없이 닫음) `request` `done` `fail` `target`(대상 확인) `split`(블록 분리) `save` `abandon`(정리 후 저장 안 함) · `cont_request` `cont_done` `cont_fail` `cont_abandon`(이어쓰기 AI) · `cont_suggest` `cont_link` `cont_unlink` `cont_skip`(이어쓰기 후보) |
+| userId / userName / bonbu / dept | string | 사용자 |
+| at / date | string | ISO 일시 / `YYYY-MM-DD` |
+| memo / aiResult | string / array | `done`·`cont_done`: 쓴 메모 원문과 AI 정리 결과 (사용자 결정으로 저장) |
+| model / inputTokens / outputTokens / costUsd | string / number | AI를 호출한 이벤트(`done` `fail` `cont_done` `cont_fail`)의 실제 사용량·금액(USD, 단가는 projectlog.js `PL_QW_PRICE`) |
+| items / logCount / editedCount / targetChangedBlocks / durationSec / mode | — | `save`: 저장된 일지 내용·고친 칸·걸린 시간. `mode: 'continue'`면 이어쓰기 AI 저장 |
+| 그 밖 | — | 이벤트별 세부 (`matched` 대상 후보, `error`, `from`/`to`, `logId` 등) |
+
+---
+
+## 31. `userAuth` — 비밀번호 (서버 전용)
+
+문서 ID: 사용자 ID · 필드: `pw`(bcrypt 해시) `failCount` `lockUntil` `updatedAt`
+> Cloud Functions(`verifyLogin` `changeMyPassword` `adminResetPassword` `migratePasswords`)만 읽고 쓴다. **화면 코드에서 접근하지 말 것.**
+
+## 32. `perfReminders` — 성과 미입력 알림 발송 기록 (서버 전용)
+
+문서 ID: 캠페인 ID · 필드: `campaignId` `toUserId` `sentAt`
+> 예약 함수 `remindMissingPerf`(평일 09시)가 종료일이 지났는데 성과입력대기인 CPA 캠페인에 알림을 한 번만 보내기 위한 기록. 캠페인 문서는 건드리지 않는다.
 
 ---
 
@@ -560,7 +732,22 @@ KPI 메뉴에서 사용. 본부·팀 단위 **매출(이익) 목표**를 월별�
 | 16 | `screenStatsDaily` | 일자별 화면 통계 | — | 🆕 |
 | 17 | `filterStatsDaily` | 일자별 필터 통계 | — | 🆕 |
 | 18 | `errorStatsDaily` | 일자별 에러 통계 | — | 🆕 |
-| 19 | `actionStatsDaily` | 일자별 액션 통계 | — | 🆕 |
+| 19 | `actionStatsDaily` | 일자별 액션 통계 | — | 날짜별 합계만 |
+| 6-1 | `deleted_sellers` | 매출처 삭제·이름변경 전 백업 | — | |
+| 7-1 | `deleted_media` | 매체사 삭제·이름변경 전 백업 | — | |
+| 20 | `errorEvents` | 에러 원시 이벤트 | — | 관리자 포함 |
+| 21 | `aiQueries` | AI 챗봇 질의 로그 | — | |
+| 22 | `aiRules` | AI 챗봇 추가 규칙 | — | 서버도 읽음 |
+| 23 | `projectLogs` | 프로젝트 일지 | ✓ | 전역 `PL_LOGS` |
+| 24 | `projectLogHistory` | 일지 변경 이력 | — | |
+| 25 | `projectLogImages` | 일지 이미지 | — | Base64 |
+| 26 | `projectLogComments` | 일지 댓글 | ✓ | |
+| 27 | `projectLogDeleted` | 삭제된 일지 | — | |
+| 28 | `projectLogTasks` | 내부업무 테스크 | ✓ | |
+| 29 | `projectGoals` | 광고주·브랜드 목표(연간·월간) | ✓ | |
+| 30 | `quickWriteEvents` | 빠른 작성·이어쓰기 AI 사람별 기록 | — | 관리자 제외, 메모·AI결과·비용 포함 |
+| 31 | `userAuth` | 비밀번호 해시 | — | 🔒 서버 전용 |
+| 32 | `perfReminders` | 성과 미입력 알림 발송 기록 | — | 🔒 서버 전용 |
 
 ---
 
@@ -575,3 +762,6 @@ KPI 메뉴에서 사용. 본부·팀 단위 **매출(이익) 목표**를 월별�
 7. **`disc`는 대체 단가** — 차감 금액 아님
 8. **`pipeline` 관련 일체 참조·삭제 금지** — 폐기 확정이지만 코드는 캠페인 등록 로직과 얽혀있어 그대로 유지
 9. **신규 화면 추가 시 3곳 등록 필요** — `goScreen()`의 `navIds` / `labels` / 상수 `USAGE_SCREEN_LABELS`
+10. **매체·매출처는 이름이 곧 키** — 캠페인·일지가 이름 문자열로 참조하므로, 이름 변경은 연결된 데이터에 영향을 준다. 외부 서비스와 연동할 때는 이름 대신 대응표(외부 ID)를 쓸 것
+11. **비밀번호는 `userAuth`(서버 전용)** — `users.pw`는 레거시
+12. **projectlog.js는 `_plDb()`로만 Firestore 접근** — 허용 목록 `PL_WRITABLE`에 없는 컬렉션은 에러
