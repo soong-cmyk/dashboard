@@ -5384,12 +5384,20 @@ async function plQwRun() {
 
 // ── 대상 매칭: AI가 뽑은 이름 → 등록된 광고주/브랜드/매체 후보 ──
 function _plQwNorm(s) { return String(s || '').toLowerCase().replace(/[\s·.,()\[\]\-_/'"]/g, ''); }
-function _plQwNameScore(name, q) {
-  const n = _plQwNorm(name);
+// 영문 한 글자를 한글 읽기로 바꾼 비교도 같이 한다 — 등록명 '밀크T'를 메모에 '밀크티'로 쓰는 경우
+// (2026-11-23, 사용자 리포트). 원래 비교에 '추가'로만 쓰므로 기존에 맞던 건 그대로 맞고, 후보는 어차피
+// 사람이 노란 칸에서 확인한다.
+const PL_QW_LATIN_KO = { a: '에이', b: '비', c: '씨', d: '디', e: '이', f: '에프', g: '지', h: '에이치', i: '아이', j: '제이', k: '케이', l: '엘', m: '엠', n: '엔', o: '오', p: '피', q: '큐', r: '알', s: '에스', t: '티', u: '유', v: '브이', w: '더블유', x: '엑스', y: '와이', z: '지' };
+function _plQwLatinKo(s) { return String(s || '').replace(/[a-z]/g, ch => PL_QW_LATIN_KO[ch] || ch); }
+function _plQwNameScoreRaw(n, q) {
   if (!n || !q || q.length < 2) return 0;
   if (n === q) return 3;
   if (n.length >= 2 && (n.includes(q) || q.includes(n))) return 2;
   return 0;
+}
+function _plQwNameScore(name, q) {
+  const n = _plQwNorm(name);
+  return Math.max(_plQwNameScoreRaw(n, q), _plQwNameScoreRaw(_plQwLatinKo(n), _plQwLatinKo(q)));
 }
 function _plQwCandsFor(target) {
   const q = _plQwNorm(target?.text);
@@ -5414,6 +5422,9 @@ function _plQwCandsFor(target) {
     return name ? [{ score: 1, scope: 'internal', seller: name, content: null, label: `내부업무 · ${name}` }] : [];
   }
   // 정확히 같은 이름이 있으면 그것만(부분일치 후보는 접는다) — 같은 점수끼리는 모두 후보로
+  // "천재교과서 밀크티"처럼 광고주명+브랜드명을 같이 쓰면 그 광고주의 브랜드가 맞으므로 '광고주 전반' 후보는 뺀다
+  const brandSellers = new Set(adv.filter(c => c.scope === 'project').map(c => c.seller));
+  for (let i = adv.length - 1; i >= 0; i--) if (adv[i].scope === 'advertiser' && brandSellers.has(adv[i].seller)) adv.splice(i, 1);
   const primary = sortTop(target?.kind === 'media' ? media : adv);
   const list = primary.length ? primary : sortTop(target?.kind === 'media' ? adv : media); // 종류를 잘못 짚은 경우 대비
   if (!list.length) return [];
@@ -5429,7 +5440,7 @@ function _plQwMatchMedias(names) {
   const out = [];
   (names || []).forEach(n => {
     const q = _plQwNorm(n);
-    let hit = MEDIA_DATA.find(m => _plQwNorm(m.company) === q) || MEDIA_DATA.find(m => _plQwNameScore(m.company, q) >= 2);
+    let hit = MEDIA_DATA.find(m => _plQwNameScore(m.company, q) >= 3) || MEDIA_DATA.find(m => _plQwNameScore(m.company, q) >= 2);
     if (hit && !out.includes(hit.company)) out.push(hit.company);
   });
   return out;
