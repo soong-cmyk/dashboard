@@ -5420,7 +5420,13 @@ function _plQwCandsFor(target) {
   const sortTop = arr => arr.sort((a, b) => b.score - a.score).filter((c, i, all) => all.findIndex(x => x.label === c.label) === i).slice(0, 6);
   if (target?.kind === 'internal') {
     const name = (target.text || '').trim();
-    return name ? [{ score: 1, scope: 'internal', seller: name, content: null, label: `내부업무 · ${name}` }] : [];
+    if (!name) return [];
+    // 이미 쓰고 있는 내부업무 프로젝트 이름이 있으면 그 이름으로(같은 일이 이름만 달리 새로 생기지 않게)
+    const existing = [...new Set((typeof PL_LOGS !== 'undefined' ? PL_LOGS : []).filter(l => l.scope === 'internal' && l.seller).map(l => l.seller))]
+      .map(s => ({ s, sc: _plQwNameScore(s, q) })).filter(x => x.sc >= 2).sort((a, b) => b.sc - a.sc).slice(0, 4)
+      .map(x => ({ score: x.sc, scope: 'internal', seller: x.s, content: null, label: `내부업무 · ${x.s}` }));
+    if (existing.length) return existing.some(c => c.score >= 3) ? existing.filter(c => c.score >= 3) : existing;
+    return [{ score: 1, scope: 'internal', seller: name, content: null, label: `내부업무 · ${name} (새 프로젝트)` }];
   }
   // 정확히 같은 이름이 있으면 그것만(부분일치 후보는 접는다) — 같은 점수끼리는 모두 후보로
   // "천재교과서 밀크티"처럼 광고주명+브랜드명을 같이 쓰면 그 광고주의 브랜드가 맞으므로 '광고주 전반' 후보는 뺀다
