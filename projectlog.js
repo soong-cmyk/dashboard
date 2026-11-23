@@ -1693,7 +1693,7 @@ function _plStageRowHtml(ctxKey, a, b, pctHtml) {
       <option value=""${sel === '' ? ' selected' : ''}>단계를 고르면 진척률이 채워져요</option>${opts}
       <option value="manual"${sel === 'manual' ? ' selected' : ''}>직접 입력</option>
     </select>
-    <span class="pl-stage-std">${std} 기준표${it.stageStd ? '' : ' (브랜드 업종)'}</span>
+    <span class="pl-stage-std" title="${it.stageStd ? '직접 바꾼 기준표' : '브랜드 업종으로 자동 선택'}">${std} 기준표</span>
     <button type="button" class="pl-stage-swap" onclick="_plStageSwap('${ctxKey}',${a},${b})">${other} 기준표로</button>
     ${pctHtml || ''}
   </div>`;
@@ -2205,9 +2205,11 @@ ${typeTxtCss}
 .pl-resolve-row{display:flex;align-items:center;justify-content:center;gap:5px;font-size:12px;font-weight:700;cursor:pointer;color:var(--text2);border:1px dashed var(--border2);border-radius:6px;padding:5px 8px;margin-top:5px;}
 .pl-resolve-row.checked{color:var(--red);border-color:var(--red);background:rgba(214,69,69,.08);}
 /* 작성 도우미 — 진척률 단계 선택 / 매체정보 제안 (2026-11-23) */
-.pl-stage-row{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:5px 32px 2px 22px;font-size:11.5px;color:var(--text3);}
+.pl-stage-row{display:flex;align-items:center;flex-wrap:nowrap;gap:6px;margin:5px 32px 2px 22px;font-size:11.5px;color:var(--text3);min-width:0;}
+.pl-stage-row > span,.pl-stage-row > button{white-space:nowrap;flex:0 0 auto;}
 .pl-stage-row .pl-stage-l{font-weight:700;color:var(--text2);}
-.pl-stage-row .pl-stage-sel{width:auto;max-width:330px;flex:0 1 auto;}
+/* select는 남는 폭만 차지하고(최대 240px) 좁으면 더 줄어든다 — 줄바꿈 없이 한 줄 유지(2026-11-23) */
+.pl-stage-row .pl-stage-sel{width:auto;flex:0 1 240px;min-width:90px;max-width:240px;text-overflow:ellipsis;}
 .pl-stage-swap{background:none;border:1px solid var(--border);border-radius:5px;padding:2px 7px;font-size:11px;color:var(--text2);cursor:pointer;}
 .pl-stage-swap:hover{border-color:var(--accent);color:var(--accent);}
 .pl-irow.pl-irow-nopct{grid-template-columns:82px 1fr 24px;}
