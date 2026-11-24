@@ -549,8 +549,8 @@ function _plRenderShell() {
         <button class="btn btn-outline btn-sm" onclick="_plOpenProgressGuide()">📊 진척률 기준 확인</button>
         <a class="btn btn-outline btn-sm" style="text-decoration:none;" href="프로젝트일지_작성가이드_v2.html" target="_blank" rel="noopener">📖 기능 안내</a>
         <button class="btn btn-outline btn-sm" id="pl-btn-xlsx" style="display:none;" onclick="plOpenXlsxImport()">📥 엑셀 업로드</button>
-        <!-- 빠른 작성(베타) 버튼 — 사용자 요청으로 버튼만 숨김(2026-11-24). 기능 코드는 그대로이며 이 줄 주석을 풀면 다시 보임
-        <button class="btn btn-sm pl-qw-open" onclick="plOpenQuickWrite()" title="메모하듯 쓰면 AI가 일지 형식으로 정리해요">✨ 빠른 작성 <span class="pl-qw-beta">베타</span></button> -->
+        <!-- 빠른 작성(베타) 버튼 — 11/23 숨겼다가 2026-11-24 다시 표시(서버 정상 동작 확인) -->
+        <button class="btn btn-sm pl-qw-open" onclick="plOpenQuickWrite()" title="메모하듯 쓰면 AI가 일지 형식으로 정리해요">✨ 빠른 작성 <span class="pl-qw-beta">베타</span></button>
         <button class="btn btn-primary btn-sm" onclick="plOpenWrite()">+ 일지 작성</button>
       </div>
       <div id="pl-tab-content"></div>
