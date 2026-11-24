@@ -16970,6 +16970,124 @@ function _perfProfitRows() {
   return Object.values(byAdv).map(g => ({ ...g, rate: g.amt > 0 ? g.prf / g.amt * 100 : 0 }));
 }
 
+// ══════════════════════════════════════════
+// 성과분석 공통 시각 요소(2026-11-24 화면 개선) — 요약 카드·막대·이익율 구간 배지·분포 그림·툴팁
+// 색: 파란 강조(--accent) 하나 + 상태색(초록·노랑·빨강)은 이익율 구간·1위 표시에만. CSS는 style.css .pf-*
+// ══════════════════════════════════════════
+const _PF_BANDS = [[25, 'pf-hi', '25% 이상'], [15, 'pf-mid', '15~25%'], [5, 'pf-lo', '5~15%'], [-Infinity, 'pf-bad', '5% 미만']];
+const _PF_ND = '<span style="color:var(--text3);">—</span>';
+function _pfBand(r) { return (r == null || !isFinite(r)) ? '' : _PF_BANDS.find(b => r >= b[0])[1]; }
+function _pfPill(r) { return (r == null || !isFinite(r)) ? _PF_ND : `<span class="pf-pill ${_pfBand(r)}">${r.toFixed(1)}%</span>`; }
+function _pfBandLegend() { return `<div class="pf-legend">이익율 구간 ${_PF_BANDS.map(b => `<span class="pf-pill ${b[1]}">${b[2]}</span>`).join('')}</div>`; }
+function _pfBar(v, max, txt) {
+  const w = max > 0 && v ? Math.max(2, Math.min(100, Math.abs(v) / max * 100)) : 0;
+  return `<div class="pf-barcell"><span>${txt}</span><span class="pf-bar"><i class="${v < 0 ? 'neg' : ''}" style="width:${w}%"></i></span></div>`;
+}
+function _pfTiles(items) {
+  return `<div class="pf-tiles">${items.map(t => `<div class="pf-tile"><div class="k">${t.k}</div><div class="v"${t.style ? ` style="${t.style}"` : ''}>${t.v}</div>${t.d ? `<div class="d"${t.title ? ` title="${_escHtml(t.title)}"` : ''}>${t.d}</div>` : ''}</div>`).join('')}</div>`;
+}
+// 가로 막대 순위 — items: [{k, v}], fmt: 값 표시 함수
+function _pfHBars(items, fmt) {
+  if (!items.length) return `<div class="pf-note">데이터 없음</div>`;
+  const max = Math.max(1e-9, ...items.map(x => Math.abs(x.v)));
+  return items.map(x => `<div class="pf-hb"><span class="lb" title="${_escHtml(x.k)}">${_escHtml(x.k)}</span><span class="tr"><i style="width:${Math.max(1, Math.abs(x.v) / max * 100)}%;${x.v < 0 ? 'background:var(--red);' : ''}"></i></span><span class="vl">${fmt(x.v)}</span></div>`).join('');
+}
+// 수익성 요약 카드 — rows: [{amt, prf, rate}]
+function _pfMoneyTiles(rows, label, won) {
+  const A = rows.reduce((s, r) => s + (r.amt || 0), 0), P = rows.reduce((s, r) => s + (r.prf || 0), 0);
+  const R = A > 0 ? P / A * 100 : null;
+  const lo = rows.filter(r => r.amt > 0 && r.rate != null && r.rate < 5).length;
+  const bandName = R == null ? '' : _PF_BANDS.find(b => b[1] === _pfBand(R))[2];
+  return _pfTiles([
+    { k: '매출(실청구)', v: won(A), d: `${label} ${rows.length}곳 · 정산 완료분` },
+    { k: '매출이익', v: won(P), d: '정산탭 값 그대로' },
+    { k: '이익율', v: R == null ? '—' : R.toFixed(1) + '%', d: R == null ? '' : `<span class="pf-pill ${_pfBand(R)}">${bandName}</span>` },
+    { k: '이익율 5% 미만', v: lo + '곳', style: lo ? 'color:var(--red);' : '', d: '표에서 빨간 배지' },
+  ]);
+}
+// 눈금 간격 — 최댓값을 4칸 안팎으로 나누는 깔끔한 단위(1·2·2.5·5 × 10ⁿ)
+function _pfNiceStep(max, n = 4) {
+  if (!(max > 0)) return 1;
+  const raw = max / n, p = Math.pow(10, Math.floor(Math.log10(raw)));
+  return [1, 2, 2.5, 5, 10].map(m => m * p).find(s => s >= raw);
+}
+// 분포 그림: x=매출, y=이익율. 점선=전체 이익율, 빨간 점=5% 미만. 극단값은 -50%~100%에서 잘라 그림
+function _pfScatter(pts, won) {
+  pts = pts.filter(p => p.x > 0 && p.y != null && isFinite(p.y));
+  if (!pts.length) return `<div class="pf-note">데이터 없음</div>`;
+  const W = 460, H = 240, L = 42, R = 14, T = 12, B = 32;
+  const xs = _pfNiceStep(Math.max(...pts.map(p => p.x)));
+  const xmax = Math.ceil(Math.max(...pts.map(p => p.x)) / xs) * xs;
+  const clampY = y => Math.max(-50, Math.min(100, y));
+  const yLo = Math.min(0, ...pts.map(p => clampY(p.y))), yHi = Math.max(10, ...pts.map(p => clampY(p.y)));
+  const ys = _pfNiceStep(yHi - yLo);
+  const ymin = Math.floor(yLo / ys) * ys, ymax = Math.ceil(yHi / ys) * ys;
+  const sx = x => L + x / xmax * (W - L - R), sy = y => T + (ymax - clampY(y)) / (ymax - ymin) * (H - T - B);
+  const tot = pts.reduce((s, p) => s + p.x * p.y / 100, 0) / pts.reduce((s, p) => s + p.x, 0) * 100;
+  let g = '';
+  for (let y = ymin; y <= ymax + 1e-9; y += ys) g += `<line x1="${L}" x2="${W - R}" y1="${sy(y)}" y2="${sy(y)}" stroke="var(--border)" stroke-width="1"/><text x="${L - 6}" y="${sy(y) + 3}" font-size="10" text-anchor="end">${+y.toFixed(1)}%</text>`;
+  for (let x = 0; x <= xmax + 1e-9; x += xs) g += `<text x="${sx(x)}" y="${H - 16}" font-size="10" text-anchor="middle">${x ? won(x) : '0'}</text>`;
+  if (ymin < 0) g += `<line x1="${L}" x2="${W - R}" y1="${sy(0)}" y2="${sy(0)}" stroke="var(--border2)" stroke-width="1"/>`;
+  g += `<line x1="${L}" x2="${W - R}" y1="${sy(tot)}" y2="${sy(tot)}" stroke="var(--text3)" stroke-width="1" stroke-dasharray="4 3"/><text x="${W - R}" y="${sy(tot) - 4}" font-size="10" text-anchor="end">전체 ${tot.toFixed(1)}%</text>`;
+  g += `<text x="${(L + W - R) / 2}" y="${H - 2}" font-size="10" text-anchor="middle">매출 →</text>`;
+  const labeled = new Set([...pts].sort((a, b) => b.x - a.x).slice(0, 3).map(p => p.k));
+  pts.forEach(p => {
+    const cx = sx(p.x).toFixed(1), cy = sy(p.y).toFixed(1), c = p.y < 5 ? 'var(--red)' : 'var(--accent)';
+    const tip = `<b>${_escHtml(p.k)}</b><br>매출 ${won(p.x)} · 이익율 ${p.y.toFixed(1)}%`;
+    g += `<circle cx="${cx}" cy="${cy}" r="5" fill="${c}" fill-opacity=".85" stroke="var(--surface)" stroke-width="2"/>`
+      + `<circle cx="${cx}" cy="${cy}" r="11" fill="transparent" data-pftip="${_escHtml(tip)}"/>`;
+    if (labeled.has(p.k)) {
+      const right = sx(p.x) > W - 110;
+      g += `<text x="${(+cx + (right ? -9 : 9)).toFixed(1)}" y="${(+cy + 4).toFixed(1)}" font-size="10.5" text-anchor="${right ? 'end' : 'start'}">${_escHtml(p.k.length > 10 ? p.k.slice(0, 10) + '…' : p.k)}</text>`;
+    }
+  });
+  return `<svg class="pf-svg" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="매출 규모와 이익율 분포">${g}</svg>`
+    + `<div class="pf-note">오른쪽 아래 = 매출은 큰데 남는 게 적은 곳. 빨간 점 = 이익율 5% 미만. 점에 마우스를 올리면 이름이 나와요.</div>`;
+}
+// data-pftip 속성 요소에 툴팁 — 컨테이너 단위 위임(다시 그려도 한 번만 걸림)
+function _pfBindTips(container) {
+  if (!container || container.dataset.pfTips === '1') return;
+  container.dataset.pfTips = '1';
+  let tip = document.getElementById('pf-tip');
+  if (!tip) { tip = document.createElement('div'); tip.id = 'pf-tip'; tip.className = 'pf-tip'; tip.style.display = 'none'; document.body.appendChild(tip); }
+  container.addEventListener('mousemove', e => {
+    const t = e.target.closest && e.target.closest('[data-pftip]');
+    if (!t) { tip.style.display = 'none'; return; }
+    tip.innerHTML = t.getAttribute('data-pftip');
+    tip.style.display = 'block';
+    tip.style.left = Math.min(e.clientX + 12, window.innerWidth - 250) + 'px';
+    tip.style.top = (e.clientY + 14) + 'px';
+  });
+  container.addEventListener('mouseleave', () => { tip.style.display = 'none'; });
+}
+// 표 헤더(정렬 화살표) — cols: [{key,label,l?}], sort: {key,dir}, fn: 정렬 함수 이름
+function _pfTh(cols, sort, fn) {
+  return cols.map(c => {
+    const on = sort.key === c.key;
+    return `<th class="${c.l ? 'l ' : ''}${on ? 'on' : ''}" onclick="${fn}('${c.key}')">${c.label}${on ? (sort.dir < 0 ? ' ▼' : ' ▲') : ''}</th>`;
+  }).join('');
+}
+// 매트릭스 요약 카드 — cells: [{label, avg, count}] (평균 CTR = 지금 매트릭스와 같은 단순 평균)
+// 'CTR 가장 높은 칸'은 1건짜리 우연을 피하려고 2건 이상인 칸 중에서 고름(없으면 전체에서)
+function _pfMatrixTiles(data, cells, cellName) {
+  const avg = data.length ? data.reduce((s, c) => s + (parseFloat(c.ctr) || 0), 0) / data.length : null;
+  const ok = cells.filter(x => x.count >= 2);
+  const pool = ok.length ? ok : cells;
+  const best = pool.length ? pool.reduce((a, b) => b.avg > a.avg ? b : a) : null;
+  const most = cells.length ? cells.reduce((a, b) => b.count > a.count ? b : a) : null;
+  return _pfTiles([
+    { k: '캠페인', v: data.length.toLocaleString() + '건', d: 'CTR 입력된 건' },
+    { k: '평균 CTR', v: avg == null ? '—' : avg.toFixed(2) + '%', d: '캠페인 CTR 단순 평균' },
+    { k: `CTR 가장 높은 ${cellName}`, v: best ? best.avg.toFixed(2) + '%' : '—', d: best ? `${_escHtml(best.label)} · ${best.count}건` : '', title: best ? best.label : '' },
+    { k: `가장 많이 집행한 ${cellName}`, v: most ? most.count + '건' : '—', d: most ? `${_escHtml(most.label)} · CTR ${most.avg.toFixed(2)}%` : '', title: most ? most.label : '' },
+  ]);
+}
+// 매트릭스 칸 색 — 파란 농도(최대 0.55), 진한 칸은 흰 글씨
+function _pfHeat(avg, maxCtr) {
+  const a = Math.max(0.06, avg / maxCtr * 0.55);
+  return `background:rgba(59,91,219,${a.toFixed(2)});${a > 0.38 ? 'color:#fff;' : ''}`;
+}
+
 function renderPerfProfit() {
   const container = document.getElementById('perf-view-profit');
   if (!container) return;
@@ -16980,40 +17098,38 @@ function renderPerfProfit() {
   rows.sort((a, b) => s.key === 'adv' ? s.dir * a.adv.localeCompare(b.adv, 'ko') : s.dir * (a[s.key] - b[s.key]));
   _perfProfitRowsShown = rows;
 
-  const T = rows.reduce((t, r) => { t.gross += r.gross; t.amt += r.amt; t.prf += r.prf; return t; }, { gross: 0, amt: 0, prf: 0 });
-  const Trate = T.amt > 0 ? T.prf / T.amt * 100 : 0;
-  const won = v => v == null ? '—' : v >= 1e8 ? (v / 1e8).toFixed(2).replace(/\.?0+$/, '') + '억' : v >= 1e4 ? Math.round(v / 1e4).toLocaleString() + '만' : Math.round(v).toLocaleString();
-  const rateCol = v => v >= 0 ? '#1f8a4c' : '#c0392b';
+  const won = _perfMPWon;
+  const byPrf = [...rows].sort((a, b) => b.prf - a.prf);
+  const P = rows.reduce((t, r) => t + r.prf, 0);
+  const top3 = P > 0 ? byPrf.slice(0, 3).reduce((t, r) => t + r.prf, 0) / P * 100 : null;
+  const maxP = Math.max(1, ...rows.map(r => Math.abs(r.prf)));
   const COLS = [
-    { key: 'adv', label: '매출처', align: 'left' },
-    { key: 'n', label: '캠페인수', align: 'right' },
-    { key: 'gross', label: '취급고', align: 'right' },
-    { key: 'amt', label: '매출(실청구)', align: 'right' },
-    { key: 'prf', label: '매출이익', align: 'right' },
-    { key: 'rate', label: '이익율', align: 'right' },
+    { key: 'adv', label: '매출처', l: true }, { key: 'n', label: '캠페인수' }, { key: 'gross', label: '취급고' },
+    { key: 'amt', label: '매출(실청구)' }, { key: 'prf', label: '매출이익' }, { key: 'rate', label: '이익율' },
   ];
-  const th = COLS.map(c => {
-    const arrow = s.key === c.key ? (s.dir < 0 ? ' ▼' : ' ▲') : '';
-    return `<th style="padding:7px 9px;text-align:${c.align};color:var(--text2);cursor:pointer;white-space:nowrap;border-bottom:2px solid var(--border);" onclick="perfProfitSort('${c.key}')">${c.label}${arrow}</th>`;
-  }).join('');
-  const body = rows.map((r, i) => `<tr style="border-bottom:1px solid var(--border);cursor:pointer;" onclick="perfProfitToggle(${i})">
-    <td style="padding:6px 9px;font-weight:600;"><span class="perf-pf-arrow" data-i="${i}" style="color:var(--text3);">▶</span> ${_escHtml(r.adv)}</td>
-    <td style="padding:6px 9px;text-align:right;color:var(--text2);">${r.n}</td>
-    <td style="padding:6px 9px;text-align:right;">${won(r.gross)}</td>
-    <td style="padding:6px 9px;text-align:right;">${won(r.amt)}</td>
-    <td style="padding:6px 9px;text-align:right;font-weight:700;">${won(r.prf)}</td>
-    <td style="padding:6px 9px;text-align:right;font-weight:700;color:${rateCol(r.rate)};">${r.rate.toFixed(1)}%</td>
+  const body = rows.map((r, i) => `<tr class="pf-row" onclick="perfProfitToggle(${i})">
+    <td class="l"><span class="perf-pf-arrow" data-i="${i}" style="color:var(--text3);">▶</span> <span class="pf-name">${_escHtml(r.adv)}</span></td>
+    <td style="color:var(--text2);">${r.n}</td>
+    <td style="color:var(--text2);">${won(r.gross)}</td>
+    <td>${won(r.amt)}</td>
+    <td>${_pfBar(r.prf, maxP, '<b>' + won(r.prf) + '</b>')}</td>
+    <td>${r.amt > 0 ? _pfPill(r.rate) : _PF_ND}</td>
   </tr>
-  <tr data-profit-detail="${i}" style="display:none;"><td colspan="6" style="padding:0 9px 6px 24px;background:var(--surface2);"></td></tr>`).join('');
+  <tr data-profit-detail="${i}" style="display:none;"><td colspan="6" style="padding:0 9px 6px 24px;background:var(--surface2);text-align:left;white-space:normal;"></td></tr>`).join('');
   container.innerHTML = `
-    <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:14px;">
-      <span style="font-size:11.5px;color:var(--text3);">정산 완료분 · 집행월 기준 · 이익율 = 매출이익 ÷ 매출(가중). 헤더 클릭으로 정렬.</span>
-      <div style="margin-left:auto;display:flex;align-items:center;gap:14px;">
-        <span style="font-size:13px;">매출처 <b>${rows.length}</b> · 매출 <b>${won(T.amt)}</b> · 매출이익 <b>${won(T.prf)}</b> · 이익율 <b style="color:${rateCol(Trate)};">${Trate.toFixed(1)}%</b></span>
-        <button class="btn btn-outline btn-sm" onclick="perfProfitExcel()">⬇ 엑셀</button>
-      </div>
+    ${_pfMoneyTiles(rows, '매출처', won)}
+    <div class="pf-two">
+      <div class="pf-box"><h3>매출이익 상위 8곳</h3>${_pfHBars(byPrf.slice(0, 8).map(r => ({ k: r.adv, v: r.prf })), won)}
+        ${top3 != null ? `<div class="pf-note" style="margin-top:6px;">상위 3곳이 전체 매출이익의 <b>${top3.toFixed(0)}%</b></div>` : ''}</div>
+      <div class="pf-box"><h3>매출 규모 × 이익율</h3>${_pfScatter(rows.map(r => ({ k: r.adv, x: r.amt, y: r.amt > 0 ? r.rate : null })), won)}</div>
     </div>
-    <table style="width:100%;border-collapse:collapse;font-size:12px;"><thead><tr>${th}</tr></thead><tbody>${body}</tbody></table>`;
+    <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:8px;">
+      ${_pfBandLegend()}
+      <button class="btn btn-outline btn-sm" style="margin-left:auto;" onclick="perfProfitExcel()">⬇ 엑셀</button>
+    </div>
+    <div style="overflow-x:auto;"><table class="pf-tbl"><thead><tr>${_pfTh(COLS, s, 'perfProfitSort')}</tr></thead><tbody>${body}</tbody></table></div>
+    <div class="pf-note" style="margin-top:10px;">정산 완료분 · 집행월 기준 · 이익율 = 매출이익 ÷ 매출(가중). 헤더 클릭으로 정렬, 행을 누르면 브랜드별·월별로 펼쳐집니다.</div>`;
+  _pfBindTips(container);
 }
 
 function perfProfitSort(key) {
@@ -17131,66 +17247,69 @@ function renderPerfMediaProfit() {
 
   const T = _perfMPAgg(camps, () => 'T')[0];
   const won = _perfMPWon;
-  const nd  = '<span style="color:var(--text3);">—</span>';
-  const rateCol = v => v >= 0 ? '#1f8a4c' : '#c0392b';
-  const rateTxt = v => v == null ? nd : `<span style="color:${rateCol(v)};">${v.toFixed(1)}%</span>`;
+  const nd  = _PF_ND;
+  const maxP = Math.max(1, ...rows.map(r => Math.abs(r.prf)));
+  const maxC = Math.max(0.01, ...rows.map(r => r.ctr || 0));
   const COLS = [
-    { key: 'key',    label: '매체사',        align: 'left'  },
-    { key: 'n',      label: '캠페인수',      align: 'right' },
-    { key: 'gross',  label: '취급고',        align: 'right' },
-    { key: 'amt',    label: '매출(실청구)',  align: 'right' },
-    { key: 'buy',    label: '매입액',        align: 'right' },
-    { key: 'fee',    label: '대행수수료',    align: 'right' },
-    { key: 'prf',    label: '매출이익',      align: 'right' },
-    { key: 'rate',   label: '이익율',        align: 'right' },
-    { key: 'sent',   label: '실발송(문자)',  align: 'right' },
-    { key: 'ctr',    label: 'CTR(문자)',     align: 'right' },
-    { key: 'per10k', label: '1만건당 이익',  align: 'right' },
+    { key: 'key',    label: '매체사', l: true },
+    { key: 'n',      label: '캠페인수' },
+    { key: 'gross',  label: '취급고' },
+    { key: 'amt',    label: '매출(실청구)' },
+    { key: 'buy',    label: '매입액' },
+    { key: 'fee',    label: '대행수수료' },
+    { key: 'prf',    label: '매출이익' },
+    { key: 'rate',   label: '이익율' },
+    { key: 'sent',   label: '실발송(문자)' },
+    { key: 'ctr',    label: 'CTR(문자)' },
+    { key: 'per10k', label: '1만건당 이익' },
   ];
-  const th = COLS.map(c => {
-    const arrow = s.key === c.key ? (s.dir < 0 ? ' ▼' : ' ▲') : '';
-    return `<th style="padding:7px 9px;text-align:${c.align};color:var(--text2);cursor:pointer;white-space:nowrap;border-bottom:2px solid var(--border);" onclick="perfMPSort('${c.key}')">${c.label}${arrow}</th>`;
-  }).join('');
-  const td = 'padding:6px 9px;text-align:right;';
-  const body = rows.map((r, i) => `<tr style="border-bottom:1px solid var(--border);cursor:pointer;" onclick="perfMPToggle(${i})">
-    <td style="padding:6px 9px;font-weight:600;white-space:nowrap;"><span class="perf-mp-arrow" data-i="${i}" style="color:var(--text3);">▶</span> ${_escHtml(r.key)}</td>
-    <td style="${td}color:var(--text2);">${r.n}</td>
-    <td style="${td}color:var(--text2);">${won(r.gross)}</td>
-    <td style="${td}">${won(r.amt)}</td>
-    <td style="${td}">${won(r.buy)}</td>
-    <td style="${td}color:var(--text2);">${won(r.fee)}</td>
-    <td style="${td}font-weight:700;">${won(r.prf)}</td>
-    <td style="${td}font-weight:700;">${rateTxt(r.rate)}</td>
-    <td style="${td}">${r.sent > 0 ? Math.round(r.sent).toLocaleString() : nd}</td>
-    <td style="${td}">${r.ctr == null ? nd : r.ctr.toFixed(2) + '%'}</td>
-    <td style="${td}font-weight:700;">${r.per10k == null ? nd : Math.round(r.per10k).toLocaleString() + '원'}</td>
+  const body = rows.map((r, i) => `<tr class="pf-row" onclick="perfMPToggle(${i})">
+    <td class="l"><span class="perf-mp-arrow" data-i="${i}" style="color:var(--text3);">▶</span> <span class="pf-name">${_escHtml(r.key)}</span></td>
+    <td style="color:var(--text2);">${r.n}</td>
+    <td style="color:var(--text2);">${won(r.gross)}</td>
+    <td>${won(r.amt)}</td>
+    <td style="color:var(--text2);">${won(r.buy)}</td>
+    <td style="color:var(--text2);">${won(r.fee)}</td>
+    <td>${_pfBar(r.prf, maxP, '<b>' + won(r.prf) + '</b>')}</td>
+    <td>${_pfPill(r.rate)}</td>
+    <td style="color:var(--text2);">${r.sent > 0 ? Math.round(r.sent).toLocaleString() : nd}</td>
+    <td>${r.ctr == null ? nd : _pfBar(r.ctr, maxC, r.ctr.toFixed(2) + '%')}</td>
+    <td><b>${r.per10k == null ? nd : Math.round(r.per10k).toLocaleString() + '원'}</b></td>
   </tr>
-  <tr data-mp-detail="${i}" style="display:none;"><td colspan="${COLS.length}" style="padding:0 9px 6px 24px;background:var(--surface2);"></td></tr>`).join('');
-  const foot = `<tr style="border-top:2px solid var(--border);background:var(--surface2);font-weight:700;">
-    <td style="padding:7px 9px;">합계</td>
-    <td style="${td}">${T.n}</td>
-    <td style="${td}">${won(T.gross)}</td>
-    <td style="${td}">${won(T.amt)}</td>
-    <td style="${td}">${won(T.buy)}</td>
-    <td style="${td}">${won(T.fee)}</td>
-    <td style="${td}">${won(T.prf)}</td>
-    <td style="${td}">${rateTxt(T.rate)}</td>
-    <td style="${td}">${T.sent > 0 ? Math.round(T.sent).toLocaleString() : nd}</td>
-    <td style="${td}">${T.ctr == null ? nd : T.ctr.toFixed(2) + '%'}</td>
-    <td style="${td}">${T.per10k == null ? nd : Math.round(T.per10k).toLocaleString() + '원'}</td>
+  <tr data-mp-detail="${i}" style="display:none;"><td colspan="${COLS.length}" style="padding:0 9px 6px 24px;background:var(--surface2);text-align:left;white-space:normal;"></td></tr>`).join('');
+  const foot = `<tr class="pf-foot">
+    <td class="l">합계</td>
+    <td>${T.n}</td>
+    <td>${won(T.gross)}</td>
+    <td>${won(T.amt)}</td>
+    <td>${won(T.buy)}</td>
+    <td>${won(T.fee)}</td>
+    <td>${won(T.prf)}</td>
+    <td>${_pfPill(T.rate)}</td>
+    <td>${T.sent > 0 ? Math.round(T.sent).toLocaleString() : nd}</td>
+    <td>${T.ctr == null ? nd : T.ctr.toFixed(2) + '%'}</td>
+    <td>${T.per10k == null ? nd : Math.round(T.per10k).toLocaleString() + '원'}</td>
   </tr>`;
+  const p10 = rows.filter(r => r.per10k != null).sort((a, b) => b.per10k - a.per10k).slice(0, 8);
 
   container.innerHTML = `
+    <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:12px;">${prodSel}</div>
+    ${_pfMoneyTiles(rows, '매체사', won)}
+    <div class="pf-two">
+      <div class="pf-box"><h3>매출 규모 × 이익율</h3>${_pfScatter(rows.map(r => ({ k: r.key, x: r.amt, y: r.rate })), won)}</div>
+      <div class="pf-box"><h3>1만 건 보낼 때 남는 돈 (문자)</h3>${_pfHBars(p10.map(r => ({ k: r.key, v: r.per10k })), v => Math.round(v).toLocaleString() + '원')}
+        <div class="pf-note" style="margin-top:6px;">= 매출이익 ÷ 실발송 × 1만. 단가가 달라도 매체끼리 바로 비교됩니다.</div></div>
+    </div>
     <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:8px;">
-      ${prodSel}
-      <span style="font-size:13px;">매체사 <b>${rows.length}</b> · 매출 <b>${won(T.amt)}</b> · 매출이익 <b>${won(T.prf)}</b> · 이익율 <b>${rateTxt(T.rate)}</b></span>
+      ${_pfBandLegend()}
       <button class="btn btn-outline btn-sm" style="margin-left:auto;" onclick="perfMPExcel()">⬇ 엑셀</button>
     </div>
-    <div style="font-size:11.5px;color:var(--text3);margin-bottom:12px;line-height:1.6;">
-      정산 완료분 · 집행월 기준(정산탭은 DA·IPTV·CPA·CPS를 정산월로 보므로 월별 숫자가 다를 수 있음) · 이익율 = 매출이익 ÷ 매출(가중) · 헤더 클릭으로 정렬.<br>
+    <div style="overflow-x:auto;"><table class="pf-tbl"><thead><tr>${_pfTh(COLS, s, 'perfMPSort')}</tr></thead><tbody>${body}${foot}</tbody></table></div>
+    <div class="pf-note" style="margin-top:10px;">
+      정산 완료분 · 집행월 기준(정산탭은 DA·IPTV·CPA·CPS를 정산월로 보므로 월별 숫자가 다를 수 있음) · 이익율 = 매출이익 ÷ 매출(가중) · 헤더 클릭으로 정렬, 행을 누르면 카테고리별·월별로 펼쳐집니다.<br>
       매출이익은 정산탭 값 그대로(수동입력 포함)라 매출 − 매입 − 대행수수료와 다를 수 있음. 실발송·CTR·1만건당 이익은 문자 발송 상품만(DA·IPTV·CPA·CPS·퍼미션콜 제외).
-    </div>
-    <div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:12px;"><thead><tr>${th}</tr></thead><tbody>${body}${foot}</tbody></table></div>`;
+    </div>`;
+  _pfBindTips(container);
 }
 
 function perfMPSort(key) {
@@ -17347,53 +17466,59 @@ function renderPerfMediaRank() {
   });
 
   const won = v => v == null ? '—' : v >= 1e8 ? (v / 1e8).toFixed(2).replace(/\.?0+$/, '') + '억' : v >= 1e4 ? Math.round(v / 1e4).toLocaleString() + '만' : Math.round(v).toLocaleString();
-  const num = v => v == null ? '<span style="color:var(--text3);">—</span>' : Math.round(v).toLocaleString();
-  const pct = v => v == null ? '<span style="color:var(--text3);">—</span>' : v.toFixed(2) + '%';
-  const tr = (media, best) => media === best ? '🏆 ' : '';
+  const num = v => v == null ? _PF_ND : Math.round(v).toLocaleString();
+  const pct = v => v == null ? _PF_ND : v.toFixed(2) + '%';
+  const one = (media, best) => media === best ? '<span class="pf-best">1위</span>' : '';
 
   const catOptions = `<option value="">전체 카테고리</option>` + cats.map(c => `<option value="${_escHtml(c)}"${c === cat ? ' selected' : ''}>${_escHtml(c)}</option>`).join('');
   const COLS = [
-    { key: 'media', label: '매체', align: 'left' }, { key: 'n', label: '캠페인수', align: 'right' },
-    { key: 'gross', label: '취급고', align: 'right' }, { key: 'reach', label: grp.reach, align: 'right' },
-    { key: 'clicks', label: '클릭', align: 'right' }, { key: 'ctr', label: 'CTR', align: 'right' },
-    { key: 'conv', label: 'DB·전환', align: 'right' }, { key: 'cvr', label: '전환율', align: 'right' },
-    { key: 'cpa', label: 'CPA', align: 'right' },
+    { key: 'media', label: '매체', l: true }, { key: 'n', label: '캠페인수' },
+    { key: 'gross', label: '취급고' }, { key: 'reach', label: grp.reach },
+    { key: 'clicks', label: '클릭' }, { key: 'ctr', label: 'CTR' },
+    { key: 'conv', label: 'DB·전환' }, { key: 'cvr', label: '전환율' },
+    { key: 'cpa', label: 'CPA' },
   ];
-  const th = COLS.map(c => {
-    const arrow = s.key === c.key ? (s.dir < 0 ? ' ▼' : ' ▲') : '';
-    return `<th style="padding:7px 9px;text-align:${c.align};color:var(--text2);cursor:pointer;white-space:nowrap;border-bottom:2px solid var(--border);" onclick="perfMRSort('${c.key}')">${c.label}${arrow}</th>`;
-  }).join('');
-  const hi = (media, best) => media === best ? 'color:#1f8a4c;' : '';
   _perfMRRowsShown = rows;
-  const body = rows.map((r, i) => `<tr style="border-bottom:1px solid var(--border);cursor:pointer;" onclick="perfMRToggle(${i})">
-    <td style="padding:6px 9px;font-weight:600;"><span class="perf-mr-arrow" data-i="${i}" style="color:var(--text3);">▶</span> ${_escHtml(r.media)}</td>
-    <td style="padding:6px 9px;text-align:right;color:var(--text2);">${r.n}</td>
-    <td style="padding:6px 9px;text-align:right;color:var(--text2);">${won(r.gross)}</td>
-    <td style="padding:6px 9px;text-align:right;">${num(r.reach)}</td>
-    <td style="padding:6px 9px;text-align:right;">${num(r.clicks)}</td>
-    <td style="padding:6px 9px;text-align:right;font-weight:700;${hi(r.media, bCtr)}">${tr(r.media, bCtr)}${pct(r.ctr)}</td>
-    <td style="padding:6px 9px;text-align:right;">${num(r.conv)}</td>
-    <td style="padding:6px 9px;text-align:right;font-weight:700;${hi(r.media, bCvr)}">${tr(r.media, bCvr)}${pct(r.cvr)}</td>
-    <td style="padding:6px 9px;text-align:right;font-weight:700;${hi(r.media, bCpa)}">${r.cpa == null ? '<span style="color:var(--text3);">—</span>' : tr(r.media, bCpa) + Math.round(r.cpa).toLocaleString() + '원'}</td>
+  const maxCtr = Math.max(0.01, ...rows.map(r => r.ctr || 0));
+  const showRank = s.key !== 'media';   // 이름순일 땐 순위 번호가 의미 없어 숨김
+  const body = rows.map((r, i) => `<tr class="pf-row" onclick="perfMRToggle(${i})">
+    <td class="l"><span class="perf-mr-arrow" data-i="${i}" style="color:var(--text3);margin-right:4px;">▶</span>${showRank ? `<span class="pf-rank${i < 3 ? ' r' + (i + 1) : ''}">${i + 1}</span>` : ''}<span class="pf-name">${_escHtml(r.media)}</span></td>
+    <td style="color:var(--text2);">${r.n}</td>
+    <td style="color:var(--text2);">${won(r.gross)}</td>
+    <td style="color:var(--text2);">${num(r.reach)}</td>
+    <td>${num(r.clicks)}</td>
+    <td>${r.ctr == null ? _PF_ND : _pfBar(r.ctr, maxCtr, one(r.media, bCtr) + '<b>' + pct(r.ctr) + '</b>')}</td>
+    <td>${num(r.conv)}</td>
+    <td>${one(r.media, bCvr)}<b>${pct(r.cvr)}</b></td>
+    <td>${r.cpa == null ? _PF_ND : one(r.media, bCpa) + '<b>' + Math.round(r.cpa).toLocaleString() + '원</b>'}</td>
   </tr>
-  <tr data-mr-detail="${i}" style="display:none;"><td colspan="9" style="padding:0 9px 6px 24px;background:var(--surface2);"></td></tr>`).join('');
+  <tr data-mr-detail="${i}" style="display:none;"><td colspan="9" style="padding:0 9px 6px 24px;background:var(--surface2);text-align:left;white-space:normal;"></td></tr>`).join('');
 
-  const rec = [];
-  if (bCtr) rec.push(`CTR 최고 <b>${_escHtml(bCtr)}</b>`);
-  if (bCvr) rec.push(`전환율 최고 <b>${_escHtml(bCvr)}</b>`);
-  if (bCpa) rec.push(`CPA 최저 <b>${_escHtml(bCpa)}</b>`);
+  // 위쪽 1위 카드 — 평균은 표와 같은 방식(두 값이 다 입력된 캠페인끼리 가중)
+  const sum = k => rows.reduce((t, r) => t + r[k], 0);
+  const avgCtr = sum('ctrReach') > 0 ? sum('ctrClicks') / sum('ctrReach') * 100 : null;
+  const avgCvr = sum('cvrReach') > 0 ? sum('cvrConv') / sum('cvrReach') * 100 : null;
+  const avgCpa = sum('cpaConv') > 0 ? sum('cpaGross') / sum('cpaConv') : null;
+  const rowOf = m => rows.find(r => r.media === m);
+  const card = (k, m, val, cmp) => `<div class="pf-bc"><span class="k">${k}</span><span class="m" title="${_escHtml(m || '')}">${m ? _escHtml(m) : '—'}</span><span class="v">${m ? val + (cmp ? ' · ' + cmp : '') : '비교할 데이터 없음'}</span></div>`;
+  const times = (v, a) => a > 0 ? `평균 ${a.toFixed(2)}%의 ${(v / a).toFixed(1)}배` : '';
+  const cards = `<div class="pf-bests">
+    ${card('CTR 최고', bCtr, bCtr ? `<b>${rowOf(bCtr).ctr.toFixed(2)}%</b>` : '', bCtr && avgCtr ? times(rowOf(bCtr).ctr, avgCtr) : '')}
+    ${card('전환율 최고', bCvr, bCvr ? `<b>${rowOf(bCvr).cvr.toFixed(2)}%</b>` : '', bCvr && avgCvr ? times(rowOf(bCvr).cvr, avgCvr) : '')}
+    ${card('CPA 최저', bCpa, bCpa ? `<b>${Math.round(rowOf(bCpa).cpa).toLocaleString()}원</b>` : '', bCpa && avgCpa ? `평균 ${Math.round(avgCpa).toLocaleString()}원보다 ${Math.max(0, Math.round((1 - rowOf(bCpa).cpa / avgCpa) * 100))}% 저렴` : '')}
+  </div>`;
 
   container.innerHTML = `
-    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px;">
+    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
       ${grpBar}
       <span style="font-size:12px;font-weight:600;margin-left:8px;">카테고리</span>
       <select class="form-sel" style="width:170px;" onchange="_perfMRCat=this.value;renderPerfMediaRank()">${catOptions}</select>
-      ${rec.length ? `<span style="font-size:12px;color:var(--text2);">🏆 ${rec.join(' · ')}</span>` : ''}
     </div>
-    <div style="font-size:11px;color:var(--text3);margin-bottom:12px;">
-      CTR = 클릭÷${grp.reach} · 전환율 = DB·전환÷${grp.reach} · CPA = 취급고÷DB·전환 — 각 비율은 두 값이 모두 입력된 캠페인끼리만 계산(가중). 🏆는 선택한 상품군 안에서만 비교. 헤더 클릭 정렬.
-    </div>
-    <table style="width:100%;border-collapse:collapse;font-size:12px;"><thead><tr>${th}</tr></thead><tbody>${body}</tbody></table>`;
+    ${cards}
+    <div style="overflow-x:auto;"><table class="pf-tbl"><thead><tr>${_pfTh(COLS, s, 'perfMRSort')}</tr></thead><tbody>${body}</tbody></table></div>
+    <div class="pf-note" style="margin-top:10px;">
+      CTR = 클릭÷${grp.reach} · 전환율 = DB·전환÷${grp.reach} · CPA = 취급고÷DB·전환 — 각 비율은 두 값이 모두 입력된 캠페인끼리만 계산(가중). 1위 표시는 선택한 상품군·카테고리 안에서만 비교. 헤더 클릭으로 정렬, 행을 누르면 캠페인 목록이 펼쳐집니다.
+    </div>`;
 }
 
 function perfMRSort(key) {
@@ -17569,7 +17694,7 @@ function renderPerfMatrix() {
   const thCorner = thS + 'position:sticky;top:0;left:0;z-index:3;';
   const thHead   = thS + 'position:sticky;top:0;z-index:2;';
   const thFirst  = thS + 'position:sticky;left:0;z-index:1;font-weight:600;color:var(--text1);';
-  const thAvgS   = 'padding:6px 14px;font-size:11px;font-weight:700;background:#eef2ff;border:1px solid var(--border);white-space:nowrap;';
+  const thAvgS   = 'padding:6px 14px;font-size:11px;font-weight:700;background:var(--accent-light);border:1px solid var(--border);white-space:nowrap;';
 
   // 열별 가중 평균
   const colAvg = {};
@@ -17598,8 +17723,9 @@ function renderPerfMatrix() {
       + `</div>`
     : '';
 
+  const _cells = Object.entries(agg).filter(([, v]) => v.count).map(([k, v]) => ({ label: k.replace('||', ' × '), avg: v.ctrSum / v.count, count: v.count }));
   container.style.overflowX = '';
-  let html = `${legendHtml}<div style="display:flex;gap:16px;align-items:flex-start;">
+  let html = `${_pfMatrixTiles(data, _cells, '칸')}${legendHtml}<div style="display:flex;gap:16px;align-items:flex-start;">
     <div style="min-width:0;overflow:auto;max-height:70vh;">
       <table style="border-collapse:collapse;font-size:12px;width:max-content;">
         <thead>
@@ -17628,11 +17754,11 @@ function renderPerfMatrix() {
         html += `<td style="padding:9px 14px;text-align:center;border:1px solid var(--border);color:var(--text3);">—</td>`;
       } else {
         const avg = cell.ctrSum / cell.count;
-        const bg  = `rgba(34,197,94,${(avg / maxCtr * 0.55).toFixed(2)})`;
+        const heat = _pfHeat(avg, maxCtr);
         const dataAttr = isAdv
           ? `data-adv="${_escHtml(col)}" data-med="${_escHtml(med)}"`
           : `data-cat="${_escHtml(col)}" data-med="${_escHtml(med)}"`;
-        html += `<td style="padding:9px 14px;text-align:center;border:1px solid var(--border);background:${bg};font-weight:700;cursor:pointer;"
+        html += `<td style="padding:9px 14px;text-align:center;border:1px solid var(--border);${heat}font-weight:700;cursor:pointer;"
           ${dataAttr}
           data-ctr="${avg.toFixed(2)}" data-count="${cell.count}"
           data-clicks="${Math.round(cell.clicks)}" data-actual="${Math.round(cell.actual)}"
@@ -17798,7 +17924,7 @@ function renderPerfTimeMatrix() {
   const thCorner = thS + 'position:sticky;top:0;left:0;z-index:3;';
   const thHead   = thS + 'position:sticky;top:0;z-index:2;';
   const thFirst  = thS + 'position:sticky;left:0;z-index:1;font-weight:600;color:var(--text1);';
-  const thAvgS   = 'padding:6px 14px;font-size:11px;font-weight:700;background:#eef2ff;border:1px solid var(--border);white-space:nowrap;';
+  const thAvgS   = 'padding:6px 14px;font-size:11px;font-weight:700;background:var(--accent-light);border:1px solid var(--border);white-space:nowrap;';
 
   // 열별 가중 평균
   const colAvg = {};
@@ -17824,7 +17950,8 @@ function renderPerfTimeMatrix() {
     : '';
 
   container.style.overflowX = '';
-  let html = `${hint}${legendHtml}<div style="display:flex;gap:16px;align-items:flex-start;">
+  const _cells = Object.entries(agg).filter(([, v]) => v.count).map(([k, v]) => ({ label: k.replace('||', '시 × '), avg: v.ctrSum / v.count, count: v.count }));
+  let html = `${_pfMatrixTiles(data, _cells, '칸')}${hint}${legendHtml}<div style="display:flex;gap:16px;align-items:flex-start;">
     <div style="min-width:0;overflow:auto;max-height:70vh;">
       <table style="border-collapse:collapse;font-size:12px;width:max-content;">
         <thead>
@@ -17853,11 +17980,11 @@ function renderPerfTimeMatrix() {
         html += `<td style="padding:9px 14px;text-align:center;border:1px solid var(--border);color:var(--text3);">—</td>`;
       } else {
         const avg = cell.ctrSum / cell.count;
-        const bg  = `rgba(34,197,94,${(avg / maxCtr * 0.55).toFixed(2)})`;
+        const heat = _pfHeat(avg, maxCtr);
         const dataAttr = isAdv
           ? `data-hour="${hour}" data-adv="${_escHtml(col)}"`
           : `data-hour="${hour}" data-cat="${_escHtml(col)}"`;
-        html += `<td style="padding:9px 14px;text-align:center;border:1px solid var(--border);background:${bg};font-weight:700;cursor:pointer;"
+        html += `<td style="padding:9px 14px;text-align:center;border:1px solid var(--border);${heat}font-weight:700;cursor:pointer;"
           ${dataAttr}
           data-ctr="${avg.toFixed(2)}" data-count="${cell.count}"
           data-clicks="${Math.round(cell.clicks)}" data-actual="${Math.round(cell.actual)}"
@@ -18047,7 +18174,9 @@ function renderPerfMonthMatrix() {
       `<span style="width:10px;height:10px;border-radius:50%;background:${COLORS[ci % COLORS.length]};flex-shrink:0;display:inline-block;"></span>${_escHtml(cat)}</span>`
     ).join('') + '</div>';
 
-  container.innerHTML = `<div style="display:flex;flex-direction:column;gap:16px;">
+  const _cells = [];
+  for (const m of months) for (const cat of cats) { const cell = agg[m]?.[cat]; if (cell?.count) _cells.push({ label: `${+m}월 × ${cat}`, avg: cell.ctrSum / cell.count, count: cell.count }); }
+  container.innerHTML = `${_pfMatrixTiles(data, _cells, '칸')}<div style="display:flex;flex-direction:column;gap:16px;">
     <div style="width:100%;">${svg}${legendHtml}</div>
     <div id="perf-month-panel" style="display:none;width:100%;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);padding:16px;box-shadow:var(--shadow);">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
@@ -18404,6 +18533,35 @@ function _insBrandSections(camps) {
 
 let _perfHistGroups = [];      // 지연 렌더용: [[광고주, 캠페인배열], ...]
 let _perfHistFiltering = false;
+// 광고주 한 곳 요약 — 평균 CTR은 문자 발송 상품만(DA 노출수와 섞으면 CTR이 왜곡됨), 클릭·실발송 둘 다 있는 건끼리 가중
+function _perfHistStats(camps, monthKeys) {
+  let reach = 0, clicks = 0, conv = 0;
+  const media = {}, cats = {}, byM = {};
+  camps.forEach(c => {
+    if (_mlyIsSend(c)) { const m = _perfMetrics(c); if (m.reach > 0 && m.clicks != null) { reach += m.reach; clicks += m.clicks; } }
+    const cv = _perfMetrics(c).conv; if (cv != null) conv += cv;
+    if (c.media) media[c.media] = (media[c.media] || 0) + 1;
+    const ct = _getCat(c); if (ct) cats[ct] = (cats[ct] || 0) + 1;
+    const mk = (c.date || '').slice(0, 7); byM[mk] = (byM[mk] || 0) + 1;
+  });
+  const top = o => Object.entries(o).sort((a, b) => b[1] - a[1]);
+  return {
+    n: camps.length, last: (camps[0]?.date || '').slice(0, 10), reach, clicks, conv,
+    ctr: reach > 0 ? clicks / reach * 100 : null,
+    media: top(media).slice(0, 3).map(x => x[0]), cat: top(cats)[0]?.[0] || '',
+    months: monthKeys.map(k => byM[k] || 0),
+  };
+}
+// 최근 12개월 월별 캠페인 수 막대(진한 막대 = 마지막 달)
+function _perfHistSpark(arr, monthKeys) {
+  const W = 150, H = 28, bw = 9, gap = (W - bw * 12) / 11, max = Math.max(1, ...arr);
+  const lab = k => (+k.slice(5, 7)) + '월';
+  return `<svg class="pf-svg" width="${W}" height="${H + 12}" viewBox="0 0 ${W} ${H + 12}" role="img" aria-label="최근 12개월 월별 캠페인 수">`
+    + arr.map((v, i) => { const h = v ? Math.max(3, v / max * H) : 0, x = i * (bw + gap); return h ? `<rect x="${x.toFixed(1)}" y="${(H - h).toFixed(1)}" width="${bw}" height="${h.toFixed(1)}" rx="2" fill="var(${i === 11 ? '--accent' : '--accent-light'})" stroke="var(--accent)" stroke-width="${i === 11 ? 0 : 0.6}" data-pftip="${lab(monthKeys[i])} ${v}건"/>` : ''; }).join('')
+    + `<line x1="0" x2="${W}" y1="${H + .5}" y2="${H + .5}" stroke="var(--border2)" stroke-width="1"/>`
+    + `<text x="0" y="${H + 11}" font-size="9">${lab(monthKeys[0])}</text><text x="${W}" y="${H + 11}" font-size="9" text-anchor="end">${lab(monthKeys[11])}</text></svg>`;
+}
+
 function renderPerfHistory() {
   const container = document.getElementById('perf-history-list');
   if (!container) return;
@@ -18446,21 +18604,42 @@ function renderPerfHistory() {
     document.head.appendChild(st);
   }
 
-  // 처음엔 광고주명만(접힘). 펼칠 때 그 광고주 표를 지연 생성. 필터 중이면 바로 펼침.
-  let html = '';
+  // 최근 12개월(이번 달 포함) 키 — 막대그림용
+  const now = new Date();
+  const monthKeys = Array.from({ length: 12 }, (_, i) => { const d = new Date(now.getFullYear(), now.getMonth() - 11 + i, 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); });
+  const all = _perfHistStats(data, monthKeys);
+  const stats = entries.map(([, camps]) => _perfHistStats(camps, monthKeys));
+
+  const tiles = _pfTiles([
+    { k: '광고주', v: entries.length.toLocaleString() + '곳', d: filtering ? '검색·선택 결과' : '위 필터 기준' },
+    { k: '캠페인', v: data.length.toLocaleString() + '건', d: _perfHistoryDbOnly ? 'DB 등록 건만' : '성과 미입력 포함 전체' },
+    { k: '평균 CTR (문자)', v: all.ctr == null ? '—' : all.ctr.toFixed(2) + '%', d: '클릭 ÷ 실발송(가중)' },
+    { k: 'DB 합계', v: Math.round(all.conv).toLocaleString(), d: 'DB·전환 입력분' },
+  ]);
+
+  // 처음엔 광고주 요약 줄만(접힘). 펼칠 때 그 광고주 표를 지연 생성. 필터 중이면 바로 펼침.
+  let html = tiles + '<div style="display:flex;flex-direction:column;gap:8px;">';
   entries.forEach(([adv, camps], i) => {
     const open = filtering;
+    const st = stats[i];
     const bodyHtml = open ? _perfHistBuildGroup(camps, filtering) : '';
-    html += `<div style="margin-bottom:12px;">
-      <div onclick="perfHistToggle(this, ${i})" style="cursor:pointer;display:flex;align-items:center;gap:9px;font-weight:700;font-size:14px;padding:10px 12px;background:var(--surface2);border-radius:8px;border-left:4px solid var(--accent);">
+    const d = (st.ctr != null && all.ctr != null) ? st.ctr - all.ctr : null;
+    const lastTxt = st.last ? st.last.slice(2).replace(/-/g, '.') : '—';
+    html += `<div>
+      <div class="pf-hrow${open ? ' open' : ''}" onclick="perfHistToggle(this, ${i})">
+        <div class="pf-av" aria-hidden="true">${_escHtml((adv.replace(/^[(㈜\s]*(주식회사|\(주\)|㈜)?\s*/, '') || adv).slice(0, 1))}</div>
+        <div style="min-width:0;"><div class="pf-hn" title="${_escHtml(adv)}">${_escHtml(adv)}</div><div class="pf-hm">${st.cat ? _escHtml(st.cat) + ' · ' : ''}${st.n}건 · 최근 ${lastTxt}</div></div>
+        <div class="pf-kv pf-hide-n"><div class="k">평균 CTR (문자)</div><div class="v">${st.ctr == null ? '—' : st.ctr.toFixed(2) + '%'} ${d == null ? '' : `<span class="${d >= 0 ? 'pf-up' : 'pf-down'}">${d >= 0 ? '▲' : '▼'} ${Math.abs(d).toFixed(2)}p</span>`}</div></div>
+        <div class="pf-hide-n">${_perfHistSpark(st.months, monthKeys)}</div>
+        <div class="pf-hide-n" style="min-width:0;">${st.media.map(m => `<span class="pf-chip">${_escHtml(m)}</span>`).join('')}</div>
         <span class="perf-h-arrow" style="font-size:11px;color:var(--text3);">${open ? '▼' : '▶'}</span>
-        <span style="flex:1;min-width:0;">${_escHtml(adv)}</span>
-        <span style="font-weight:500;font-size:12px;color:var(--text2);">${camps.length}건</span>
       </div>
-      <div class="perf-h-body" data-built="${open ? '1' : '0'}" style="padding-top:10px;${open ? '' : 'display:none;'}">${bodyHtml}</div>
+      <div class="perf-h-body pf-hbody" data-built="${open ? '1' : '0'}" style="${open ? '' : 'display:none;'}">${bodyHtml}</div>
     </div>`;
   });
+  html += '</div><div class="pf-note" style="margin-top:10px;">▲▼ = 그 광고주 평균 CTR이 위 전체 평균보다 몇 %p 높고 낮은지. 막대 = 최근 12개월 월별 캠페인 수(진한 막대 = 이번 달, 마우스를 올리면 건수).</div>';
   container.innerHTML = html;
+  _pfBindTips(container);
 }
 
 // 광고주 토글 — 처음 펼칠 때만 그 광고주 표를 지연 생성(스피너 표시 후 렌더)
@@ -18470,6 +18649,7 @@ function perfHistToggle(headEl, i) {
   if (!body) return;
   const opening = body.style.display === 'none';
   body.style.display = opening ? '' : 'none';
+  headEl.classList.toggle('open', opening);
   if (arrow) arrow.textContent = opening ? '▼' : '▶';
   if (opening && body.dataset.built !== '1') {
     body.innerHTML = '<div style="padding:22px;text-align:center;"><span class="perf-spin"></span></div>';
@@ -18524,7 +18704,7 @@ function _perfHistBuildGroup(camps, filtering) {
     const ctr = (hC && sR > 0) ? sC / sR * 100 : null;
     const cvr = (hV && sR > 0) ? sV / sR * 100 : null;   // 전환율=ΣDB÷Σ발송(발송 기준) — 클릭 미입력 캠페인 때문에 DB÷클릭이 왜곡되던 문제 회피
     const dbCost = (sTv > 0 && sV > 0) ? Math.round(sTv / sV) : null;
-    const sb = 'padding:7px 8px;border-top:2px solid var(--border);border-bottom:1px solid var(--border);background:var(--surface2);font-weight:700;';
+    const sb = 'padding:7px 8px;border-top:2px solid var(--border);border-bottom:1px solid var(--border);background:var(--accent-light);font-weight:700;';
     const tag = t => `<span style="font-size:9px;color:var(--text3);font-weight:500;margin-right:3px;">${t}</span>`;
     const cell = (has, val, label) => `<td style="${sb}text-align:right;">${has ? tag(label) + val : '—'}</td>`;
     return `<tr>

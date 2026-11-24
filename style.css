@@ -948,3 +948,66 @@ td.grp-confirm{border-left:2px solid var(--orange-bg);}
 /* 무거운 동기 렌더 직전에 쓰는 즉시형 — 흐림 전환(.15s)이 렌더에 막혀 안 보이므로 전환 없이 바로 흐리게 + 옅은 덮개 */
 .data-loading-blur.data-loading-instant > *:not(.data-loading-overlay) { transition: none; }
 .data-loading-instant > .data-loading-overlay { background: color-mix(in srgb, var(--bg, #fff) 45%, transparent); }
+
+/* ── 성과분석 공통 시각 요소 (2026-11-24 화면 개선) ──
+   파란 강조 하나 + 상태색(초록·노랑·빨강)만 상태 표시에 사용. 요약 카드 → 그림 → 표 순서. */
+.pf-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:14px;}
+.pf-tile{border:1px solid var(--border);border-radius:10px;padding:11px 13px;background:var(--surface);min-width:0;}
+.pf-tile .k{font-size:11.5px;color:var(--text2);font-weight:600;}
+.pf-tile .v{font-size:20px;font-weight:800;letter-spacing:-.4px;margin-top:3px;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.pf-tile .d{font-size:11.5px;color:var(--text3);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.pf-tbl{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums;}
+.pf-tbl>thead>tr>th{font-size:11.5px;font-weight:600;color:var(--text3);text-align:right;padding:7px 9px;border-bottom:1px solid var(--border);white-space:nowrap;cursor:pointer;user-select:none;}
+.pf-tbl>thead>tr>th.l,.pf-tbl>tbody>tr>td.l{text-align:left;}
+.pf-tbl>thead>tr>th.on{color:var(--accent);}
+.pf-tbl>tbody>tr>td{padding:8px 9px;border-bottom:1px solid var(--border);text-align:right;white-space:nowrap;}
+.pf-tbl>tbody>tr.pf-row{cursor:pointer;}
+.pf-tbl>tbody>tr.pf-row:hover>td{background:var(--surface2);}
+.pf-tbl>tbody>tr.pf-foot>td{border-top:2px solid var(--border);background:var(--surface2);font-weight:700;}
+.pf-name{font-weight:700;color:var(--text);}
+.pf-barcell{display:flex;align-items:center;gap:8px;justify-content:flex-end;}
+.pf-bar{width:84px;height:6px;background:var(--surface2);border-radius:3px;overflow:hidden;flex:none;}
+.pf-bar i{display:block;height:100%;background:var(--accent);border-radius:0 3px 3px 0;}
+.pf-bar i.neg{background:var(--red);}
+.pf-pill{display:inline-block;min-width:56px;text-align:center;font-weight:700;font-size:11.5px;padding:2px 8px;border-radius:999px;}
+.pf-hi{background:var(--green-bg);color:var(--green);}
+.pf-mid{background:var(--accent-light);color:var(--accent);}
+.pf-lo{background:var(--yellow-bg);color:#9a4f00;}
+.pf-bad{background:var(--red-bg);color:var(--red);}
+.pf-legend{display:flex;gap:8px;flex-wrap:wrap;font-size:11.5px;color:var(--text2);align-items:center;}
+.pf-rank{display:inline-flex;width:20px;height:20px;border-radius:50%;align-items:center;justify-content:center;font-size:11px;font-weight:800;background:var(--surface2);color:var(--text2);margin-right:7px;vertical-align:middle;}
+.pf-rank.r1{background:var(--accent);color:#fff;}
+.pf-rank.r2,.pf-rank.r3{background:var(--accent-light);color:var(--accent);}
+.pf-best{display:inline-block;font-size:10.5px;font-weight:700;color:var(--green);background:var(--green-bg);border-radius:4px;padding:1px 5px;margin-right:5px;}
+.pf-bests{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-bottom:14px;}
+.pf-bc{border:1px solid var(--border);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:4px;min-width:0;}
+.pf-bc .k{font-size:11.5px;font-weight:700;color:var(--green);}
+.pf-bc .m{font-size:16px;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.pf-bc .v{font-size:12.5px;color:var(--text2);}
+.pf-bc .v b{color:var(--text);font-size:14px;}
+.pf-two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;margin-bottom:14px;}
+@media (max-width:1000px){.pf-two{grid-template-columns:1fr;}}
+.pf-box{border:1px solid var(--border);border-radius:10px;padding:12px 14px;min-width:0;}
+.pf-box h3{font-size:12.5px;margin:0 0 8px;font-weight:700;color:var(--text);}
+.pf-hb{display:grid;grid-template-columns:110px 1fr 64px;gap:8px;align-items:center;font-size:12px;margin-bottom:5px;}
+.pf-hb .lb{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text2);}
+.pf-hb .tr{height:12px;background:var(--surface2);border-radius:0 4px 4px 0;overflow:hidden;}
+.pf-hb .tr i{display:block;height:100%;background:var(--accent);border-radius:0 4px 4px 0;}
+.pf-hb .vl{text-align:right;font-weight:700;font-variant-numeric:tabular-nums;}
+.pf-note{font-size:11.5px;color:var(--text3);line-height:1.6;}
+.pf-svg text{fill:var(--text2);font-family:inherit;}
+.pf-tip{position:fixed;pointer-events:none;background:var(--text);color:var(--surface);font-size:11.5px;padding:6px 9px;border-radius:6px;line-height:1.5;z-index:3000;max-width:240px;}
+/* 광고주 히스토리 카드 줄 */
+.pf-hrow{display:grid;grid-template-columns:34px minmax(150px,1.4fr) minmax(120px,1fr) 150px minmax(150px,1.2fr) 14px;gap:14px;align-items:center;border:1px solid var(--border);border-radius:10px;padding:10px 14px;background:var(--surface);cursor:pointer;transition:border-color .15s;}
+.pf-hrow:hover{border-color:var(--accent);}
+.pf-hrow.open{border-color:var(--accent);border-bottom-left-radius:0;border-bottom-right-radius:0;}
+@media (max-width:900px){.pf-hrow{grid-template-columns:34px 1fr 14px;}.pf-hrow .pf-hide-n{display:none;}}
+.pf-av{width:34px;height:34px;border-radius:9px;background:var(--accent-light);color:var(--accent);font-weight:800;display:flex;align-items:center;justify-content:center;font-size:14px;}
+.pf-hn{font-weight:700;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.pf-hm{font-size:11.5px;color:var(--text2);margin-top:2px;}
+.pf-chip{display:inline-block;font-size:11px;padding:1px 7px;border-radius:5px;border:1px solid var(--border);color:var(--text2);margin:2px 4px 0 0;background:var(--surface2);}
+.pf-kv .k{font-size:11px;color:var(--text3);}
+.pf-kv .v{font-weight:700;font-variant-numeric:tabular-nums;}
+.pf-up{color:var(--green);font-size:11px;font-weight:700;}
+.pf-down{color:var(--red);font-size:11px;font-weight:700;}
+.pf-hbody{border:1px solid var(--accent);border-top:none;border-radius:0 0 10px 10px;padding:10px 14px 14px;background:var(--surface);}
