@@ -16984,7 +16984,7 @@ function _pfBar(v, max, txt) {
   return `<div class="pf-barcell"><span>${txt}</span><span class="pf-bar"><i class="${v < 0 ? 'neg' : ''}" style="width:${w}%"></i></span></div>`;
 }
 function _pfTiles(items) {
-  return `<div class="pf-tiles">${items.map(t => `<div class="pf-tile"><div class="k">${t.k}</div><div class="v"${t.style ? ` style="${t.style}"` : ''}>${t.v}</div>${t.d ? `<div class="d"${t.title ? ` title="${_escHtml(t.title)}"` : ''}>${t.d}</div>` : ''}</div>`).join('')}</div>`;
+  return `<div class="pf-tiles">${items.map(t => `<div class="pf-tile"><div class="k">${t.k}${t.h ? ` <span class="pf-help" data-pftip="${_escHtml(t.h)}" aria-label="${_escHtml(t.h)}" tabindex="0">?</span>` : ''}</div><div class="v"${t.style ? ` style="${t.style}"` : ''}>${t.v}</div>${t.d ? `<div class="d"${t.title ? ` title="${_escHtml(t.title)}"` : ''}>${t.d}</div>` : ''}</div>`).join('')}</div>`;
 }
 // 가로 막대 순위 — items: [{k, v}], fmt: 값 표시 함수
 function _pfHBars(items, fmt) {
@@ -18633,12 +18633,14 @@ function renderPerfHistory() {
   const monthKeys = Array.from({ length: 12 }, (_, i) => { const d = new Date(now.getFullYear(), now.getMonth() - 11 + i, 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); });
   const all = _perfHistStats(data, monthKeys);
   const stats = entries.map(([, camps]) => _perfHistStats(camps, monthKeys));
+  const activeFrom = monthKeys[9] + '-01';   // 이번 달 포함 최근 3개월의 첫날
+  const active = stats.filter(st => st.last && st.last >= activeFrom).length;
 
   const tiles = _pfTiles([
     { k: '광고주', v: entries.length.toLocaleString() + '곳', d: filtering ? '검색·선택 결과' : '위 필터 기준' },
     { k: '캠페인', v: data.length.toLocaleString() + '건', d: _perfHistoryDbOnly ? 'DB 등록 건만' : '성과 미입력 포함 전체' },
-    { k: '평균 CTR (문자)', v: all.ctr == null ? '—' : all.ctr.toFixed(2) + '%', d: '클릭 ÷ 실발송(가중)' },
-    { k: 'DB 합계', v: Math.round(all.conv).toLocaleString(), d: 'DB·전환 입력분' },
+    { k: '평균 CTR (문자)', v: all.ctr == null ? '—' : all.ctr.toFixed(2) + '%', d: '클릭 ÷ 실발송(가중)', h: 'LMS·MMS 같은 문자 발송 상품만 계산해요. DA는 노출 수가 커서 섞으면 CTR이 크게 낮아지기 때문이에요. 클릭과 실발송이 둘 다 입력된 캠페인끼리 합쳐서 나눕니다.' },
+    { k: '최근 3개월 집행', v: `${active}곳 <span style="font-size:13px;font-weight:600;color:var(--text3);">/ ${entries.length}곳</span>`, d: `3개월 넘게 쉬는 광고주 ${entries.length - active}곳`, h: `${monthKeys[9].replace('-', '년 ')}월 1일 이후 집행일이 있는 광고주 수예요. 나머지는 그 전까지만 집행한 광고주라, 다시 연락해 볼 후보로 볼 수 있어요. 위 연도·월 필터를 좁히면 그 안에서만 셉니다.` },
   ]);
 
   // 처음엔 광고주 요약 줄만(접힘). 펼칠 때 그 광고주 표를 지연 생성. 필터 중이면 바로 펼침.
@@ -18652,7 +18654,7 @@ function renderPerfHistory() {
     html += `<div>
       <div class="pf-hrow${open ? ' open' : ''}" onclick="perfHistToggle(this, ${i})">
         <div style="min-width:0;"><div class="pf-hn" title="${_escHtml(adv)}">${_escHtml(adv)}</div><div class="pf-hm">${st.cat ? _escHtml(st.cat) + ' · ' : ''}${st.n}건 · 최근 ${lastTxt}</div></div>
-        <div class="pf-kv pf-hide-n"><div class="k">평균 CTR (문자)</div><div class="v">${st.ctr == null ? '—' : st.ctr.toFixed(2) + '%'} ${d == null ? '' : `<span class="${d >= 0 ? 'pf-up' : 'pf-down'}">${d >= 0 ? '▲' : '▼'} ${Math.abs(d).toFixed(2)}p</span>`}</div></div>
+        <div class="pf-kv pf-hide-n"><div class="k">평균 CTR (문자)${i === 0 ? ` <span class="pf-help" data-pftip="▲▼ = 이 광고주 평균 CTR이 위 전체 평균보다 몇 %p 높고 낮은지" tabindex="0">?</span>` : ''}</div><div class="v">${st.ctr == null ? '—' : st.ctr.toFixed(2) + '%'} ${d == null ? '' : `<span class="${d >= 0 ? 'pf-up' : 'pf-down'}">${d >= 0 ? '▲' : '▼'} ${Math.abs(d).toFixed(2)}p</span>`}</div></div>
         <div class="pf-hide-n">${_perfHistSpark(st.months, monthKeys)}</div>
         <div class="pf-hide-n" style="min-width:0;">${st.media.map(m => `<span class="pf-chip">${_escHtml(m)}</span>`).join('')}</div>
         <span class="perf-h-arrow" style="font-size:11px;color:var(--text3);">${open ? '▼' : '▶'}</span>
