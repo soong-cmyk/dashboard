@@ -574,11 +574,15 @@ KPI 메뉴에서 사용. 본부·팀 단위 **매출(이익) 목표**를 월별�
 문서 ID: 날짜 (`YYYY-MM-DD`)
 
 ```
-{ [actionLabel]: number }
+{
+  [actionLabel]: number,                          // 그날 합계
+  _users: { [userId]: { [actionLabel]: number } } // 사람별 (2026-11-24부터)
+}
 ```
 
-> 액션 라벨은 코드 상수 `USAGE_ACTION_LABELS`에 정의.
-> 기록 함수: `_usageLogAction(label)` — **날짜별 합계만** 남고 누가 했는지는 남지 않는다. 관리자는 기록 제외.
+> 라벨 뜻은 코드 상수 `USAGE_ACT_TASKS`(하다 만 작업: 열기/저장/취소)·`USAGE_ACT_VIEWS`(탭·보기 사용)에 정의.
+> 기록 함수: `_usageLogAction(label)`. 관리자는 기록 제외. 집계 화면은 `_users` 키를 라벨로 세지 않는다.
+> 창 열기(`regModalOpened` `editModalOpened` `taxAutoGenOpened`)·저장(`regModalSaved` `editModalSaved` `taxAutoGenSaved`)·`_users`는 2026-11-24부터 기록, 그 전엔 취소·탭 클릭 합계만 있다.
 
 ---
 

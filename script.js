@@ -1351,9 +1351,13 @@ async function renderUsageFilterStats() {
   }
 }
 
-// ── 기능 시도(미완료 액션) 집계 ──
-// 세금계산서 자동생성/캠페인 등록 모달의 취소·X 버튼에서 호출 (저장 성공 경로는 원래 closeModal을 그대로 씀 → 안 잡힘)
+// ── 기능 시도 집계 (2026-11-24 개편) ──
+// actionStatsDaily/{날짜}: { [label]: 횟수, _users: { [userId]: { [label]: 횟수 } } }  — 관리자 제외
+//  · 하다 만 작업: 창 열기(open) · 저장(save) · 취소 버튼(cancel). 열기·저장·사람별(_users)은 2026-11-24부터 기록
+//  · 탭·보기 사용: 성과분석·정산 탭, 탭 안 보기 전환 버튼
+const USAGE_ACT_TRACK_START = '2026-11-24'; // 창 열기·저장·사람별 기록 시작일
 const USAGE_MODAL_CANCEL_LABEL = { modalTaxAutoGen: 'taxAutoGenAbandoned', modalReg: 'regModalCancelled' };
+const USAGE_MODAL_OPEN_LABEL   = { modalTaxAutoGen: 'taxAutoGenOpened',    modalReg: 'regModalOpened' }; // openModal에서 기록
 function usageCancelModal(id) {
   const label = USAGE_MODAL_CANCEL_LABEL[id];
   if (label) _usageLogAction(label);
@@ -1361,57 +1365,207 @@ function usageCancelModal(id) {
 }
 
 async function _usageLogAction(label) {
-  if (!window._db || currentUser?.isAdmin) return;
+  if (!window._db || !currentUser || currentUser.isAdmin) return;
   const date = _usageDateStr(new Date());
   try {
     const inc = firebase.firestore.FieldValue.increment;
-    await window._db.collection('actionStatsDaily').doc(date).set({ [label]: inc(1) }, { merge: true });
+    await window._db.collection('actionStatsDaily').doc(date).set(
+      { [label]: inc(1), _users: { [currentUser.id]: { [label]: inc(1) } } }, { merge: true });
   } catch(e) { /* 조용히 무시 */ }
 }
 
-const USAGE_ACTION_LABELS = {
-  taxAutoGenAbandoned: '세금계산서 자동생성 — 미완료(취소)',
-  regModalCancelled: '캠페인 등록모달 — 취소',
-  editModalCancelled: '캠페인 수정화면 — 취소',
-  perfTab_matrix: '성과분석 — 매체×카테고리 탭',
-  perfTab_time: '성과분석 — 시간대×카테고리 탭',
-  perfTab_month: '성과분석 — 월별×카테고리 탭',
-  perfTab_history: '성과분석 — 광고주 히스토리 탭',
-  perfTab_mrank: '성과분석 — 매체 추천 탭',
-  perfTab_dataqa: '성과분석 — 데이터 점검 탭',
-  perfTab_profit: '성과분석 — 광고주 수익성 탭',
-  perfTab_mprofit: '성과분석 — 매체 수익성 탭',
-  perfMatrixSub_cat: '성과분석 — 매트릭스 내 카테고리별 보기',
-  perfMatrixSub_adv: '성과분석 — 매트릭스 내 광고주별 보기',
-  perfTimeSub_cat: '성과분석 — 시간대 내 카테고리별 보기',
-  perfTimeSub_adv: '성과분석 — 시간대 내 광고주별 보기',
-  stlView_adv: '정산 — 매출처별 탭',
-  stlView_media: '정산 — 매체사별 탭',
-  stlView_campaign: '정산 — 캠페인별 탭',
-  stlView_pc: '정산 — 퍼미션콜 탭',
-  stlView_cps: '정산 — CPS 탭',
-  stlView_agency: '정산 — 대행사별 탭',
+// 하다 만 작업 — 같은 작업의 열기/저장/취소 라벨을 묶는다
+const USAGE_ACT_TASKS = [
+  { key: 'reg',  name: '캠페인 등록 창', where: '대시보드·캘린더·캠페인 목록의 [+ 캠페인 등록], 캠페인 복사',
+    open: 'regModalOpened', save: 'regModalSaved', cancel: 'regModalCancelled' },
+  { key: 'edit', name: '캠페인 수정 화면', where: '캠페인 상세 › [수정]',
+    open: 'editModalOpened', save: 'editModalSaved', cancel: 'editModalCancelled' },
+  { key: 'tax',  name: '세금계산서 자동생성 창', where: '세금계산서 › 자동생성, 발행요청 수정',
+    open: 'taxAutoGenOpened', save: 'taxAutoGenSaved', cancel: 'taxAutoGenAbandoned' },
+];
+// 탭·보기 사용 — 메뉴(screen) 아래에 화면에 보이는 이름으로
+const USAGE_ACT_VIEWS = {
+  perfTab_history: { menu: 'perf', name: '[광고주 히스토리] 탭' },
+  perfTab_matrix:  { menu: 'perf', name: '[매체 × 카테고리] 탭' },
+  perfTab_time:    { menu: 'perf', name: '[시간대 × 카테고리] 탭' },
+  perfTab_month:   { menu: 'perf', name: '[월별 × 카테고리] 탭' },
+  perfTab_mrank:   { menu: 'perf', name: '[📊 매체 추천] 탭' },
+  perfTab_dataqa:  { menu: 'perf', name: '[🔎 데이터 점검] 탭', note: '관리자 전용 탭이라 일반 사용자는 거의 0' },
+  perfTab_profit:  { menu: 'perf', name: '[💰 광고주 수익성] 탭' },
+  perfTab_mprofit: { menu: 'perf', name: '[💰 매체 수익성] 탭' },
+  perfMatrixSub_cat: { menu: 'perf', name: '[매체 × 카테고리] 탭 안 [카테고리별] 버튼', note: '처음부터 선택된 기본값이라, [광고주별]을 봤다가 다시 돌아온 횟수' },
+  perfMatrixSub_adv: { menu: 'perf', name: '[매체 × 카테고리] 탭 안 [광고주별] 버튼' },
+  perfTimeSub_cat:   { menu: 'perf', name: '[시간대 × 카테고리] 탭 안 [카테고리별] 버튼', note: '처음부터 선택된 기본값이라, [광고주별]을 봤다가 다시 돌아온 횟수' },
+  perfTimeSub_adv:   { menu: 'perf', name: '[시간대 × 카테고리] 탭 안 [광고주별] 버튼' },
+  stlView_adv:      { menu: 'settlement', name: '[매출처별] 탭', note: '기본 탭이라 정산에 처음 들어올 땐 안 세고, 다른 탭에서 눌러 돌아온 횟수만' },
+  stlView_media:    { menu: 'settlement', name: '[매체사별] 탭' },
+  stlView_campaign: { menu: 'settlement', name: '[캠페인별] 탭' },
+  stlView_pc:       { menu: 'settlement', name: '[퍼미션콜] 탭' },
+  stlView_cps:      { menu: 'settlement', name: '[CPS] 탭' },
+  stlView_agency:   { menu: 'settlement', name: '[대행사별] 탭', note: '지금은 화면에 없는 탭(예전 기록)' },
 };
+const USAGE_ACT_MENU_NOTE = { perf: '성과분석에 들어올 때 처음 열리는 탭도 1회로 셈' };
+// 사람별 표·옛 데이터 호환용 짧은 이름
+function _usageActName(label) {
+  const t = USAGE_ACT_TASKS.find(t => t.open === label || t.save === label || t.cancel === label);
+  if (t) return t.name + ' ' + (t.open === label ? '열기' : t.save === label ? '저장' : '취소');
+  const v = USAGE_ACT_VIEWS[label];
+  if (v) return (USAGE_SCREEN_LABELS[v.menu] || v.menu) + ' › ' + v.name;
+  return label;
+}
+
+let _usageActDays = 30;
+function usageSetActDays(n) {
+  _usageActDays = n;
+  [7, 30, 0].forEach(d => document.getElementById('usage-act-d' + d)?.classList.toggle('active', d === n));
+  renderUsageActionStats();
+}
 
 async function renderUsageActionStats() {
-  const tbody = document.getElementById('usage-action-tbody');
-  if (!tbody || !window._db) return;
-  tbody.innerHTML = '<tr><td colspan="2" style="text-align:center;color:var(--text3);padding:24px;">불러오는 중...</td></tr>';
+  const body = document.getElementById('usage-action-body');
+  if (!body || !window._db) return;
+  body.innerHTML = '<div class="table-card"><div style="padding:40px;text-align:center;color:var(--text3);font-size:13px;">불러오는 중...</div></div>';
   try {
-    const snap = await window._db.collection('actionStatsDaily').get();
-    const totals = {};
-    snap.forEach(d => {
-      const data = d.data();
-      Object.keys(data).forEach(label => { totals[label] = (totals[label] || 0) + (data[label] || 0); });
+    // 둘 다 날짜당 1문서라 전체를 읽어도 수백 개 이내 — 기간은 문서 ID(날짜)로 걸러낸다
+    const [actSnap, scrSnap] = await Promise.all([
+      window._db.collection('actionStatsDaily').get(),
+      window._db.collection('screenStatsDaily').get(),
+    ]);
+    const days = _usageActDays;
+    const dayStr = off => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - off); return _usageDateStr(d); };
+    // 이번 기간 [cur, ∞), 지난 기간 [prev, cur)
+    const cur = days ? dayStr(days - 1) : '', prev = days ? dayStr(days * 2 - 1) : null;
+    const inCur = id => id >= cur, inPrev = id => prev != null && id >= prev && id < cur;
+
+    const totals = {}, prevTotals = {}, users = {};
+    actSnap.forEach(d => {
+      const id = d.id, data = d.data();
+      const tgt = inCur(id) ? totals : inPrev(id) ? prevTotals : null;
+      if (!tgt) return;
+      Object.keys(data).forEach(k => {
+        if (k === '_users') return;
+        tgt[k] = (tgt[k] || 0) + (data[k] || 0);
+      });
+      if (tgt === totals) Object.entries(data._users || {}).forEach(([uid, m]) => {
+        const u = users[uid] || (users[uid] = {});
+        Object.keys(m).forEach(k => { u[k] = (u[k] || 0) + (m[k] || 0); });
+      });
     });
-    const labels = Object.keys(totals).sort((a,b) => totals[b] - totals[a]);
-    if (!labels.length) { tbody.innerHTML = '<tr><td colspan="2" style="text-align:center;color:var(--text3);padding:24px;">데이터가 없습니다.</td></tr>'; return; }
-    tbody.innerHTML = labels.map(l => `<tr>
-      <td>${_escHtml(USAGE_ACTION_LABELS[l] || l)}</td>
-      <td style="text-align:right;font-weight:600;">${totals[l].toLocaleString()}회</td>
-    </tr>`).join('');
+    const visits = {}, prevVisits = {};
+    scrSnap.forEach(d => {
+      const tgt = inCur(d.id) ? visits : inPrev(d.id) ? prevVisits : null;
+      if (!tgt) return;
+      const data = d.data();
+      Object.keys(data).forEach(s => { tgt[s] = (tgt[s] || 0) + (data[s]?.visitCount || 0); });
+    });
+
+    const n = k => totals[k] || 0;
+    const pct = (a, b) => b ? Math.round(a / b * 100) + '%' : '—';
+    // 지난 기간 대비 증감 (전체 보기에선 없음)
+    const delta = k => {
+      if (!days) return '';
+      const a = n(k), b = prevTotals[k] || 0;
+      if (!a && !b) return '<span style="color:var(--text3);">—</span>';
+      const df = a - b;
+      if (!df) return '<span style="color:var(--text3);">변화 없음</span>';
+      return `<span style="color:${df > 0 ? 'var(--green)' : 'var(--red)'};">${df > 0 ? '▲' : '▼'} ${Math.abs(df).toLocaleString()}</span>`;
+    };
+    const periodTxt = days ? `최근 ${days}일` : '전체 기간';
+    const prevTxt = days ? `지난 ${days}일 대비` : '';
+    const noteTxt = t => t ? `<div style="font-size:11px;color:var(--text3);margin-top:2px;">${_escHtml(t)}</div>` : '';
+    const th = (t, right) => `<th${right ? ' style="text-align:right;"' : ''}>${t}</th>`;
+    const tracked = !days || cur >= USAGE_ACT_TRACK_START; // 기간 전체가 기록 시작일 이후인지
+    const startMd = USAGE_ACT_TRACK_START.slice(5).replace('-', '/');
+
+    // ① 하다 만 작업
+    const taskRows = USAGE_ACT_TASKS.map(t => {
+      const o = n(t.open), sv = n(t.save), c = n(t.cancel);
+      const other = o ? Math.max(0, o - sv - c) : null;
+      return `<tr>
+        <td><b>${_escHtml(t.name)}</b>${noteTxt(t.where)}</td>
+        <td style="text-align:right;">${o ? o.toLocaleString() : '—'}</td>
+        <td style="text-align:right;">${o || sv ? sv.toLocaleString() : '—'}</td>
+        <td style="text-align:right;font-weight:600;">${c.toLocaleString()}</td>
+        <td style="text-align:right;">${other == null ? '—' : other.toLocaleString()}</td>
+        <td style="text-align:right;">${o ? pct(sv, o) : '—'}</td>
+        <td style="text-align:right;">${o ? pct(c, o) : '—'}</td>
+        ${days ? `<td style="text-align:right;white-space:nowrap;">${delta(t.cancel)}</td>` : ''}
+      </tr>`;
+    }).join('');
+    const taskCard = `<div class="table-card">
+      <div class="table-header"><span class="card-title" style="font-size:15px;font-weight:600;">하다 만 작업</span>
+        <span style="font-size:11px;color:var(--text3);margin-left:8px;">${periodTxt} · 창을 열었다가 저장하지 않고 닫은 경우</span></div>
+      <div class="table-wrap"><table class="data-table" style="font-size:12.5px;"><thead><tr>
+        ${th('작업')}${th('연 횟수', 1)}${th('저장', 1)}${th('취소 버튼', 1)}${th('그 밖에 닫음', 1)}${th('완료율', 1)}${th('취소율', 1)}${days ? th('취소 증감', 1) : ''}
+      </tr></thead><tbody>${taskRows}</tbody></table></div>
+      <div style="padding:8px 16px 12px;font-size:11.5px;color:var(--text3);line-height:1.6;">
+        '그 밖에 닫음' = 연 횟수 − 저장 − 취소 버튼 (ESC·✕로 닫거나 다른 메뉴로 이동). 취소 증감은 ${prevTxt || '기간 선택 시 표시'}.<br>
+        연 횟수·저장은 <b>${startMd}부터</b> 기록해요.${tracked ? '' : ' 이 기간엔 그 전 날짜가 섞여 있어 완료율·취소율은 참고만 하세요.'}
+      </div></div>`;
+
+    // ② 탭·보기 사용 — 메뉴별 묶음, 메뉴 방문 대비 비율
+    const menus = {};
+    Object.entries(USAGE_ACT_VIEWS).forEach(([k, v]) => { (menus[v.menu] = menus[v.menu] || []).push(k); });
+    const known = new Set([...Object.keys(USAGE_ACT_VIEWS), ...USAGE_ACT_TASKS.flatMap(t => [t.open, t.save, t.cancel])]);
+    const unknown = Object.keys(totals).filter(k => !known.has(k) && n(k));
+    const viewCards = Object.entries(menus).map(([menu, keys]) => {
+      const vis = visits[menu] || 0;
+      const rows = keys.filter(k => n(k) || prevTotals[k]).sort((a, b) => n(b) - n(a)).map(k => {
+        const v = USAGE_ACT_VIEWS[k];
+        const p = vis ? Math.min(100, Math.round(n(k) / vis * 100)) : 0;
+        return `<tr>
+          <td>${_escHtml(v.name)}${noteTxt(v.note)}</td>
+          <td style="text-align:right;font-weight:600;">${n(k).toLocaleString()}회</td>
+          <td><div style="display:flex;align-items:center;gap:8px;"><div style="flex:1;height:8px;background:var(--border);border-radius:4px;overflow:hidden;min-width:60px;"><div style="width:${p}%;height:100%;background:var(--accent);"></div></div><span style="font-size:11px;color:var(--text2);width:38px;text-align:right;">${vis ? pct(n(k), vis) : '—'}</span></div></td>
+          ${days ? `<td style="text-align:right;white-space:nowrap;">${delta(k)}</td>` : ''}
+        </tr>`;
+      }).join('');
+      return `<div class="table-card" style="margin-top:16px;">
+        <div class="table-header"><span class="card-title" style="font-size:15px;font-weight:600;">${_escHtml(USAGE_SCREEN_LABELS[menu] || menu)}</span>
+          <span style="font-size:11px;color:var(--text3);margin-left:8px;">${periodTxt} 메뉴 방문 ${vis.toLocaleString()}회${days ? ` (${prevTxt} ${(prevVisits[menu] || 0).toLocaleString()}회)` : ''}${USAGE_ACT_MENU_NOTE[menu] ? ' · ' + USAGE_ACT_MENU_NOTE[menu] : ''}</span></div>
+        ${rows ? `<div class="table-wrap"><table class="data-table" style="font-size:12.5px;"><thead><tr>
+          ${th('탭·버튼')}${th('횟수', 1)}<th style="width:32%;">방문 대비</th>${days ? th('증감', 1) : ''}
+        </tr></thead><tbody>${rows}</tbody></table></div>`
+        : '<div style="padding:20px;text-align:center;color:var(--text3);font-size:13px;">이 기간 기록이 없어요.</div>'}
+      </div>`;
+    }).join('');
+    const unknownCard = unknown.length ? `<div class="table-card" style="margin-top:16px;"><div class="table-header"><span class="card-title" style="font-size:15px;font-weight:600;">기타</span></div>
+      <div class="table-wrap"><table class="data-table" style="font-size:12.5px;"><tbody>${unknown.map(k => `<tr><td>${_escHtml(k)}</td><td style="text-align:right;">${n(k).toLocaleString()}회</td></tr>`).join('')}</tbody></table></div></div>` : '';
+
+    // ③ 사람별
+    const uMap = {}; USERS.forEach(u => uMap[u.id] = u);
+    const taskOf = k => USAGE_ACT_TASKS.find(t => t.open === k || t.save === k || t.cancel === k);
+    const people = Object.entries(users).filter(([uid]) => !(uMap[uid]?.isAdmin)).map(([uid, m]) => {
+      let open = 0, save = 0, cancel = 0, view = 0;
+      Object.entries(m).forEach(([k, c]) => {
+        const t = taskOf(k);
+        if (!t) view += c; else if (t.open === k) open += c; else if (t.save === k) save += c; else cancel += c;
+      });
+      const topViews = Object.entries(m).filter(([k]) => !taskOf(k)).sort((a, b) => b[1] - a[1]);
+      const u = uMap[uid] || {};
+      return { uid, name: u.name || uid, org: [u.bonbu, u.dept].filter(Boolean).join(' ') || '—', open, save, cancel, view, topViews };
+    }).sort((a, b) => (b.open + b.view) - (a.open + a.view));
+    const shortView = k => USAGE_ACT_VIEWS[k]?.name || k;
+    const peopleCard = `<div class="table-card" style="margin-top:16px;">
+      <div class="table-header"><span class="card-title" style="font-size:15px;font-weight:600;">사람별</span>
+        <span style="font-size:11px;color:var(--text3);margin-left:8px;">${periodTxt} · ${startMd}부터 기록 · 많이 쓴 탭에 마우스를 올리면 전체 목록</span></div>
+      ${people.length ? `<div class="table-wrap"><table class="data-table" style="font-size:12.5px;"><thead><tr>
+        ${th('사용자')}${th('소속')}${th('창 연 횟수', 1)}${th('저장', 1)}${th('취소 버튼', 1)}${th('탭·보기 사용', 1)}${th('많이 쓴 탭·버튼')}
+      </tr></thead><tbody>${people.map(r => `<tr>
+        <td><b>${_escHtml(r.name)}</b></td><td>${_escHtml(r.org)}</td>
+        <td style="text-align:right;">${r.open.toLocaleString()}</td>
+        <td style="text-align:right;">${r.save.toLocaleString()}</td>
+        <td style="text-align:right;${r.cancel ? 'font-weight:600;' : ''}">${r.cancel.toLocaleString()}</td>
+        <td style="text-align:right;">${r.view.toLocaleString()}</td>
+        <td style="color:var(--text2);" title="${_escHtml(r.topViews.map(([k, c]) => _usageActName(k) + ' ' + c + '회').join('\n'))}">${_escHtml(r.topViews.slice(0, 3).map(([k, c]) => shortView(k) + ' ' + c).join(', ') || '—')}</td>
+      </tr>`).join('')}</tbody></table></div>`
+      : `<div style="padding:24px;text-align:center;color:var(--text3);font-size:13px;">아직 사람별 기록이 없어요. ${startMd}부터 쌓입니다.</div>`}
+    </div>`;
+
+    body.innerHTML = taskCard + viewCards + unknownCard + peopleCard;
   } catch(e) {
-    tbody.innerHTML = '<tr><td colspan="2" style="text-align:center;color:var(--red);padding:24px;">불러오기 실패</td></tr>';
+    body.innerHTML = '<div class="table-card"><div style="padding:40px;text-align:center;color:var(--red);font-size:13px;">불러오기 실패 (' + _escHtml(String(e?.message || e)) + ')</div></div>';
+    console.error('[사용현황] 기능 시도 로드 실패:', e);
   }
 }
 
@@ -4394,6 +4548,7 @@ function submitReg() {
     if (pc) { pc.archived = true; pc.convertedCampaignId = newId; _fbSavePipeline(pc); }
     _pendingPipelineConvertId = null;
     const _newCamDate = DATA[0].date ? DATA[0].date.slice(0,10) : '';
+    _usageLogAction('regModalSaved');
     closeModal('modalReg');
     resetRegForm();
     resetFilter();
@@ -4409,6 +4564,7 @@ function submitReg() {
   }
 
   const _newCamDate = DATA[0].date ? DATA[0].date.slice(0,10) : '';
+  _usageLogAction('regModalSaved');
   closeModal('modalReg');
   resetRegForm();
   // 필터 초기화 → 새 캠페인이 목록/캘린더에 바로 표시되도록
@@ -4638,6 +4794,7 @@ function openCopyCampaign() {
 }
 
 function openEdit() {
+  _usageLogAction('editModalOpened');
   document.querySelector('.topbar').style.display = 'none';
   const c = DATA[currentDetailIdx];
   document.getElementById('eId').textContent = c.id;
@@ -5155,6 +5312,7 @@ function submitEdit() {
   const _savedCampId = DATA[currentDetailIdx].id;
   history.replaceState({ screen: 'detail', id: _savedCampId }, '', '#detail/' + _savedCampId);
   openDetail(currentDetailIdx, true);
+  _usageLogAction('editModalSaved');
   toast('✓ 수정사항이 저장되었습니다','ok');
 }
 
@@ -6068,6 +6226,7 @@ function _updateBodyScrollLock() {
   document.body.classList.toggle('modal-lock', document.querySelectorAll('.modal-overlay.open').length > 0);
 }
 function openModal(id) {
+  if (typeof USAGE_MODAL_OPEN_LABEL !== 'undefined' && USAGE_MODAL_OPEN_LABEL[id]) _usageLogAction(USAGE_MODAL_OPEN_LABEL[id]); // 사용현황 '하다 만 작업' 연 횟수
   const overlay = document.getElementById(id);
   overlay.classList.add('open');
   const modal = overlay.querySelector('.modal');
@@ -13348,6 +13507,7 @@ async function confirmTaxEdit() {
 
   // TAX_DATA는 onSnapshot이 자동으로 갱신 — 수동 조작 제거 (중복 방지)
   _taxEditGid = null;
+  _usageLogAction('taxAutoGenSaved');
   closeModal('modalTaxAutoGen');
   renderTaxList();
   toast('✓ 수정되었습니다', 'ok');
@@ -13473,6 +13633,7 @@ async function confirmTaxAutoGen() {
     const body = _notifBody('tax_new', companyStr, '', _savedItems.length, firstGid);
     if (body) _fbSaveNotification('wonjoon', 'tax_new', body, { gid: firstGid, actorName: currentUser?.name });
   }
+  _usageLogAction('taxAutoGenSaved');
   closeModal('modalTaxAutoGen');
   if (_regBtn) { _regBtn.disabled = false; _regBtn.textContent = '등록'; }
   const _now = new Date();

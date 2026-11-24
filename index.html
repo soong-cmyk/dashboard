@@ -2213,23 +2213,16 @@
           </div>
         </div>
         <div class="usage-pane" id="usage-pane-action" style="display:none;">
-          <div class="table-card">
-            <div class="table-header">
-              <span class="card-title" style="font-size:15px;font-weight:600;">기능 시도 현황</span>
+          <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;flex-wrap:wrap;">
+            <div class="view-tabs" style="margin:0;">
+              <button class="view-tab" id="usage-act-d7" onclick="usageSetActDays(7)">최근 7일</button>
+              <button class="view-tab active" id="usage-act-d30" onclick="usageSetActDays(30)">최근 30일</button>
+              <button class="view-tab" id="usage-act-d0" onclick="usageSetActDays(0)">전체</button>
             </div>
-            <div class="table-wrap">
-              <table class="data-table" style="font-size:13px;">
-                <thead>
-                  <tr>
-                    <th>항목</th>
-                    <th style="text-align:right;">횟수</th>
-                  </tr>
-                </thead>
-                <tbody id="usage-action-tbody">
-                  <tr><td colspan="2" style="text-align:center;color:var(--text3);padding:24px;">불러오는 중...</td></tr>
-                </tbody>
-              </table>
-            </div>
+            <span style="font-size:11px;color:var(--text3);">※ 기능 개선을 위한 집계예요 (개인 평가용이 아닙니다)</span>
+          </div>
+          <div id="usage-action-body">
+            <div class="table-card"><div style="padding:40px;text-align:center;color:var(--text3);font-size:13px;">불러오는 중...</div></div>
           </div>
         </div>
       </div>
