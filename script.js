@@ -884,10 +884,11 @@ async function renderUsageMenuStats() {
         Object.keys(data).forEach(screen => _bump(screen, data[screen]));
       });
     } else {
-      const snap = await window._db.collection('screenVisits').where('userId', '==', selectedUserId).get();
+      // 사람별 일별 집계(하루 1문서)에서 그 사람 칸만 더한다 — 예전엔 그 사람의 전체 방문 원본을 다 받았음
+      const snap = await window._db.collection('userStatsDaily').get();
       snap.forEach(d => {
-        const r = d.data();
-        _bump(r.screen, { visitCount: 1, totalDurationSec: r.durationSec || 0 });
+        const scr = d.data()[selectedUserId]?.screens || {};
+        Object.keys(scr).forEach(screen => _bump(screen, { visitCount: scr[screen].v || 0, totalDurationSec: scr[screen].d || 0 }));
       });
     }
     const screens = Object.keys(statsByScreen).sort((a,b) => statsByScreen[b].visitCount - statsByScreen[a].visitCount);
@@ -909,7 +910,7 @@ async function renderUsageMenuStats() {
   }
 }
 
-// ── 사용자·팀 뷰 + 리텐션 (screenVisits 원시데이터 기반) ──
+// ── 사용자·팀 뷰 + 리텐션 (userStatsDaily 사람별 일별 집계 기반 — 기간 일수만큼 문서만 읽음) ──
 let _usagePeopleDays = 30;
 function usageSetPeopleDays(n) {
   _usagePeopleDays = n;
@@ -926,7 +927,8 @@ async function renderUsagePeople() {
   const since = new Date(); since.setHours(0, 0, 0, 0); since.setDate(since.getDate() - (days - 1));
   const startStr = _usageDateStr(since);
   try {
-    const snap = await window._db.collection('screenVisits').where('date', '>=', startStr).get();
+    const snap = await window._db.collection('userStatsDaily')
+      .where(firebase.firestore.FieldPath.documentId(), '>=', startStr).get();
     const uMap = {}; USERS.forEach(u => uMap[u.id] = u);
     const excluded = uid => { const u = uMap[uid]; return !uid || (u && (u.isAdmin || uid === 'user')); };
     const perUser = {};            // uid -> {visits,dur,days:Set,last,screens}
@@ -934,16 +936,23 @@ async function renderUsagePeople() {
     const heat = Array.from({ length: 7 }, () => new Array(24).fill(0)); // [getDay()][hour]
     const screenUsers = {};        // screen -> Set(uid)
     snap.forEach(d => {
-      const v = d.data(); const uid = v.userId;
-      if (excluded(uid)) return;
-      const p = perUser[uid] || (perUser[uid] = { visits: 0, dur: 0, days: new Set(), last: null, screens: {} });
-      p.visits++; p.dur += v.durationSec || 0; if (v.date) p.days.add(v.date);
-      const at = v.enterAt?.toDate ? v.enterAt.toDate() : (v.enterAt ? new Date(v.enterAt) : null);
-      if (at && (!p.last || at > p.last)) p.last = at;
-      p.screens[v.screen] = (p.screens[v.screen] || 0) + 1;
-      if (v.date) (dau[v.date] = dau[v.date] || new Set()).add(uid);
-      if (at) heat[at.getDay()][at.getHours()]++;
-      (screenUsers[v.screen] = screenUsers[v.screen] || new Set()).add(uid);
+      const date = d.id, wd = new Date(date + 'T00:00:00').getDay();
+      const day = d.data();
+      Object.keys(day).forEach(uid => {
+        if (excluded(uid)) return;
+        const v = day[uid] || {};
+        if (!v.visits && !v.dur) return;
+        const p = perUser[uid] || (perUser[uid] = { visits: 0, dur: 0, days: new Set(), last: null, screens: {} });
+        p.visits += v.visits || 0; p.dur += v.dur || 0; p.days.add(date);
+        const at = v.last?.toDate ? v.last.toDate() : (v.last ? new Date(v.last) : null);
+        if (at && (!p.last || at > p.last)) p.last = at;
+        Object.keys(v.screens || {}).forEach(s => {
+          p.screens[s] = (p.screens[s] || 0) + (v.screens[s].v || 0);
+          (screenUsers[s] = screenUsers[s] || new Set()).add(uid);
+        });
+        (dau[date] = dau[date] || new Set()).add(uid);
+        Object.keys(v.hours || {}).forEach(h => { if (heat[wd][+h] != null) heat[wd][+h] += v.hours[h] || 0; });
+      });
     });
     const userIds = Object.keys(perUser);
     const activeCount = userIds.length;
@@ -1092,6 +1101,11 @@ let _usageCurScreen = null;
 let _usageSegStart  = null;  // 현재 활성 구간 시작 시각(performance.now 기준), 탭 비활성 중엔 null
 let _usageAccumMs   = 0;     // 아직 저장 안 한 누적 체류시간(ms)
 let _usageFlushTimer = null;
+// 방문 1번 = screenVisits 문서 1개. 30초마다 그 문서의 durationSec만 늘린다(예전엔 30초마다 새 문서를 add해서
+// 18만 개가 쌓이고 방문 횟수도 30초 조각 수로 부풀었음 — 2026-11-24 수정)
+let _usageVisitRef = null;      // 이번 방문의 screenVisits 문서(첫 저장 때 만듦)
+let _usageVisitCounted = false; // 방문 횟수를 이미 +1 했는지
+let _usageVisitEnter = null;    // 이번 방문 진입 시각
 
 function _usageDateStr(d) {
   return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
@@ -1104,6 +1118,7 @@ function _usageBeginVisit(screen, loadMs) {
   _usageCurScreen = screen;
   _usageSegStart  = document.hidden ? null : performance.now();
   _usageAccumMs   = 0;
+  _usageVisitRef = null; _usageVisitCounted = false; _usageVisitEnter = new Date();
   _usageLogLoad(screen, loadMs);
   if (!_usageFlushTimer) _usageFlushTimer = setInterval(_usageFlushCurrent, 30000);
 }
@@ -1129,19 +1144,30 @@ function _usageEndVisit() {
   _usageSegStart  = null;
 }
 
+// 체류시간 저장 — 방문 첫 저장에서만 방문 횟수 +1, 이후엔 같은 문서·같은 날짜 칸에 체류시간만 더한다.
+// 날짜는 진입한 날 기준(자정을 넘겨 머물러도 진입일에 붙음).
 async function _usageWriteVisit(screen, durationSec) {
   if (!window._db || !currentUser) return;
-  const now = new Date();
-  const date = _usageDateStr(now);
-  try {
-    await window._db.collection('screenVisits').add({
-      screen, userId: currentUser.id, enterAt: now, durationSec, date
-    });
-    const inc = firebase.firestore.FieldValue.increment;
-    await window._db.collection('screenStatsDaily').doc(date).set({
-      [screen]: { visitCount: inc(1), totalDurationSec: inc(durationSec) }
-    }, { merge: true });
-  } catch(e) { console.error('[사용현황] 방문기록 저장 실패:', e); }
+  // await 전에 이번 방문 상태를 잡아둔다(그 사이 다른 화면으로 넘어가도 섞이지 않게)
+  const first = !_usageVisitCounted; _usageVisitCounted = true;
+  if (!_usageVisitRef) _usageVisitRef = window._db.collection('screenVisits').doc();
+  const ref = _usageVisitRef, enter = _usageVisitEnter || new Date();
+  const date = _usageDateStr(enter), uid = currentUser.id, hour = String(enter.getHours());
+  const inc = firebase.firestore.FieldValue.increment;
+  const results = await Promise.allSettled([
+    ref.set({ screen, userId: uid, enterAt: enter, date, durationSec: inc(durationSec) }, { merge: true }),
+    window._db.collection('screenStatsDaily').doc(date).set({
+      [screen]: Object.assign({ totalDurationSec: inc(durationSec) }, first ? { visitCount: inc(1) } : {})
+    }, { merge: true }),
+    // 사람별 일별 집계 — 사용현황 '사람·팀' 탭과 메뉴 탭 사람 필터가 이 문서(하루 1개)만 읽는다
+    window._db.collection('userStatsDaily').doc(date).set({
+      [uid]: Object.assign(
+        { dur: inc(durationSec), last: new Date(),
+          screens: { [screen]: Object.assign({ d: inc(durationSec) }, first ? { v: inc(1) } : {}) } },
+        first ? { visits: inc(1), hours: { [hour]: inc(1) } } : {})
+    }, { merge: true }),
+  ]);
+  results.forEach(r => { if (r.status === 'rejected') console.error('[사용현황] 방문기록 저장 실패:', r.reason); });
 }
 
 async function _usageLogLoad(screen, loadMs) {

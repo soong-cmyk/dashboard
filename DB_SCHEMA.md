@@ -1,6 +1,6 @@
 # Firestore DB Schema
 
-총 **35개** 컬렉션 (운영 데이터 · 삭제 백업 · 사용현황 · 프로젝트 일지 · AI · 서버 전용). 폐기된 `pipeline` 포함.
+총 **36개** 컬렉션 (운영 데이터 · 삭제 백업 · 사용현황 · 프로젝트 일지 · AI · 서버 전용). 폐기된 `pipeline` 포함.
 
 > **보정 이력 (2026-11-23)** — 코드(`*.js`, `dashboard-functions/functions/index.js`)의 실제 저장 필드와 대조
 > - 누락 컬렉션 15개 추가: `deleted_sellers` `deleted_media` `errorEvents` `aiQueries` `aiRules`
@@ -507,18 +507,19 @@ KPI 메뉴에서 사용. 본부·팀 단위 **매출(이익) 목표**를 월별�
 
 ## 15. `screenVisits` — 화면 방문 기록 🆕
 
-문서 ID: 자동생성 (add)
+문서 ID: 자동생성 — **방문 1번 = 문서 1개**
 
 | 필드 | 타입 | 설명 |
 |------|------|------|
 | screen | string | 화면 키 (`dashboard` `campaigns` 등) |
 | userId | string | 사용자 ID |
 | enterAt | Date | 진입 시각 |
-| durationSec | number | 체류 시간(초) |
-| date | string | 날짜 (`YYYY-MM-DD`) |
+| durationSec | number | 체류 시간(초) — 30초마다 `increment`로 늘어남 |
+| date | string | 진입한 날짜 (`YYYY-MM-DD`) |
 
 > 관리자(`isAdmin`) 사용 기록은 집계에서 제외된다.
-> 30초 주기로 flush.
+> ⚠ 2026-11-24 이전 문서는 **30초 조각마다 1개씩** add된 것(enterAt=저장 시각, durationSec≤30)이라 방문 수로 세면 안 된다. 그 기간 사람별 집계는 `userStatsDaily`로 옮겨 채웠다.
+> 화면에서 이 컬렉션을 직접 읽는 곳은 없다(원본 보관용). 사용현황 화면은 `screenStatsDaily`·`userStatsDaily`만 읽는다.
 
 ---
 
@@ -529,7 +530,7 @@ KPI 메뉴에서 사용. 본부·팀 단위 **매출(이익) 목표**를 월별�
 ```
 {
   [screen]: {
-    visitCount: number,        // 방문 횟수
+    visitCount: number,        // 방문 횟수 (2026-11-24 이전 값은 30초 조각 수라 부풀려져 있음)
     totalDurationSec: number,  // 총 체류시간(초)
     totalLoadMs: number,       // 총 로딩시간(ms)
     loadSampleCount: number    // 로딩시간 샘플 수
@@ -726,6 +727,27 @@ KPI 메뉴에서 사용. 본부·팀 단위 **매출(이익) 목표**를 월별�
 
 ---
 
+## 34. `userStatsDaily` — 사람별 일별 사용 집계
+
+문서 ID: 날짜 (`YYYY-MM-DD`, 방문 진입일)
+
+```
+{
+  [userId]: {
+    visits: number,              // 방문 횟수
+    dur: number,                 // 총 체류시간(초)
+    last: Date,                  // 그날 마지막 기록 시각
+    screens: { [screen]: { v: number /*방문*/, d: number /*체류초*/ } },
+    hours: { "0"~"23": number }  // 진입 시각(시) 분포
+  }
+}
+```
+
+> `_usageWriteVisit`가 `screenVisits`·`screenStatsDaily`와 함께 `increment`로 쓴다(방문 첫 저장에서만 visits·v·hours +1). 관리자 제외.
+> 사용현황 '사람·팀' 탭은 기간 일수만큼 문서만 읽고, 메뉴 탭 사람 필터는 전체(하루 1문서)를 읽는다. 예전엔 `screenVisits` 원본 수만 건을 받아서 느렸음(2026-11-24).
+
+---
+
 ## 컬렉션 요약
 
 | # | 컬렉션 | 용도 | 실시간 구독 | 비고 |
@@ -765,6 +787,7 @@ KPI 메뉴에서 사용. 본부·팀 단위 **매출(이익) 목표**를 월별�
 | 31 | `userAuth` | 비밀번호 해시 | — | 🔒 서버 전용 |
 | 32 | `perfReminders` | 성과 미입력 알림 발송 기록 | — | 🔒 서버 전용 |
 | 33 | `userActivity` | 사람별 마지막 활동 | — | 사람당 1문서 덮어쓰기, 1시간 1회, 관리자 제외 |
+| 34 | `userStatsDaily` | 사람별 일별 사용 집계 | — | 날짜당 1문서, 관리자 제외 |
 
 ---
 
