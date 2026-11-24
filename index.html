@@ -44,6 +44,14 @@
       <button id="login-btn" class="btn btn-primary" style="width:100%;justify-content:center;" onclick="login()">로그인</button>
     </div>
   </div>
+  <script>
+    // 로그인 안 된 상태(로그아웃 직후 새로고침 등)면 로그인 화면을 바로 덮는다 — script.js가 다 읽힐
+    // 때까지 기다리면 그 사이 대시보드 뼈대가 잠깐 보였다(2026-11-24). 판단 기준은 checkAuth와 같음(세션 7일).
+    try {
+      var _cu = localStorage.getItem('cu'), _la = +localStorage.getItem('_loginAt') || 0;
+      if (!_cu || (_la && Date.now() - _la > 7 * 24 * 60 * 60 * 1000)) document.getElementById('screen-login').style.display = 'flex';
+    } catch (e) {}
+  </script>
 
   <!-- ═══ SIDEBAR ═══ -->
   <aside class="sidebar">
