@@ -17012,10 +17012,10 @@ function _pfNiceStep(max, n = 4) {
   return [1, 2, 2.5, 5, 10].map(m => m * p).find(s => s >= raw);
 }
 // 분포 그림: x=매출, y=이익율. 점선=전체 이익율, 빨간 점=5% 미만. 극단값은 -50%~100%에서 잘라 그림
-function _pfScatter(pts, won) {
+function _pfScatter(pts, won, opt = {}) {
   pts = pts.filter(p => p.x > 0 && p.y != null && isFinite(p.y));
   if (!pts.length) return `<div class="pf-note">데이터 없음</div>`;
-  const W = 460, H = 240, L = 42, R = 14, T = 12, B = 32;
+  const W = opt.W || 460, H = opt.H || 240, L = 42, R = 14, T = 12, B = 32;
   const xs = _pfNiceStep(Math.max(...pts.map(p => p.x)));
   const xmax = Math.ceil(Math.max(...pts.map(p => p.x)) / xs) * xs;
   const clampY = y => Math.max(-50, Math.min(100, y));
@@ -17030,7 +17030,7 @@ function _pfScatter(pts, won) {
   if (ymin < 0) g += `<line x1="${L}" x2="${W - R}" y1="${sy(0)}" y2="${sy(0)}" stroke="var(--border2)" stroke-width="1"/>`;
   g += `<line x1="${L}" x2="${W - R}" y1="${sy(tot)}" y2="${sy(tot)}" stroke="var(--text3)" stroke-width="1" stroke-dasharray="4 3"/><text x="${W - R}" y="${sy(tot) - 4}" font-size="10" text-anchor="end">전체 ${tot.toFixed(1)}%</text>`;
   g += `<text x="${(L + W - R) / 2}" y="${H - 2}" font-size="10" text-anchor="middle">매출 →</text>`;
-  const labeled = new Set([...pts].sort((a, b) => b.x - a.x).slice(0, 3).map(p => p.k));
+  const labeled = new Set([...pts].sort((a, b) => b.x - a.x).slice(0, opt.labels || 3).map(p => p.k));
   pts.forEach(p => {
     const cx = sx(p.x).toFixed(1), cy = sy(p.y).toFixed(1), c = p.y < 5 ? 'var(--red)' : 'var(--accent)';
     const tip = `<b>${_escHtml(p.k)}</b><br>매출 ${won(p.x)} · 이익율 ${p.y.toFixed(1)}%`;
@@ -17043,6 +17043,30 @@ function _pfScatter(pts, won) {
   });
   return `<svg class="pf-svg" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="매출 규모와 이익율 분포">${g}</svg>`
     + `<div class="pf-note">오른쪽 아래 = 매출은 큰데 남는 게 적은 곳. 빨간 점 = 이익율 5% 미만. 점에 마우스를 올리면 이름이 나와요.</div>`;
+}
+// 분포 그림 상자 — 오른쪽 위 ↗ 버튼으로 크게 보기(모달). 데이터는 id별로 보관했다가 모달에서 다시 그림
+const _pfScatterStore = {};
+function _pfScatterBox(id, title, pts, won) {
+  _pfScatterStore[id] = { title, pts, won };
+  return `<div class="pf-box"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;"><h3 style="margin:0;">${title}</h3>`
+    + `<button type="button" class="pf-expand" onclick="pfScatterExpand('${id}')" title="크게 보기" aria-label="${title} 크게 보기">↗</button></div>${_pfScatter(pts, won)}</div>`;
+}
+function pfScatterExpand(id) {
+  const d = _pfScatterStore[id];
+  if (!d) return;
+  let ov = document.getElementById('modalPfScatter');
+  if (!ov) {
+    ov = document.createElement('div');
+    ov.className = 'modal-overlay'; ov.id = 'modalPfScatter';
+    ov.innerHTML = `<div class="modal" style="width:960px;padding:18px 22px;"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;"><b id="pf-sc-title" style="font-size:15px;"></b><button type="button" class="btn btn-ghost btn-sm" onclick="closeModal('modalPfScatter')" aria-label="닫기">✕</button></div><div id="pf-sc-body"></div></div>`;
+    document.body.appendChild(ov);
+    _pfBindTips(ov);
+  }
+  document.getElementById('pf-sc-title').textContent = d.title;
+  // 크게 볼 땐 매출 상위 10곳까지 이름 표시
+  document.getElementById('pf-sc-body').innerHTML = _pfScatter(d.pts, d.won, { W: 900, H: 480, labels: 10 });
+  ov.classList.add('open');
+  _updateBodyScrollLock();
 }
 // data-pftip 속성 요소에 툴팁 — 컨테이너 단위 위임(다시 그려도 한 번만 걸림)
 function _pfBindTips(container) {
@@ -17121,7 +17145,7 @@ function renderPerfProfit() {
     <div class="pf-two">
       <div class="pf-box"><h3>매출이익 상위 8곳</h3>${_pfHBars(byPrf.slice(0, 8).map(r => ({ k: r.adv, v: r.prf })), won)}
         ${top3 != null ? `<div class="pf-note" style="margin-top:6px;">상위 3곳이 전체 매출이익의 <b>${top3.toFixed(0)}%</b></div>` : ''}</div>
-      <div class="pf-box"><h3>매출 규모 × 이익율</h3>${_pfScatter(rows.map(r => ({ k: r.adv, x: r.amt, y: r.amt > 0 ? r.rate : null })), won)}</div>
+      ${_pfScatterBox('profit', '매출 규모 × 이익율', rows.map(r => ({ k: r.adv, x: r.amt, y: r.amt > 0 ? r.rate : null })), won)}
     </div>
     <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:8px;">
       ${_pfBandLegend()}
@@ -17296,9 +17320,9 @@ function renderPerfMediaProfit() {
     <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:12px;">${prodSel}</div>
     ${_pfMoneyTiles(rows, '매체사', won)}
     <div class="pf-two">
-      <div class="pf-box"><h3>매출 규모 × 이익율</h3>${_pfScatter(rows.map(r => ({ k: r.key, x: r.amt, y: r.rate })), won)}</div>
       <div class="pf-box"><h3>1만 건 보낼 때 남는 돈 (문자)</h3>${_pfHBars(p10.map(r => ({ k: r.key, v: r.per10k })), v => Math.round(v).toLocaleString() + '원')}
         <div class="pf-note" style="margin-top:6px;">= 매출이익 ÷ 실발송 × 1만. 단가가 달라도 매체끼리 바로 비교됩니다.</div></div>
+      ${_pfScatterBox('mprofit', '매출 규모 × 이익율', rows.map(r => ({ k: r.key, x: r.amt, y: r.rate })), won)}
     </div>
     <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:8px;">
       ${_pfBandLegend()}
@@ -18627,7 +18651,6 @@ function renderPerfHistory() {
     const lastTxt = st.last ? st.last.slice(2).replace(/-/g, '.') : '—';
     html += `<div>
       <div class="pf-hrow${open ? ' open' : ''}" onclick="perfHistToggle(this, ${i})">
-        <div class="pf-av" aria-hidden="true">${_escHtml((adv.replace(/^[(㈜\s]*(주식회사|\(주\)|㈜)?\s*/, '') || adv).slice(0, 1))}</div>
         <div style="min-width:0;"><div class="pf-hn" title="${_escHtml(adv)}">${_escHtml(adv)}</div><div class="pf-hm">${st.cat ? _escHtml(st.cat) + ' · ' : ''}${st.n}건 · 최근 ${lastTxt}</div></div>
         <div class="pf-kv pf-hide-n"><div class="k">평균 CTR (문자)</div><div class="v">${st.ctr == null ? '—' : st.ctr.toFixed(2) + '%'} ${d == null ? '' : `<span class="${d >= 0 ? 'pf-up' : 'pf-down'}">${d >= 0 ? '▲' : '▼'} ${Math.abs(d).toFixed(2)}p</span>`}</div></div>
         <div class="pf-hide-n">${_perfHistSpark(st.months, monthKeys)}</div>
