@@ -60,7 +60,8 @@
       <!--div class="logo-name">BRAIN<span>CUBE</span></div -->
     </div>
     <nav class="nav">
-      <div class="nav-sec">메뉴</div>
+      <!-- 메뉴 묶음(2026-11-24): 운영 / 성과 / 재무 소제목. 관리 묶음은 맨 아래 -->
+      <div class="nav-sec">운영</div>
       <div class="nav-item active" id="nav-dashboard" onclick="goScreen('dashboard')">
         <span class="nav-icon">🎛️</span>대시보드
       </div>
@@ -70,23 +71,25 @@
       <div class="nav-item" id="nav-campaigns" onclick="goScreen('campaigns')">
         <span class="nav-icon">📋</span>캠페인 목록
       </div>
+      <div class="nav-item" id="nav-projectlog" onclick="goScreen('projectlog')">
+        <span class="nav-icon">✎</span>프로젝트일지
+      </div>
+      <div class="nav-sec">성과</div>
       <div class="nav-item" id="nav-perf" onclick="goScreen('perf')">
         <span class="nav-icon">📈</span>성과분석
       </div>
-      <div class="nav-item" id="nav-settlement" onclick="goScreen('settlement')">
-        <span class="nav-icon">🧾</span>정산
-      </div>
       <div class="nav-item" id="nav-monthly" onclick="goScreen('monthly')">
         <span class="nav-icon">📊</span>월별 발송량
+      </div>
+      <div class="nav-sec">재무</div>
+      <div class="nav-item" id="nav-settlement" onclick="goScreen('settlement')">
+        <span class="nav-icon">🧾</span>정산
       </div>
       <div class="nav-item" id="nav-tax" onclick="goScreen('tax')">
         <span class="nav-icon">📑</span>세금계산서
       </div>
       <div class="nav-item" id="nav-kpi" onclick="goScreen('kpi')">
         <span class="nav-icon">🎯</span>KPI/매출현황
-      </div>
-      <div class="nav-item" id="nav-projectlog" onclick="goScreen('projectlog')">
-        <span class="nav-icon">✎</span>프로젝트일지
       </div>
 
 <!--
@@ -103,8 +106,8 @@
         <span class="nav-icon" style="position: relative;top: -3px;">💳</span>월별 지급내역
       </div>
 -->
-      <div class="nav-item" id="nav-media" onclick="goScreen('media')"
-        style="margin-top:auto;border-top:1px solid var(--border);padding-top:10px;margin-top:auto;">
+      <div class="nav-sec" style="margin-top:auto;border-top:1px solid var(--border);padding-top:12px;">관리</div>
+      <div class="nav-item" id="nav-media" onclick="goScreen('media')">
         <span class="nav-icon">📡</span>매체사 관리
       </div>
       <div class="nav-item" id="nav-seller" onclick="goScreen('seller')">
@@ -2558,6 +2561,7 @@
           <button class="view-tab"        id="perf-tab-month"   onclick="perfSwitchTab('month')">월별 × 카테고리</button>
           <button class="view-tab"        id="perf-tab-mrank"   onclick="perfSwitchTab('mrank')">📊 매체 추천</button>
           <button class="view-tab"        id="perf-tab-dataqa"  onclick="perfSwitchTab('dataqa')" style="display:none;">🔎 데이터 점검</button>
+          <span aria-hidden="true" style="align-self:center;width:1px;height:16px;background:var(--border2);margin:0 6px;"></span>
           <button class="view-tab"        id="perf-tab-profit"  onclick="perfSwitchTab('profit')">💰 광고주 수익성</button>
           <button class="view-tab"        id="perf-tab-mprofit" onclick="perfSwitchTab('mprofit')">💰 매체 수익성</button>
         </div>
