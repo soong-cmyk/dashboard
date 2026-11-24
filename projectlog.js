@@ -3783,7 +3783,8 @@ function _plBuildLogNewTabSkeleton(container) {
     </div>
   `;
 
-  const _plLogFilterChange = () => { _plPage = 1; _plRenderNewRows(); };
+  // 검색칸 ✕ 버튼(인라인 onmousedown)이 전역 이름으로 부르므로 window에 둔다 — 지역 const였을 때 ✕가 'not defined'로 동작 안 함
+  const _plLogFilterChange = window._plLogFilterChange = () => { _plPage = 1; _plRenderNewRows(); };
   _plComboSetup('pl-f-seller',  'pl-f-seller-list',  _plSellerNamesWithInternalRecent,  _plLogFilterChange);
   _plComboSetup('pl-f-project', 'pl-f-project-list', _plProjectNamesRecent, _plLogFilterChange);
   _plComboSetup('pl-f-media',   'pl-f-media-list',   _plMediaNamesRecent,   _plLogFilterChange);
