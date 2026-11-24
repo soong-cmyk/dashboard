@@ -1018,4 +1018,4 @@ td.grp-confirm{border-left:2px solid var(--orange-bg);}
 .pf-tbl>thead>tr>th:hover .pf-sort{color:var(--text3);}
 .pf-tbl>thead>tr>th.on .pf-sort{color:var(--accent);}
 /* 사이드바 메뉴 옆 'N'(새로 바뀜) 표시 */
-.nav-new{margin-left:6px;display:inline-flex;width:16px;height:16px;border-radius:50%;background:var(--orange);color:#fff;font-size:10px;font-weight:800;align-items:center;justify-content:center;line-height:1;}
+.nav-new{margin-left:5px;display:inline-flex;width:13px;height:13px;border-radius:50%;background:var(--orange-bg);color:var(--orange);border:1px solid #ffc999;font-size:8.5px;font-weight:500;align-items:center;justify-content:center;line-height:1;vertical-align:1px;}

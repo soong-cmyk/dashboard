@@ -1579,7 +1579,27 @@ async function renderUsageActionStats() {
   }
 }
 
+// ── 사이드바 'N'(새로 바뀐 메뉴) 표시 (2026-11-24) ──
+// 사람마다 그 메뉴를 한 번 열면 사라짐(브라우저 localStorage, 사용자 아이디별). 다음에 또 새로 바뀌면
+// _NAV_NEW의 값(버전)을 올리면 다시 뜬다. 메뉴 옆 <span class="nav-new" id="nav-new-메뉴">가 대상.
+const _NAV_NEW = { perf: 'v1' };
+function _navNewKey(screen) { return '_navNew_' + screen + '_' + _NAV_NEW[screen] + '_' + (currentUser?.id || ''); }
+function _navNewSync() {
+  Object.keys(_NAV_NEW).forEach(k => {
+    const el = document.getElementById('nav-new-' + k);
+    if (!el) return;
+    let seen = false;
+    try { seen = !!localStorage.getItem(_navNewKey(k)); } catch (e) {}
+    el.style.display = (currentUser && !seen) ? '' : 'none';
+  });
+}
+function _navNewSeen(screen) {
+  if (!_NAV_NEW[screen] || !currentUser) return;
+  try { localStorage.setItem(_navNewKey(screen), '1'); } catch (e) {}
+  _navNewSync();
+}
 function _updateUserUI() {
+  _navNewSync();
   if (!currentUser) return;
   const av = document.getElementById('sidebar-avatar');
   const nm = document.getElementById('sidebar-name');
@@ -2243,6 +2263,7 @@ function goScreen(name, skipPush) {
   document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
   const navIds = {dashboard:'nav-dashboard',calendar:'nav-calendar',campaigns:'nav-campaigns',perf:'nav-perf',settlement:'nav-settlement',monthly:'nav-monthly',tax:'nav-tax',kpi:'nav-kpi',projectlog:'nav-projectlog',pipeline:'nav-pipeline',adreport:'nav-adreport',media:'nav-media','media-detail':'nav-media',seller:'nav-seller',users:'nav-users',usage:'nav-usage',aiquery:'nav-aiquery',payment:'nav-payment','payment-detail':'nav-payment'};
   if (navIds[name]) document.getElementById(navIds[name])?.classList.add('active');
+  _navNewSeen(name);
 
   // breadcrumb
   const labels = {dashboard:'대시보드',calendar:'캘린더',campaigns:'캠페인 목록',perf:'성과분석',settlement:'정산',monthly:'월별 발송량',tax:'세금계산서',kpi:'KPI/매출현황',projectlog:'프로젝트일지',pipeline:'영업 리포트',adreport:'광고주 리포트',media:'매체사 관리','media-detail':'매체사 상세',seller:'매출처 관리',users:'사용자 관리',usage:'사용현황',aiquery:'질의 로그',payment:'월별 지급내역','payment-detail':'월별 지급내역 상세'};
