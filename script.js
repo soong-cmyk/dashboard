@@ -17088,7 +17088,8 @@ function _pfBindTips(container) {
 function _pfTh(cols, sort, fn) {
   return cols.map(c => {
     const on = sort.key === c.key;
-    return `<th class="${c.l ? 'l ' : ''}${on ? 'on' : ''}" onclick="${fn}('${c.key}')">${c.label}${on ? (sort.dir < 0 ? ' ▼' : ' ▲') : ''}</th>`;
+    // 정렬 중인 칸은 ▼/▲, 나머지는 흐린 ↕로 '눌러서 정렬 가능'을 표시
+    return `<th class="${c.l ? 'l ' : ''}${on ? 'on' : ''}" onclick="${fn}('${c.key}')" title="눌러서 정렬">${c.label}<span class="pf-sort">${on ? (sort.dir < 0 ? '▼' : '▲') : '↕'}</span></th>`;
   }).join('');
 }
 // 매트릭스 요약 카드 — cells: [{label, avg, count}] (평균 CTR = 지금 매트릭스와 같은 단순 평균)
