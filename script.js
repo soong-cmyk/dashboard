@@ -426,6 +426,12 @@ async function login() {
     try {
       const res = await window._fbFns.httpsCallable('verifyLogin')({ id, pw });
       user = res.data && res.data.user ? res.data.user : null;
+      // Firebase 출입증으로 로그인(보안 2단계, 2026-11-24). 실패해도 지금은 로그인을 막지 않는다 —
+      // 규칙을 잠그기 전까지는 출입증 없이도 데이터를 읽을 수 있기 때문(잠근 뒤엔 데이터가 안 뜸 → 콘솔 경고로 확인).
+      if (user && res.data.token && window._fbAuth) {
+        try { await window._fbAuth.signInWithCustomToken(res.data.token); }
+        catch (e) { console.warn('[login] Firebase 출입증 로그인 실패:', e && (e.code || e.message)); }
+      }
       // 평문 비밀번호는 더 이상 세션/로컬스토리지에 보관하지 않는다(2026-11-10, B2).
       // 관리자 인증이 필요한 작업(비번 초기화·사용자 등록)은 그 순간 관리자가 비번을 직접 입력한다.
     } catch (e) {
@@ -467,7 +473,8 @@ async function login() {
     }).catch(() => {});
   }
   _updateUserUI();
-  _fbWatchNotifications();
+  // 데이터 구독은 로그인(출입증) 뒤에 시작한다 — 로그인 화면에선 아무것도 읽지 않음(보안 2단계)
+  if (_fbDataStarted) _fbWatchNotifications(); else _fbStartData();
   // admin 자동 백업 — 하루 한 번
   if (user.isAdmin) {
     const today = new Date().toISOString().slice(0, 10);
@@ -519,6 +526,9 @@ function logout() {
   localStorage.removeItem('cu');
   localStorage.removeItem('_loginAt');
   goScreen('login');
+  // Firebase 출입증도 반납하고 새로고침 — 메모리에 남은 캠페인·정산 데이터를 비우고, 다음 로그인 때
+  // 새 출입증으로 구독을 처음부터 다시 건다(규칙 잠금 후엔 출입증 없는 구독이 끊겨 되살아나지 않음).
+  if (window._fbAuth) window._fbAuth.signOut().catch(() => {}).finally(() => location.reload());
 }
 // ── 사람별 마지막 활동 (2026-11-24) ──
 // 로그인 유지가 7일로 늘어 로그인 기록만으론 "요즘 쓰는지"를 알기 어려워서, 메뉴 이동 때
@@ -9233,6 +9243,14 @@ let _campFullyWatching = false;
     const h = location.hash.slice(1);
     if (h.startsWith('detail/') || h.startsWith('pljump/') || h.startsWith('taxjump/')) sessionStorage.setItem('_afterLoginHash', h);
     goScreen('login', true);
+    // _fbBoot이 출입증 없는 예전 세션을 내보낸 경우 — 왜 로그인 화면인지 한 번 안내(보안 2단계)
+    try {
+      if (sessionStorage.getItem('_reloginNotice')) {
+        sessionStorage.removeItem('_reloginNotice');
+        const el = document.getElementById('login-err');
+        if (el) { el.textContent = '보안 설정이 바뀌어 한 번만 다시 로그인해 주세요.'; el.style.display = ''; }
+      }
+    } catch (e) {}
     return;
   }
   // 세션이 살아있어 로그인 화면 없이 바로 복원되는 경우(탭 재방문/새로고침)도
@@ -14553,30 +14571,52 @@ _populateProductSelects();
 _populateCategorySelects();
 _renderCalLegend();
 
-// 페이지 로드 시 Firestore 실시간 구독 시작
-_fbWatchCampaignYears();
-_fbWatchCampaigns();
-_fbWatchPipeline();
-_fbLoadPipelineTargets();
-_fbWatchSellers();
-_fbWatchMedia();
-_fbWatchUsers();
-_fbWatchTax();
-if (currentUser) _fbWatchNotifications();
-
-// 최원준 계정 최초 1회 자동 등록
-(async function() {
-  if (!window._db) return;
-  try {
-    const doc = await window._db.collection('users').doc('wonjoon').get();
-    if (!doc.exists) {
-      await window._db.collection('users').doc('wonjoon').set({
-        id:'wonjoon', pw:'1234', name:'최원준', bonbu:'', dept:'',
-        rank:'대표이사', isAdmin:false, perms:{ops:true}
-      });
-    }
-  } catch(e) {}
+// Firestore 실시간 구독 시작 — 로그인한 뒤에만(보안 2단계, 2026-11-24).
+// 예전엔 페이지를 열자마자(로그인 화면에서도) 전부 구독했는데, 규칙을 '로그인한 직원만'으로 잠그면
+// 출입증 없이 건 구독은 거부되고 되살아나지 않는다. 그래서 세션이 있으면 저장된 출입증 확인 후,
+// 없으면 login()에서 시작한다. 다른 파일(projectlog.js 등)의 상시 구독은 _fbWhenDataStart로 줄을 세운다.
+let _fbDataStarted = false;
+const _fbDataQueue = [];
+function _fbStartData() {
+  if (_fbDataStarted) return;
+  _fbDataStarted = true;
+  _fbWatchCampaignYears();
+  _fbWatchCampaigns();
+  _fbWatchPipeline();
+  _fbLoadPipelineTargets();
+  _fbWatchSellers();
+  _fbWatchMedia();
+  _fbWatchUsers();
+  _fbWatchTax();
+  if (currentUser) _fbWatchNotifications();
+  _fbDataQueue.splice(0).forEach(fn => { try { fn(); } catch (e) { console.error('[FB] 구독 시작 실패:', e); } });
+}
+window._fbWhenDataStart = fn => { if (_fbDataStarted) fn(); else _fbDataQueue.push(fn); };
+(async function _fbBoot() {
+  // 저장된 Firebase 로그인 상태 확인(보통 0.1초 안). 5초 넘게 응답이 없으면 확인을 건너뛴다.
+  const fbUser = await Promise.race([
+    window._fbAuthReady || Promise.resolve(null),
+    new Promise(res => setTimeout(() => res('timeout'), 5000)),
+  ]);
+  if (!currentUser) {
+    // 대시보드 세션이 끝났는데(7일 만료 등) Firebase 로그인만 남아 있으면 같이 정리
+    if (fbUser && fbUser !== 'timeout' && window._fbAuth) window._fbAuth.signOut().catch(() => {});
+    return; // 로그인 화면 — login()에서 시작
+  }
+  if (window._fbAuth && fbUser !== 'timeout' && (!fbUser || fbUser.uid !== currentUser.id)) {
+    // 출입증 없는 예전 세션(이 코드 배포 전 로그인) 또는 다른 사람 출입증 → 한 번 다시 로그인
+    const h = location.hash.slice(1);
+    if (h.startsWith('detail/') || h.startsWith('pljump/') || h.startsWith('taxjump/')) sessionStorage.setItem('_afterLoginHash', h);
+    try { sessionStorage.setItem('_reloginNotice', '1'); } catch (e) {}
+    localStorage.removeItem('cu');
+    localStorage.removeItem('_loginAt');
+    if (fbUser) await window._fbAuth.signOut().catch(() => {});
+    location.reload();
+    return;
+  }
+  _fbStartData();
 })();
+
 
 // ══════════════════════════════════════════
 // 효율 분석 (Efficiency Analysis)

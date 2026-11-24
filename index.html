@@ -4183,6 +4183,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-functions-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
 <script>
   const firebaseConfig = {
     apiKey: "AIzaSyCU7qZOE4yJCWa5vhxpuxO5ZDBEKTTPY9U",
@@ -4200,6 +4201,17 @@
   // 로그인·비밀번호 서버 검증용 Cloud Functions(서울 리전). 로드 실패해도 로그인은 구방식으로 폴백(2026-10-23).
   try { window._fbFns = firebase.app().functions('asia-northeast3'); }
   catch (e) { console.warn('[FB] functions 초기화 실패(구방식 로그인으로 동작):', e); window._fbFns = null; }
+  // Firebase 로그인(2026-11-24, 보안 2단계) — verifyLogin이 준 출입증(커스텀 토큰)으로 로그인해 두면
+  // Firestore 규칙을 '로그인한 직원만'으로 잠글 수 있다. 로그인 상태는 브라우저(IndexedDB)에 남아 새로고침해도 유지.
+  // _fbAuthReady: 저장된 로그인 상태를 처음 확인했을 때 풀리는 약속(사용자 또는 null). SDK 로드 실패 시 null.
+  window._fbAuth = null;
+  window._fbAuthReady = Promise.resolve(null);
+  try {
+    window._fbAuth = firebase.auth();
+    window._fbAuthReady = new Promise(res => {
+      const un = window._fbAuth.onAuthStateChanged(u => { un(); res(u); });
+    });
+  } catch (e) { console.warn('[FB] auth 초기화 실패(출입증 없이 동작):', e); window._fbAuth = null; }
 
   // file:// 환경에서 long polling 자동 감지 (v10 기본값)
   try { _fbDB.settings({ experimentalAutoDetectLongPolling: true, merge: true }); }

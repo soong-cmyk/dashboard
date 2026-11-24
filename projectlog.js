@@ -9322,4 +9322,5 @@ if (document.getElementById('screen-projectlog')?.classList.contains('active')) 
 // PL_GOALS(광고주/브랜드 목표)는 원래 프로젝트일지 화면에 들어가야만 구독이 시작됐는데,
 // KPI/매출현황 메뉴의 "KPI 달성률(평균)" 행이 여기서 수기로 입력한 광고주 월 KPI 달성률을
 // 평균내 써야 해서, 프로젝트일지를 한 번도 안 열어도 항상 로드되도록 여기서 바로 시작한다.
-_plWatchGoals();
+// 단 로그인(출입증) 뒤에 — script.js _fbWhenDataStart(보안 2단계, 2026-11-24).
+if (window._fbWhenDataStart) window._fbWhenDataStart(_plWatchGoals); else _plWatchGoals();
