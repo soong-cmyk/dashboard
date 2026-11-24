@@ -9243,14 +9243,6 @@ let _campFullyWatching = false;
     const h = location.hash.slice(1);
     if (h.startsWith('detail/') || h.startsWith('pljump/') || h.startsWith('taxjump/')) sessionStorage.setItem('_afterLoginHash', h);
     goScreen('login', true);
-    // _fbBoot이 출입증 없는 예전 세션을 내보낸 경우 — 왜 로그인 화면인지 한 번 안내(보안 2단계)
-    try {
-      if (sessionStorage.getItem('_reloginNotice')) {
-        sessionStorage.removeItem('_reloginNotice');
-        const el = document.getElementById('login-err');
-        if (el) { el.textContent = '보안 설정이 바뀌어 한 번만 다시 로그인해 주세요.'; el.style.display = ''; }
-      }
-    } catch (e) {}
     return;
   }
   // 세션이 살아있어 로그인 화면 없이 바로 복원되는 경우(탭 재방문/새로고침)도
@@ -14607,7 +14599,6 @@ window._fbWhenDataStart = fn => { if (_fbDataStarted) fn(); else _fbDataQueue.pu
     // 출입증 없는 예전 세션(이 코드 배포 전 로그인) 또는 다른 사람 출입증 → 한 번 다시 로그인
     const h = location.hash.slice(1);
     if (h.startsWith('detail/') || h.startsWith('pljump/') || h.startsWith('taxjump/')) sessionStorage.setItem('_afterLoginHash', h);
-    try { sessionStorage.setItem('_reloginNotice', '1'); } catch (e) {}
     localStorage.removeItem('cu');
     localStorage.removeItem('_loginAt');
     if (fbUser) await window._fbAuth.signOut().catch(() => {});
