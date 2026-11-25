@@ -1071,3 +1071,4 @@ td.grp-confirm{border-left:2px solid var(--orange-bg);}
 .pf-tblwrap .pf-tbl>tbody>tr:last-child>td{border-bottom:none;}
 .pf-box{background:var(--surface);}
 .pf-tile{box-shadow:var(--shadow);}
+.pf-tabbadge{display:inline-block;margin-left:5px;min-width:16px;padding:0 5px;border-radius:999px;background:var(--red-bg);color:var(--red);font-size:10.5px;font-weight:700;line-height:16px;text-align:center;vertical-align:1px;}

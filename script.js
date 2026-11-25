@@ -16447,6 +16447,7 @@ function initPerfScreen() {
     tip.style.cssText = 'display:none;position:fixed;z-index:9999;background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:10px 14px;box-shadow:0 4px 16px rgba(0,0,0,0.15);font-size:12px;line-height:1.7;pointer-events:none;';
     document.body.appendChild(tip);
   }
+  _perfQABadge();
   const _startTab = _perfPendingTab || 'history';   // 기본은 광고주 히스토리(뒤로가기 복원 시 그 탭)
   _perfPendingTab = null;
   const _bv = _perfPendingBrandView; _perfPendingBrandView = null;
@@ -16718,6 +16719,7 @@ function perfSwitchTab(tab, fromPop, initial) {
 }
 
 function renderPerfCurrent() {
+  _perfQABadge(); // 데이터가 바뀌면(성과 입력 등) 탭 옆 내 미입력 건수도 갱신
   if (_perfTab === 'matrix')  renderPerfMatrix();
   else if (_perfTab === 'time')  renderPerfTimeMatrix();
   else if (_perfTab === 'month') renderPerfMonthMatrix();
@@ -17030,6 +17032,18 @@ function perfMatrixCatToggle(cat) {
 // ══════════════════════════════════════════
 // 데이터 점검(전체 공개, 2026-11-25~): 발송일 지났는데 핵심 성과값 미입력인 캠페인
 // ══════════════════════════════════════════
+// 탭 이름 옆 '내 미입력 건수' — 로그인한 사람이 담당(ops)인 캠페인 중 발송일 지났는데 핵심 성과값이 빈 건(연도 필터와 무관)
+function _perfQABadge() {
+  const el = document.getElementById('perf-qa-badge');
+  if (!el) return;
+  const me = currentUser?.name;
+  const today = _dateKey(new Date());
+  const n = me ? DATA.filter(c => c.status !== '삭제' && c.ops === me && c.product !== '퍼미션콜' && c.product !== 'CPS'
+    && (c.date || '').slice(0, 10) && (c.date || '').slice(0, 10) <= today && !_perfKeyEntered(c)).length : 0;
+  el.textContent = n;
+  el.hidden = !n;
+  el.title = n ? `내가 담당인 캠페인 중 성과 미입력 ${n}건` : '';
+}
 function renderPerfDataQA() {
   const container = document.getElementById('perf-view-dataqa');
   if (!container) return;
@@ -17050,7 +17064,7 @@ function renderPerfDataQA() {
     if (checkedMonths.length && !checkedMonths.includes((c.date || '').slice(5, 7))) return false;
     return true;
   });
-  if (!pool.length) { container.innerHTML = `<div class="pf-seg" role="group" style="margin-bottom:12px;"><button type="button" aria-pressed="${!_isDb}" onclick="_perfQAMode='key';renderPerfDataQA()">핵심 성과값 미입력</button><button type="button" aria-pressed="${_isDb}" onclick="_perfQAMode='db';renderPerfDataQA()">DB 미입력 (DB 받는 광고주)</button></div><div style="padding:48px;text-align:center;color:var(--text3);font-size:13px;">대상 캠페인이 없습니다.</div>`; return; }
+  if (!pool.length) { container.innerHTML = `<div class="pf-seg" role="group" style="margin-bottom:12px;"><button type="button" aria-pressed="${!_isDb}" onclick="_perfQAMode='key';renderPerfDataQA()">실발송·노출 미입력</button><button type="button" aria-pressed="${_isDb}" onclick="_perfQAMode='db';renderPerfDataQA()">DB 미입력</button></div><div style="padding:48px;text-align:center;color:var(--text3);font-size:13px;">대상 캠페인이 없습니다.</div>`; return; }
 
   const byOps = {};
   let missAll = 0;
@@ -17068,7 +17082,7 @@ function renderPerfDataQA() {
   const sorted = Object.entries(byOps).sort((a, b) =>
     (b[1].missing / b[1].total) - (a[1].missing / a[1].total) || b[1].missing - a[1].missing);
 
-  const _modeBtns = `<div class="pf-seg" role="group" aria-label="점검 항목" style="margin-bottom:12px;"><button type="button" aria-pressed="${!_isDb}" onclick="_perfQAMode='key';renderPerfDataQA()">핵심 성과값 미입력</button><button type="button" aria-pressed="${_isDb}" onclick="_perfQAMode='db';renderPerfDataQA()">DB 미입력 (DB 받는 광고주)</button></div>`;
+  const _modeBtns = `<div class="pf-seg" role="group" aria-label="점검 항목" style="margin-bottom:12px;"><button type="button" aria-pressed="${!_isDb}" onclick="_perfQAMode='key';renderPerfDataQA()">실발송·노출 미입력</button><button type="button" aria-pressed="${_isDb}" onclick="_perfQAMode='db';renderPerfDataQA()">DB 미입력</button></div>`;
   let html = _modeBtns + `<div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:14px;">
     <span style="font-size:11.5px;color:var(--text3);">${_isDb ? '같은 매출처·브랜드에서 DB를 입력한 적이 있는데(= DB·CPA 단가를 보는 광고주), 이 캠페인은 DB 칸이 비어 있어요. CPA 단가를 계산하려면 DB 수가 필요합니다. 0건이면 0을 입력해 주세요.' : '발송일이 지났는데 핵심 성과값(실발송·DB·노출 등)이 비어있는 캠페인입니다.'} 담당자를 클릭하면 목록이 펼쳐집니다.</span>
     <div style="margin-left:auto;display:flex;align-items:center;gap:14px;">
