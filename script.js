@@ -17455,7 +17455,7 @@ function renderPerfProfit() {
       ${_pfBandLegend()}
       <button class="btn btn-outline btn-sm" style="margin-left:auto;" onclick="perfProfitExcel()">⬇ 엑셀</button>
     </div>
-    <div style="overflow-x:auto;"><table class="pf-tbl"><thead><tr>${_pfTh(COLS, s, 'perfProfitSort')}</tr></thead><tbody>${body}</tbody></table></div>
+    <div class="pf-tblwrap"><table class="pf-tbl"><thead><tr>${_pfTh(COLS, s, 'perfProfitSort')}</tr></thead><tbody>${body}</tbody></table></div>
     <div class="pf-note" style="margin-top:10px;">정산 완료분 · 집행월 기준 · 이익율 = 매출이익 ÷ 매출(가중). 헤더 클릭으로 정렬, 행을 누르면 브랜드별·월별로 펼쳐집니다.</div>`;
   _pfBindTips(container);
   _pfScatterFit(container);
@@ -17633,7 +17633,7 @@ function renderPerfMediaProfit() {
       ${_pfBandLegend()}
       <button class="btn btn-outline btn-sm" style="margin-left:auto;" onclick="perfMPExcel()">⬇ 엑셀</button>
     </div>
-    <div style="overflow-x:auto;"><table class="pf-tbl"><thead><tr>${_pfTh(COLS, s, 'perfMPSort')}</tr></thead><tbody>${body}${foot}</tbody></table></div>
+    <div class="pf-tblwrap"><table class="pf-tbl"><thead><tr>${_pfTh(COLS, s, 'perfMPSort')}</tr></thead><tbody>${body}${foot}</tbody></table></div>
     <div class="pf-note" style="margin-top:10px;">
       정산 완료분 · 집행월 기준(정산탭은 DA·IPTV·CPA·CPS를 정산월로 보므로 월별 숫자가 다를 수 있음) · 이익율 = 매출이익 ÷ 매출(가중) · 헤더 클릭으로 정렬, 행을 누르면 카테고리별·월별로 펼쳐집니다.<br>
       매출이익은 정산탭 값 그대로(수동입력 포함)라 매출 − 매입 − 대행수수료와 다를 수 있음. 실발송·CTR·1만건당 이익은 문자 발송 상품만(DA·IPTV·CPA·CPS·퍼미션콜 제외).
@@ -17845,7 +17845,7 @@ function renderPerfMediaRank() {
       <select class="form-sel" style="width:170px;" onchange="_perfMRCat=this.value;renderPerfMediaRank()">${catOptions}</select>
     </div>
     ${cards}
-    <div style="overflow-x:auto;"><table class="pf-tbl"><thead><tr>${_pfTh(COLS, s, 'perfMRSort')}</tr></thead><tbody>${body}</tbody></table></div>
+    <div class="pf-tblwrap"><table class="pf-tbl"><thead><tr>${_pfTh(COLS, s, 'perfMRSort')}</tr></thead><tbody>${body}</tbody></table></div>
     <div class="pf-note" style="margin-top:10px;">
       CTR = 클릭÷${grp.reach} · 전환율 = DB·전환÷${grp.reach} · CPA = 취급고÷DB·전환 — 각 비율은 두 값이 모두 입력된 캠페인끼리만 계산(가중). 1위 표시는 선택한 상품군·카테고리 안에서만 비교. 헤더 클릭으로 정렬, 행을 누르면 캠페인 목록이 펼쳐집니다.
     </div>`;

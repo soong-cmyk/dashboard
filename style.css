@@ -1066,3 +1066,8 @@ td.grp-confirm{border-left:2px solid var(--orange-bg);}
 #perf-view-matrix,#perf-view-time,#perf-view-month{background:var(--surface);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow);padding:16px 18px;}
 #perf-view-matrix table td,#perf-view-time table td{background-clip:padding-box;}
 #perf-view-matrix tr.pm-grp:first-child>td{border-top:1px solid var(--border);}
+/* 성과분석 매체 추천·광고주 수익성·매체 수익성 표를 흰 카드로(배경과 구분, 2026-11-25) */
+.pf-tblwrap{overflow-x:auto;background:var(--surface);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow);padding:4px 8px;}
+.pf-tblwrap .pf-tbl>tbody>tr:last-child>td{border-bottom:none;}
+.pf-box{background:var(--surface);}
+.pf-tile{box-shadow:var(--shadow);}
