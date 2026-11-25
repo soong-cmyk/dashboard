@@ -18705,12 +18705,12 @@ function _perfHistStats(camps, monthKeys) {
     months: monthKeys.map(k => byM[k] || 0),
   };
 }
-// 최근 12개월 월별 캠페인 수 막대(진한 막대 = 마지막 달)
-function _perfHistSpark(arr, monthKeys) {
+// 1~12월 월별 캠페인 수 막대 — 막대 없음 = 그 달 0건, 진한 막대 = 이번 달(올해를 볼 때만), 연한 막대 = 나머지 달
+function _perfHistSpark(arr, monthKeys, curIdx) {
   const W = 150, H = 28, bw = 9, gap = (W - bw * 12) / 11, max = Math.max(1, ...arr);
   const lab = k => (+k.slice(5, 7)) + '월';
   return `<svg class="pf-svg" width="${W}" height="${H + 12}" viewBox="0 0 ${W} ${H + 12}" role="img" aria-label="최근 12개월 월별 캠페인 수">`
-    + arr.map((v, i) => { const h = v ? Math.max(3, v / max * H) : 0, x = i * (bw + gap); return h ? `<rect x="${x.toFixed(1)}" y="${(H - h).toFixed(1)}" width="${bw}" height="${h.toFixed(1)}" rx="2" fill="var(${i === 11 ? '--accent' : '--accent-light'})" stroke="var(--accent)" stroke-width="${i === 11 ? 0 : 0.6}" data-pftip="${lab(monthKeys[i])} ${v}건"/>` : ''; }).join('')
+    + arr.map((v, i) => { const h = v ? Math.max(3, v / max * H) : 0, x = i * (bw + gap); return h ? `<rect x="${x.toFixed(1)}" y="${(H - h).toFixed(1)}" width="${bw}" height="${h.toFixed(1)}" rx="2" fill="var(${i === curIdx ? '--accent' : '--accent-mid'})" data-pftip="${lab(monthKeys[i])} ${v}건"/>` : ''; }).join('')
     + `<line x1="0" x2="${W}" y1="${H + .5}" y2="${H + .5}" stroke="var(--border2)" stroke-width="1"/>`
     + `<text x="0" y="${H + 11}" font-size="9">${lab(monthKeys[0])}</text><text x="${W}" y="${H + 11}" font-size="9" text-anchor="end">${lab(monthKeys[11])}</text></svg>`;
 }
@@ -18759,17 +18759,21 @@ function renderPerfHistory() {
 
   // 최근 12개월(이번 달 포함) 키 — 막대그림용
   const now = new Date();
-  const monthKeys = Array.from({ length: 12 }, (_, i) => { const d = new Date(now.getFullYear(), now.getMonth() - 11 + i, 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); });
+  // 막대그림은 1~12월 — 위 연도 필터가 있으면 그 해, 없으면 올해(2026-11-25 사용자 요청: 최근 12개월 → 올해 1월부터)
+  const spYear = (document.getElementById('perf-f-year')?.value || '').slice(0, 4) || String(now.getFullYear());
+  const monthKeys = Array.from({ length: 12 }, (_, i) => spYear + '-' + String(i + 1).padStart(2, '0'));
+  const curIdx = +spYear === now.getFullYear() ? now.getMonth() : -1;
   const all = _perfHistStats(data, monthKeys);
   const stats = entries.map(([, camps]) => _perfHistStats(camps, monthKeys));
-  const activeFrom = monthKeys[9] + '-01';   // 이번 달 포함 최근 3개월의 첫날
+  const _af = new Date(now.getFullYear(), now.getMonth() - 2, 1);
+  const activeFrom = _af.getFullYear() + '-' + String(_af.getMonth() + 1).padStart(2, '0') + '-01';   // 이번 달 포함 최근 3개월의 첫날
   const active = stats.filter(st => st.last && st.last >= activeFrom).length;
 
   const tiles = _pfTiles([
     { k: '광고주', v: entries.length.toLocaleString() + '곳', d: filtering ? '검색·선택 결과' : '위 필터 기준' },
     { k: '캠페인', v: data.length.toLocaleString() + '건', d: _perfHistoryDbOnly ? 'DB 등록 건만' : '성과 미입력 포함 전체' },
     { k: '평균 CTR (문자)', v: all.ctr == null ? '—' : all.ctr.toFixed(2) + '%', d: '클릭 ÷ 실발송(가중)', h: 'LMS·MMS 같은 문자 발송 상품만 계산해요. DA는 노출 수가 커서 섞으면 CTR이 크게 낮아지기 때문이에요. 클릭과 실발송이 둘 다 입력된 캠페인끼리 합쳐서 나눕니다.' },
-    { k: '최근 3개월 집행', v: `${active}곳 <span style="font-size:13px;font-weight:600;color:var(--text3);">/ ${entries.length}곳</span>`, d: `3개월 넘게 쉬는 광고주 ${entries.length - active}곳`, h: `${monthKeys[9].replace('-', '년 ')}월 1일 이후 집행일이 있는 광고주 수예요. 나머지는 그 전까지만 집행한 광고주라, 다시 연락해 볼 후보로 볼 수 있어요. 위 연도·월 필터를 좁히면 그 안에서만 셉니다.` },
+    { k: '최근 3개월 집행', v: `${active}곳 <span style="font-size:13px;font-weight:600;color:var(--text3);">/ ${entries.length}곳</span>`, d: `3개월 넘게 쉬는 광고주 ${entries.length - active}곳`, h: `${activeFrom.slice(0, 4)}년 ${+activeFrom.slice(5, 7)}월 1일 이후 집행일이 있는 광고주 수예요. 나머지는 그 전까지만 집행한 광고주라, 다시 연락해 볼 후보로 볼 수 있어요. 위 연도·월 필터를 좁히면 그 안에서만 셉니다.` },
   ]);
 
   // 처음엔 광고주 요약 줄만(접힘). 펼칠 때 그 광고주 표를 지연 생성. 필터 중이면 바로 펼침.
@@ -18784,14 +18788,14 @@ function renderPerfHistory() {
       <div class="pf-hrow${open ? ' open' : ''}" onclick="perfHistToggle(this, ${i})">
         <div style="min-width:0;"><div class="pf-hn" title="${_escHtml(adv)}">${_escHtml(adv)}</div><div class="pf-hm">${st.cat ? _escHtml(st.cat) + ' · ' : ''}${st.n}건 · 최근 ${lastTxt}</div></div>
         <div class="pf-kv pf-hide-n"><div class="k">평균 CTR (문자)${i === 0 ? ` <span class="pf-help" data-pftip="▲▼ = 이 광고주 평균 CTR이 위 전체 평균보다 몇 %p 높고 낮은지" tabindex="0">?</span>` : ''}</div><div class="v">${st.ctr == null ? '—' : st.ctr.toFixed(2) + '%'} ${d == null ? '' : `<span class="${d >= 0 ? 'pf-up' : 'pf-down'}">${d >= 0 ? '▲' : '▼'} ${Math.abs(d).toFixed(2)}p</span>`}</div></div>
-        <div class="pf-hide-n">${_perfHistSpark(st.months, monthKeys)}</div>
+        <div class="pf-hide-n">${_perfHistSpark(st.months, monthKeys, curIdx)}</div>
         <div class="pf-hide-n" style="min-width:0;">${st.media.map(m => `<span class="pf-chip">${_escHtml(m)}</span>`).join('')}</div>
         <span class="perf-h-arrow" style="font-size:11px;color:var(--text3);">${open ? '▼' : '▶'}</span>
       </div>
       <div class="perf-h-body pf-hbody" data-built="${open ? '1' : '0'}" style="${open ? '' : 'display:none;'}">${bodyHtml}</div>
     </div>`;
   });
-  html += '</div><div class="pf-note" style="margin-top:10px;">▲▼ = 그 광고주 평균 CTR이 위 전체 평균보다 몇 %p 높고 낮은지. 막대 = 최근 12개월 월별 캠페인 수(진한 막대 = 이번 달, 마우스를 올리면 건수).</div>';
+  html += `</div><div class="pf-note" style="margin-top:10px;">▲▼ = 그 광고주 평균 CTR이 위 전체 평균보다 몇 %p 높고 낮은지. 막대 = ${spYear}년 1~12월 월별 캠페인 수(진한 막대 = 이번 달, 막대 없음 = 그 달 0건, 마우스를 올리면 건수).</div>`;
   container.innerHTML = html;
   _pfBindTips(container);
 }
