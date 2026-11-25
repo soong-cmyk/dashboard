@@ -7981,12 +7981,13 @@ function mlySetAlertMode(m) { _mlyAlertMode = m; _mlyAlertOpen = true; renderMon
 // 매출처별 발송량 → 성과분석 광고주 히스토리로 이동(2026-11-25). adv를 주면 그 매출처를 골라 둔 상태로 열고,
 // 성과분석 연도 필터를 월별 발송량에서 보던 연도로 맞춘다.
 function mlyGoPerfHistory(adv) {
+  // 성과분석 첫 화면을 거치지 않게, 진입 전에 '히스토리 탭 + 연도 + 매출처'를 예약해 두면
+  // initPerfScreen이 처음부터 그 상태로 한 번만 그린다(예전엔 기본 화면을 그린 뒤 다시 바꿔서 깜빡였음)
   const year = document.getElementById('mly-year')?.value || '';
+  _perfPendingTab = 'history';
+  if (adv) _perfPendingBrandView = { adv, brand: '' };
+  if (year) _perfPendingFilters = { year, months: [] };
   goScreen('perf');
-  const yEl = document.getElementById('perf-f-year');
-  if (year && yEl && yEl.value !== year && [...yEl.options].some(o => o.value === year)) { yEl.value = year; if (typeof perfYearChange === 'function') perfYearChange(); }
-  perfSwitchTab('history');
-  if (adv) perfHistoryPickBrand(adv, '');
 }
 function mlyToggleMedia(name) { _mlyOpenMedia = _mlyOpenMedia === name ? null : name; renderMonthly(); }
 function _mlyOpenCamp(id) { const idx = DATA.findIndex(d => d.id === id); if (idx !== -1) openCalPreview(idx); }
