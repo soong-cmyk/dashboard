@@ -2163,6 +2163,11 @@ async function openHistory() {
   }).join('');
 }
 
+// onclick 같은 HTML 속성 안에 JS 문자열 인자로 넣을 값 — JSON 문자열로 만든 뒤 &·" 를 속성용으로 바꾼다.
+// (_escHtml은 따옴표를 안 바꿔서 속성 안에 쓰면 속성이 중간에 끊김, 2026-11-25 발견)
+function _jsAttr(v) {
+  return JSON.stringify(String(v ?? '')).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+}
 function _escHtml(s) {
   return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 }
@@ -8173,7 +8178,7 @@ function renderMonthly() {
       const rows = Object.entries(advs).sort((a,b)=>b[1].qty-a[1].qty)
         .map(([adv,v]) => `
           <div style="display:flex;justify-content:space-between;padding:5px 12px 5px 24px;font-size:13px;border-bottom:1px solid var(--border);">
-            <a href="#perf" class="mly-adv-link" title="성과분석 광고주 히스토리에서 이 매출처 보기" onclick="event.preventDefault();mlyGoPerfHistory(${_escHtml(JSON.stringify(String(adv)))})">${_escHtml(adv)}</a><span style="color:var(--text2);">부킹 ${v.qty.toLocaleString()} · 실발송 ${v.actual.toLocaleString()}</span>
+            <a href="javascript:void(0)" class="mly-adv-link" title="성과분석 광고주 히스토리에서 이 매출처 보기" onclick="event.preventDefault();mlyGoPerfHistory(${_jsAttr((String(adv)))})">${_escHtml(adv)}</a><span style="color:var(--text2);">부킹 ${v.qty.toLocaleString()} · 실발송 ${v.actual.toLocaleString()}</span>
           </div>`).join('');
       const borderColor = CATEGORIES.find(x => x.name === cat)?.color || 'var(--border)';
       return `<div style="margin-bottom:4px;">
@@ -18090,7 +18095,7 @@ function renderPerfMatrix() {
     const gMeds = _groups[gk].sort((x, y) => _medAvg(y) - _medAvg(x) || x.localeCompare(y, 'ko'));
     const closed = _perfMatrixGrpClosed.has(gk);
     // 묶음 평균 줄 — 열(카테고리/광고주)마다 묶음 안 매체들의 캠페인 CTR 단순 평균
-    html += `<tr class="pm-grp"><td style="${_thGrp}${_grpSep}" onclick="perfMatrixGrpToggle(${_escHtml(JSON.stringify(gk))})" title="눌러서 접기/펼치기"><span style="color:var(--text3);font-size:10px;margin-right:5px;">${closed ? '▶' : '▼'}</span>${_escHtml(gk)} <span style="font-weight:500;color:var(--text3);">${gMeds.length}곳 · 평균</span></td>`;
+    html += `<tr class="pm-grp"><td style="${_thGrp}${_grpSep}" onclick="perfMatrixGrpToggle(${_jsAttr((gk))})" title="눌러서 접기/펼치기"><span style="color:var(--text3);font-size:10px;margin-right:5px;">${closed ? '▶' : '▼'}</span>${_escHtml(gk)} <span style="font-weight:500;color:var(--text3);">${gMeds.length}곳 · 평균</span></td>`;
     for (const col of cols) {
       let gs = 0, gn = 0;
       for (const med of gMeds) { const c = agg[med + '||' + col]; if (c?.count) { gs += c.ctrSum; gn += c.count; } }
