@@ -17116,7 +17116,7 @@ function _perfQADetail(list) {
     const idx = DATA.findIndex(d => d.id === c.id);
     const m = _perfMetrics(c);
     return `<tr style="cursor:pointer;" onclick="openCalPreview(${idx})" onmouseenter="this.style.background='var(--surface)'" onmouseleave="this.style.background=''">
-      <td style="${tdS}color:var(--text2);white-space:nowrap;">${(c.date || '').slice(0, 10)}</td>
+      <td style="${tdS}color:var(--text2);white-space:nowrap;">${(c.date || '').slice(0, 16).replace(' 00:00', '') || '—'}</td>
       <td style="${tdS}">${_escHtml(_cName(c))}</td>
       <td style="${tdS}color:var(--text3);">${_escHtml(c.media || '—')}</td>
       <td style="${tdS}color:var(--text3);">${_escHtml(c.product || '—')}</td>
@@ -17129,7 +17129,7 @@ function _perfQADetail(list) {
     </tr>`;
   }).join('');
   return `<table style="width:100%;border-collapse:collapse;font-size:11.5px;margin-top:6px;"><thead><tr style="color:var(--text3);text-align:left;">
-    <th style="padding:4px 8px;">발송일</th><th style="padding:4px 8px;">캠페인</th><th style="padding:4px 8px;">매체</th><th style="padding:4px 8px;">상품</th>
+    <th style="padding:4px 8px;">발송일시</th><th style="padding:4px 8px;">캠페인</th><th style="padding:4px 8px;">매체</th><th style="padding:4px 8px;">상품</th>
     <th style="padding:4px 8px;text-align:right;">예약</th><th style="padding:4px 8px;text-align:right;">실발송·노출</th><th style="padding:4px 8px;text-align:right;">클릭</th><th style="padding:4px 8px;text-align:right;">DB·전환</th>
     <th style="padding:4px 8px;">빠진 항목</th><th style="padding:4px 8px;">상태</th>
   </tr></thead><tbody>${rows}</tbody></table>`;
@@ -17146,11 +17146,11 @@ function perfQAToggle(i) {
 
 function perfDataQAExcel() {
   const toNum = v => (v != null && v !== '' && !isNaN(parseFloat(v))) ? Math.round(parseFloat(v)) : '';
-  const rows = [['담당자', '발송일', '캠페인', '매체', '상품', '예약', '실발송·노출', '클릭', 'DB·전환', '빠진항목', '상태', '캠페인ID']];
+  const rows = [['담당자', '발송일시', '캠페인', '매체', '상품', '예약', '실발송·노출', '클릭', 'DB·전환', '빠진항목', '상태', '캠페인ID']];
   Object.entries(_perfQAGroups || {}).forEach(([ops, g]) => {
     g.list.slice().sort((a, b) => (b.date || '').localeCompare(a.date || '')).forEach(c => {
       const m = _perfMetrics(c);
-      rows.push([ops, (c.date || '').slice(0, 10), _cName(c), c.media || '', c.product || '',
+      rows.push([ops, (c.date || '').slice(0, 16), _cName(c), c.media || '', c.product || '',
         toNum(c.qty), toNum(m.reach), toNum(m.clicks), toNum(m.conv), _perfKeyLabel(c), c.status || '', c.id]);
     });
   });
