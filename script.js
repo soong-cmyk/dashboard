@@ -825,8 +825,8 @@ async function renderUsageErrorStats() {
     rows.sort((a, b) => b.count - a.count);
     tbody.innerHTML = rows.map(r => `<tr>
       <td>${_escHtml(USAGE_SCREEN_LABELS[r.screen] || r.screen)}</td>
-      <td>${_escHtml(r.label)}</td>
-      <td style="text-align:right;color:var(--red);font-weight:600;">${r.count.toLocaleString()}건</td>
+      <td>${_escHtml({ uncaught: 'JS예외', promise: 'Promise', external: '외부 스크립트(내용 확인 불가)' }[r.label] || r.label)}</td>
+      <td style="text-align:right;color:${r.label === 'external' ? 'var(--text3)' : 'var(--red)'};font-weight:600;">${r.count.toLocaleString()}건</td>
     </tr>`).join('');
   } catch(e) {
     tbody.innerHTML = '<tr><td colspan="3" style="text-align:center;color:var(--red);padding:24px;">불러오기 실패</td></tr>';
@@ -842,18 +842,20 @@ async function renderUsageErrorEvents() {
   try {
     const snap = await window._db.collection('errorEvents').orderBy('at', 'desc').limit(100).get();
     if (snap.empty) { tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--text3);padding:24px;">상세 에러 기록이 없습니다. (이후 발생분부터 쌓입니다)</td></tr>'; return; }
-    const kindLabel = { uncaught: 'JS예외', promise: 'Promise' };
+    const kindLabel = { uncaught: 'JS예외', promise: 'Promise', external: '외부 스크립트' };
     tbody.innerHTML = snap.docs.map(d => {
       const r = d.data();
       const at = r.at?.toDate ? r.at.toDate() : (r.at ? new Date(r.at) : null);
       const when = at ? at.toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
       const who = (r.userName || r.userId || '—') + (r.isAdmin ? ' (관리자)' : '');
+      // 예전 기록의 'Script error.'(내용 가려진 바깥 스크립트 오류)도 같은 묶음으로 표시
+      const _ext = r.label === 'external' || /^Script error.?$/i.test(r.message || '');
       return `<tr>
         <td style="white-space:nowrap;color:var(--text2);">${_escHtml(when)}</td>
         <td>${_escHtml(USAGE_SCREEN_LABELS[r.screen] || r.screen || '—')}</td>
         <td>${_escHtml(who)}</td>
-        <td style="white-space:nowrap;">${_escHtml(kindLabel[r.label] || r.label || '—')}</td>
-        <td style="color:var(--red);word-break:break-word;">${_escHtml(r.message || '(메시지 없음)')}</td>
+        <td style="white-space:nowrap;">${_escHtml(kindLabel[_ext ? 'external' : r.label] || r.label || '—')}</td>
+        <td style="color:${_ext ? 'var(--text3)' : 'var(--red)'};word-break:break-word;">${_escHtml(_ext ? '외부 스크립트 오류 — 브라우저가 내용을 가림(확장 프로그램 또는 바깥 라이브러리)' : (r.message || '(메시지 없음)'))}${r.source ? `<div style="font-size:11px;color:var(--text3);">${_escHtml(r.source)}</div>` : ''}</td>
       </tr>`;
     }).join('');
   } catch (e) {
@@ -1218,7 +1220,13 @@ window.addEventListener('beforeunload', () => { _usageEndVisit(); });
 
 // 전역 에러 캡처 — [FB] 로그로 안 잡히는 uncaught 예외/Promise 거절도 집계(지금껏 안 보이던 에러들)
 window.addEventListener('error', (e) => {
-  try { const msg = e?.error?.message || e?.message; if (!msg) return; _usageLogError('uncaught', e?.error || msg); } catch (_) {}
+  try {
+    const msg = e?.error?.message || e?.message; if (!msg) return;
+    // 내용이 가려진 바깥 스크립트 오류(브라우저 확장 프로그램 등) — 우리 코드 오류와 섞이지 않게 따로 묶음
+    if (/^Script error.?$/i.test(msg)) { _usageLogError('external', '외부 스크립트 오류 — 브라우저가 내용을 가림(확장 프로그램 또는 바깥 라이브러리)'); return; }
+    const file = String(e?.filename || '').split('/').pop().split('?')[0];
+    _usageLogError('uncaught', e?.error || msg, file ? { source: file + ':' + (e.lineno || 0) + ':' + (e.colno || 0) } : null);
+  } catch (_) {}
 });
 window.addEventListener('unhandledrejection', (e) => {
   try { _usageLogError('promise', e?.reason); } catch (_) {}
@@ -1231,7 +1239,7 @@ function _usageErrMsg(err) {
 }
 
 let _usageLastErrSig = '', _usageLastErrAt = 0;
-async function _usageLogError(label, err) {
+async function _usageLogError(label, err, extra) {
   if (!window._db || !currentUser) return;
   const screen = (window.location.hash || '').replace('#', '').split('/')[0] || 'unknown';
   const date = _usageDateStr(new Date());
@@ -1248,6 +1256,7 @@ async function _usageLogError(label, err) {
       at: new Date(), date, screen,
       userId: currentUser.id || null, userName: currentUser.name || null,
       label: label || null, message, isAdmin,
+      ...(extra && extra.source ? { source: String(extra.source).slice(0, 120) } : {}),
     });
   } catch (e) { /* 무한루프 방지: 조용히 무시 */ }
   // 일별 집계(개요) — 기존대로 관리자 제외(실사용자 에러만 카운트)
