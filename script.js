@@ -16399,9 +16399,7 @@ async function saveKpiTargets() {
 // 성과분석
 // ══════════════════════════════════════════
 function initPerfScreen() {
-  // 데이터 점검 탭만 관리자 노출(수익성·매체추천은 전체 공개)
-  const _qaTab = document.getElementById('perf-tab-dataqa');
-  if (_qaTab) _qaTab.style.display = currentUser?.isAdmin ? '' : 'none';
+  // 데이터 점검 탭은 2026-11-25부터 전체 공개(탭 줄 맨 끝) — 담당자 본인도 미입력을 보고 채우도록
   // 필터 초기화
   const yearEl = document.getElementById('perf-f-year');
   // 진입 기본값: 현재 연도(옵션에 있으면), 월은 전체 (2026-11-16 요청)
@@ -16651,7 +16649,6 @@ async function perfHistoryExcel() {
 
 // fromPop: popstate 복원 중이면 history를 다시 밀지 않음. initial: 성과분석 첫 진입 — 기존 #perf 항목을 교체(탭 전환은 새 항목 push)
 function perfSwitchTab(tab, fromPop, initial) {
-  if (tab === 'dataqa' && !currentUser?.isAdmin) tab = 'history'; // 데이터 점검만 관리자 전용
   _usageLogAction('perfTab_' + tab);
   _perfTab = tab;
   if (!fromPop) {
@@ -17031,12 +17028,11 @@ function perfMatrixCatToggle(cat) {
 }
 
 // ══════════════════════════════════════════
-// 데이터 점검(관리자): 발송일 지났는데 핵심 성과값 미입력인 캠페인
+// 데이터 점검(전체 공개, 2026-11-25~): 발송일 지났는데 핵심 성과값 미입력인 캠페인
 // ══════════════════════════════════════════
 function renderPerfDataQA() {
   const container = document.getElementById('perf-view-dataqa');
   if (!container) return;
-  if (!currentUser?.isAdmin) { container.innerHTML = '<div style="padding:48px;text-align:center;color:var(--text3);font-size:13px;">관리자 전용입니다.</div>'; return; }
   const year = document.getElementById('perf-f-year')?.value || '';
   const checkedMonths = [...document.querySelectorAll('#perf-f-month-panel input[data-month]:checked')].map(b => b.dataset.month);
   const today = _dateKey(new Date());
