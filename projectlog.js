@@ -2495,7 +2495,8 @@ function _plGetFiltered(opts) {
     if (type    && log.logType !== type)    return false;
     if (_plLogWriterFilters.length && !_plLogWriterFilters.includes(log.writer)) return false;
     if ((openOnly || openSelVal) && !_plLogOpen(log)) return false;
-    if (doneOnly && _plLogOpen(log)) return false;
+    // '완료만' = 진척률 100%인 기록만(2026-11-25) — 예전엔 _plLogOpen 반대(진척률 빈 일지·이어쓰기로 넘어간 중간 기록 포함)라 40%·70%도 보였음
+    if (doneOnly && !(log.progress != null && log.progress >= 100)) return false;
     if (bonbu || team) {
       const u = USERS.find(u => u.name === log.writer);
       if (bonbu && (!u || u.bonbu !== bonbu)) return false;
