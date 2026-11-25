@@ -1061,3 +1061,8 @@ td.grp-confirm{border-left:2px solid var(--orange-bg);}
 .mly-pill.over{background:var(--surface2);color:var(--text2);border:1px solid var(--border);}
 .mly-adv-link{color:var(--text);text-decoration:none;}
 .mly-adv-link:hover{color:var(--accent);text-decoration:underline;}
+
+/* 성과분석 매트릭스 3탭(매체·시간대·월별 × 카테고리) — 화면 배경과 같은 색이라 묻혀 보여서 흰 카드로 감쌈(2026-11-25) */
+#perf-view-matrix,#perf-view-time,#perf-view-month{background:var(--surface);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow);padding:16px 18px;}
+#perf-view-matrix table td,#perf-view-time table td{background-clip:padding-box;}
+#perf-view-matrix tr.pm-grp:first-child>td{border-top:1px solid var(--border);}

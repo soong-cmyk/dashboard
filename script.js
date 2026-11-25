@@ -18085,15 +18085,16 @@ function renderPerfMatrix() {
   medias.forEach(med => (_groups[_mcatOf(med)] = _groups[_mcatOf(med)] || []).push(med));
   const _gKeys = Object.keys(_groups).sort((x, y) => { const ix = _GROUP_ORDER.indexOf(x), iy = _GROUP_ORDER.indexOf(y); return (ix < 0 ? 99 : ix) - (iy < 0 ? 99 : iy) || x.localeCompare(y, 'ko'); });
   const _thGrp = thS + 'position:sticky;left:0;z-index:1;font-weight:700;color:var(--text);background:var(--accent-light);cursor:pointer;';
+  const _grpSep = 'border-top:2px solid var(--border2);'; // 묶음 사이 구분선
   for (const gk of _gKeys) {
     const gMeds = _groups[gk].sort((x, y) => _medAvg(y) - _medAvg(x) || x.localeCompare(y, 'ko'));
     const closed = _perfMatrixGrpClosed.has(gk);
     // 묶음 평균 줄 — 열(카테고리/광고주)마다 묶음 안 매체들의 캠페인 CTR 단순 평균
-    html += `<tr><td style="${_thGrp}" onclick="perfMatrixGrpToggle(${_escHtml(JSON.stringify(gk))})" title="눌러서 접기/펼치기"><span style="color:var(--text3);font-size:10px;margin-right:5px;">${closed ? '▶' : '▼'}</span>${_escHtml(gk)} <span style="font-weight:500;color:var(--text3);">${gMeds.length}곳 · 평균</span></td>`;
+    html += `<tr class="pm-grp"><td style="${_thGrp}${_grpSep}" onclick="perfMatrixGrpToggle(${_escHtml(JSON.stringify(gk))})" title="눌러서 접기/펼치기"><span style="color:var(--text3);font-size:10px;margin-right:5px;">${closed ? '▶' : '▼'}</span>${_escHtml(gk)} <span style="font-weight:500;color:var(--text3);">${gMeds.length}곳 · 평균</span></td>`;
     for (const col of cols) {
       let gs = 0, gn = 0;
       for (const med of gMeds) { const c = agg[med + '||' + col]; if (c?.count) { gs += c.ctrSum; gn += c.count; } }
-      html += `<td style="padding:7px 14px;text-align:center;border:1px solid var(--border);background:var(--accent-light);font-size:11.5px;font-weight:700;color:var(--accent);" title="${_escHtml(gk)} 평균 · 캠페인 ${gn}건">${gn ? (gs / gn).toFixed(2) + '%' : '—'}</td>`;
+      html += `<td style="padding:7px 14px;text-align:center;border:1px solid var(--border);${_grpSep}background:var(--accent-light);font-size:11.5px;font-weight:700;color:var(--accent);" title="${_escHtml(gk)} 평균 · 캠페인 ${gn}건">${gn ? (gs / gn).toFixed(2) + '%' : '—'}</td>`;
     }
     html += '</tr>';
     if (closed) continue;
