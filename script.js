@@ -116,6 +116,7 @@ function _campNewId() {
   return `C-${y}-` + String(_nextCampaignNum++).padStart(4, '0');
 }
 let _perfTab = 'matrix';
+const _perfMatrixGrpClosed = new Set(); // 매체×카테고리: 접어 둔 매체 구분 묶음
 let _perfMatrixSub = 'cat';
 let _perfMatrixCatSel = null; // 매트릭스 광고주별 범례 카테고리 필터: null=전체, Set=선택된 것만
 let _perfQAGroups = {}; // 데이터 점검: 담당자별 {total, missing, list}
@@ -18075,8 +18076,30 @@ function renderPerfMatrix() {
         </tr>
         </thead><tbody>`;
 
-  for (const med of medias) {
-    html += `<tr><td style="${thFirst}">${_escHtml(med)}</td>`;
+  // 매체 구분별 묶음(2026-11-25 요청 T4): 카드사·통신사·버티컬·멤버십(매체사 관리 '구분'), 묶음마다 평균 줄,
+  // 묶음 안에서는 그 매체 전체 평균 CTR 높은 순. 평균은 이 표의 다른 값과 같은 '캠페인 CTR 단순 평균'.
+  const _mcatOf = med => (MEDIA_DATA.find(m => m.company === med)?.category) || '미분류';
+  const _GROUP_ORDER = ['카드사', '통신사', '버티컬', '멤버십'];
+  const _medAvg = med => { let s = 0, n = 0; for (const col of cols) { const c = agg[med + '||' + col]; if (c?.count) { s += c.ctrSum; n += c.count; } } return n ? s / n : -1; };
+  const _groups = {};
+  medias.forEach(med => (_groups[_mcatOf(med)] = _groups[_mcatOf(med)] || []).push(med));
+  const _gKeys = Object.keys(_groups).sort((x, y) => { const ix = _GROUP_ORDER.indexOf(x), iy = _GROUP_ORDER.indexOf(y); return (ix < 0 ? 99 : ix) - (iy < 0 ? 99 : iy) || x.localeCompare(y, 'ko'); });
+  const _thGrp = thS + 'position:sticky;left:0;z-index:1;font-weight:700;color:var(--text);background:var(--accent-light);cursor:pointer;';
+  for (const gk of _gKeys) {
+    const gMeds = _groups[gk].sort((x, y) => _medAvg(y) - _medAvg(x) || x.localeCompare(y, 'ko'));
+    const closed = _perfMatrixGrpClosed.has(gk);
+    // 묶음 평균 줄 — 열(카테고리/광고주)마다 묶음 안 매체들의 캠페인 CTR 단순 평균
+    html += `<tr><td style="${_thGrp}" onclick="perfMatrixGrpToggle(${_escHtml(JSON.stringify(gk))})" title="눌러서 접기/펼치기"><span style="color:var(--text3);font-size:10px;margin-right:5px;">${closed ? '▶' : '▼'}</span>${_escHtml(gk)} <span style="font-weight:500;color:var(--text3);">${gMeds.length}곳 · 평균</span></td>`;
+    for (const col of cols) {
+      let gs = 0, gn = 0;
+      for (const med of gMeds) { const c = agg[med + '||' + col]; if (c?.count) { gs += c.ctrSum; gn += c.count; } }
+      html += `<td style="padding:7px 14px;text-align:center;border:1px solid var(--border);background:var(--accent-light);font-size:11.5px;font-weight:700;color:var(--accent);" title="${_escHtml(gk)} 평균 · 캠페인 ${gn}건">${gn ? (gs / gn).toFixed(2) + '%' : '—'}</td>`;
+    }
+    html += '</tr>';
+    if (closed) continue;
+    for (const med of gMeds) {
+    const _ma = _medAvg(med);
+    html += `<tr><td style="${thFirst}padding-left:24px;">${_escHtml(med)}${_ma >= 0 ? ` <span style="font-weight:500;font-size:11px;color:var(--text3);">${_ma.toFixed(2)}%</span>` : ''}</td>`;
     for (const col of cols) {
       const cell = agg[med + '||' + col];
       if (!cell || !cell.count) {
@@ -18096,6 +18119,7 @@ function renderPerfMatrix() {
       }
     }
     html += '</tr>';
+    }
   }
   html += `</tbody></table>
     </div>
@@ -18109,6 +18133,11 @@ function renderPerfMatrix() {
     </div>
   </div>`;
   container.innerHTML = html;
+}
+
+function perfMatrixGrpToggle(g) {
+  if (_perfMatrixGrpClosed.has(g)) _perfMatrixGrpClosed.delete(g); else _perfMatrixGrpClosed.add(g);
+  renderPerfMatrix();
 }
 
 function perfShowTooltip(e, el) {
