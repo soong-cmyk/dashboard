@@ -18948,7 +18948,7 @@ function _perfHistSpark(arr, monthKeys, curIdx) {
   const W = 150, H = 28, bw = 9, gap = (W - bw * 12) / 11, max = Math.max(1, ...arr);
   const lab = k => (+k.slice(5, 7)) + '월';
   return `<svg class="pf-svg" width="${W}" height="${H + 12}" viewBox="0 0 ${W} ${H + 12}" role="img" aria-label="최근 12개월 월별 캠페인 수">`
-    + arr.map((v, i) => { const h = v ? Math.max(3, v / max * H) : 0, x = i * (bw + gap); return h ? `<rect x="${x.toFixed(1)}" y="${(H - h).toFixed(1)}" width="${bw}" height="${h.toFixed(1)}" rx="2" fill="var(${i === curIdx ? '--accent' : '--accent-mid'})" data-pftip="${lab(monthKeys[i])} 캠페인 ${v}건"/>` : ''; }).join('')
+    + arr.map((v, i) => { const h = v ? Math.max(3, v / max * H) : 0, x = i * (bw + gap); return h ? `<rect x="${x.toFixed(1)}" y="${(H - h).toFixed(1)}" width="${bw}" height="${h.toFixed(1)}" rx="2" fill="${i === curIdx ? '#0c8599' : '#99d5de'}" data-pftip="${lab(monthKeys[i])} 캠페인 ${v}건"/>` : ''; }).join('')
     + `<line x1="0" x2="${W}" y1="${H + .5}" y2="${H + .5}" stroke="var(--border2)" stroke-width="1"/>`
     + `<text x="0" y="${H + 11}" font-size="9">${lab(monthKeys[0])}</text><text x="${W}" y="${H + 11}" font-size="9" text-anchor="end">${lab(monthKeys[11])}</text></svg>`;
 }
