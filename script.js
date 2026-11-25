@@ -17069,9 +17069,22 @@ function _pfScatter(pts, won, opt = {}) {
 const _pfScatterStore = {};
 function _pfScatterBox(id, title, pts, won) {
   _pfScatterStore[id] = { title, pts, won };
-  return `<div class="pf-box"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;"><h3 style="margin:0;">${title}</h3>`
-    + `<button type="button" class="pf-expand" onclick="pfScatterExpand('${id}')" title="크게 보기" aria-label="${title} 크게 보기">↗</button></div>${_pfScatter(pts, won)}</div>`;
+  return `<div class="pf-box" data-sc="${id}"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;"><h3 style="margin:0;">${title}</h3>`
+    + `<button type="button" class="pf-expand" onclick="pfScatterExpand('${id}')" title="크게 보기" aria-label="${title} 크게 보기">↗</button></div><div class="pf-sc-body">${_pfScatter(pts, won)}</div></div>`;
 }
+// 그림을 상자 실제 너비로 다시 그림 — viewBox 고정폭(460)을 넓은 상자에 늘리면 글자까지 같이 커지던 문제(2026-11-25)
+function _pfScatterFit(root) {
+  (root || document).querySelectorAll('.pf-box[data-sc]').forEach(box => {
+    const d = _pfScatterStore[box.dataset.sc], body = box.querySelector('.pf-sc-body');
+    const w = body ? Math.floor(body.clientWidth) : 0;
+    if (!d || !body || w < 200 || Math.abs(w - (+body.dataset.w || 0)) < 8) return;
+    body.dataset.w = w;
+    body.innerHTML = _pfScatter(d.pts, d.won, { W: w, H: Math.round(Math.min(320, Math.max(220, w * 0.5))) });
+  });
+}
+let _pfScatterResizeT = null;
+window.addEventListener('resize', () => { clearTimeout(_pfScatterResizeT); _pfScatterResizeT = setTimeout(() => _pfScatterFit(), 200); });
+
 function pfScatterExpand(id) {
   const d = _pfScatterStore[id];
   if (!d) return;
@@ -17176,6 +17189,7 @@ function renderPerfProfit() {
     <div style="overflow-x:auto;"><table class="pf-tbl"><thead><tr>${_pfTh(COLS, s, 'perfProfitSort')}</tr></thead><tbody>${body}</tbody></table></div>
     <div class="pf-note" style="margin-top:10px;">정산 완료분 · 집행월 기준 · 이익율 = 매출이익 ÷ 매출(가중). 헤더 클릭으로 정렬, 행을 누르면 브랜드별·월별로 펼쳐집니다.</div>`;
   _pfBindTips(container);
+  _pfScatterFit(container);
 }
 
 function perfProfitSort(key) {
@@ -17356,6 +17370,7 @@ function renderPerfMediaProfit() {
       매출이익은 정산탭 값 그대로(수동입력 포함)라 매출 − 매입 − 대행수수료와 다를 수 있음. 실발송·CTR·1만건당 이익은 문자 발송 상품만(DA·IPTV·CPA·CPS·퍼미션콜 제외).
     </div>`;
   _pfBindTips(container);
+  _pfScatterFit(container);
 }
 
 function perfMPSort(key) {
