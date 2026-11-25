@@ -18948,7 +18948,7 @@ function _perfHistSpark(arr, monthKeys, curIdx) {
   const W = 150, H = 28, bw = 9, gap = (W - bw * 12) / 11, max = Math.max(1, ...arr);
   const lab = k => (+k.slice(5, 7)) + '월';
   return `<svg class="pf-svg" width="${W}" height="${H + 12}" viewBox="0 0 ${W} ${H + 12}" role="img" aria-label="최근 12개월 월별 캠페인 수">`
-    + arr.map((v, i) => { const h = v ? Math.max(3, v / max * H) : 0, x = i * (bw + gap); return h ? `<rect x="${x.toFixed(1)}" y="${(H - h).toFixed(1)}" width="${bw}" height="${h.toFixed(1)}" rx="2" fill="var(${i === curIdx ? '--accent' : '--accent-mid'})" data-pftip="${lab(monthKeys[i])} ${v}건"/>` : ''; }).join('')
+    + arr.map((v, i) => { const h = v ? Math.max(3, v / max * H) : 0, x = i * (bw + gap); return h ? `<rect x="${x.toFixed(1)}" y="${(H - h).toFixed(1)}" width="${bw}" height="${h.toFixed(1)}" rx="2" fill="var(${i === curIdx ? '--accent' : '--accent-mid'})" data-pftip="${lab(monthKeys[i])} 캠페인 ${v}건"/>` : ''; }).join('')
     + `<line x1="0" x2="${W}" y1="${H + .5}" y2="${H + .5}" stroke="var(--border2)" stroke-width="1"/>`
     + `<text x="0" y="${H + 11}" font-size="9">${lab(monthKeys[0])}</text><text x="${W}" y="${H + 11}" font-size="9" text-anchor="end">${lab(monthKeys[11])}</text></svg>`;
 }
@@ -19037,7 +19037,7 @@ function renderPerfHistory() {
       <div class="pf-hrow${open ? ' open' : ''}" onclick="perfHistToggle(this, ${i})">
         <div style="min-width:0;"><div class="pf-hn" title="${_escHtml(adv)}">${_escHtml(adv)}</div><div class="pf-hm">${st.cat ? _escHtml(st.cat) + ' · ' : ''}${st.n}건 · 최근 ${lastTxt}</div></div>
         <div class="pf-kv pf-hide-n"><div class="k">평균 CTR (문자)${i === 0 ? ` <span class="pf-help" data-pftip="▲▼ = 이 광고주 평균 CTR이 위 전체 평균보다 몇 %p 높고 낮은지" tabindex="0">?</span>` : ''}</div><div class="v">${st.ctr == null ? '—' : st.ctr.toFixed(2) + '%'} ${d == null ? '' : `<span class="${d >= 0 ? 'pf-up' : 'pf-down'}">${d >= 0 ? '▲' : '▼'} ${Math.abs(d).toFixed(2)}p</span>`}</div></div>
-        <div class="pf-hide-n">${_perfHistSpark(st.months, monthKeys, curIdx)}</div>
+        <div class="pf-hide-n"><div style="font-size:10.5px;color:var(--text3);margin-bottom:1px;">월별 캠페인 수</div>${_perfHistSpark(st.months, monthKeys, curIdx)}</div>
         <div class="pf-hide-n" style="min-width:0;">${st.media.map(m => `<span class="pf-chip">${_escHtml(m)}</span>`).join('')}</div>
         <span class="perf-h-arrow" style="font-size:11px;color:var(--text3);">${open ? '▼' : '▶'}</span>
       </div>
@@ -19099,7 +19099,7 @@ function _perfHistChart(camps, mode) {
     const g = {}; sms.forEach(c => { const k = c.media || '(미지정)'; (g[k] = g[k] || []).push(c); });
     const E = Object.entries(g).map(([k, l]) => [k, _perfHistAgg(l)]).sort((a, b) => (b[1].ctr ?? -1) - (a[1].ctr ?? -1));
     const max = Math.max(0.01, ...E.map(e => e[1].ctr || 0));
-    return `<div class="pf-hist-legend"><span><i style="background:${LINE};"></i>매체별 평균 CTR (문자)</span><span class="mute">이 광고주에게 어느 매체가 잘 맞았나</span></div>`
+    return `<div class="pf-hist-title">문자광고 실발송 기준 <span>DA·CPA 등은 그래프에서 빠지고 아래 표에는 포함돼요</span></div><div class="pf-hist-legend"><span><i style="background:${LINE};"></i>매체별 평균 CTR</span><span class="mute">이 광고주에게 어느 매체가 잘 맞았나</span></div>`
       + E.map(([k, a]) => `<div class="pf-hb" style="grid-template-columns:120px 1fr 200px;"><span class="lb" title="${_escHtml(k)}">${_escHtml(k)}</span><span class="tr"><i style="width:${a.ctr ? a.ctr / max * 100 : 0}%;background:${LINE};opacity:.85;"></i></span><span class="vl" style="font-weight:500;color:var(--text2);"><b style="color:var(--text);">${a.ctr == null ? '미입력' : a.ctr.toFixed(2) + '%'}</b> · ${a.n}건 · DB단가 ${won(a.dbCost)}</span></div>`).join('');
   }
   const g = {}; sms.forEach(c => { const k = (c.date || '').slice(0, 7); if (k) (g[k] = g[k] || []).push(c); });
@@ -19145,7 +19145,7 @@ function _perfHistChart(camps, mode) {
     g2 += `<rect x="${(L + cw * i).toFixed(1)}" y="${T}" width="${cw.toFixed(1)}" height="${H - T - B}" fill="transparent" data-pftip="${_escHtml(tipTxt).replace(/"/g, '&quot;')}"/>`;
   });
   g2 += `<path d="${path.split('|').join('')}" fill="none" stroke="${LINE}" stroke-width="2.5"/>${dots}`;
-  return `<div class="pf-hist-legend"><span><i style="background:var(--accent-mid);"></i>실발송 (왼쪽 축)</span><span><i style="background:${LINE};"></i>평균 CTR (오른쪽 축)</span><span class="mute">문자 캠페인 기준 · 최근 효율이 떨어지는지 한눈에</span></div><svg class="pf-svg" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="월별 실발송과 CTR">${g2}</svg>`;
+  return `<div class="pf-hist-title">문자광고 실발송 기준 <span>DA·CPA 등은 그래프에서 빠지고 아래 표에는 포함돼요</span></div><div class="pf-hist-legend"><span><i style="background:var(--accent-mid);"></i>월별 실발송 (왼쪽 축)</span><span><i style="background:${LINE};"></i>평균 CTR (오른쪽 축)</span><span class="mute">최근 효율이 떨어지는지 한눈에</span></div><svg class="pf-svg" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="월별 실발송과 CTR">${g2}</svg>`;
 }
 function _perfHistBuildGroup(camps, filtering, gi) {
   const _mode = (gi != null && _perfHistGroups[gi] && _perfHistMode[_perfHistGroups[gi][0]]) || 'month';
