@@ -1585,7 +1585,11 @@
 
           <!-- 3열: 매출처별 발송량 -->
           <div class="table-card" style="padding:20px 24px;">
-            <div style="font-size:13px;font-weight:700;margin-bottom:14px;">매출처별 발송량</div>
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px;">
+              <span style="font-size:13px;font-weight:700;">매출처별 발송량</span>
+              <span style="font-size:12px;color:var(--text3);">매출처 이름을 누르면 그 매출처의 캠페인별 성과로</span>
+              <button class="btn btn-outline btn-sm" style="margin-left:auto;" onclick="mlyGoPerfHistory('')">성과분석 › 광고주 히스토리 →</button>
+            </div>
             <div id="mly-adv-list"></div>
           </div>
 

@@ -7978,6 +7978,16 @@ function mlySetMonth(m) { const el = document.getElementById('mly-month'); if (e
 function mlySetMetric(m) { _mlyMetric = m; renderMonthly(); }
 function mlyToggleAlert() { _mlyAlertOpen = !_mlyAlertOpen; renderMonthly(); }
 function mlySetAlertMode(m) { _mlyAlertMode = m; _mlyAlertOpen = true; renderMonthly(); }
+// 매출처별 발송량 → 성과분석 광고주 히스토리로 이동(2026-11-25). adv를 주면 그 매출처를 골라 둔 상태로 열고,
+// 성과분석 연도 필터를 월별 발송량에서 보던 연도로 맞춘다.
+function mlyGoPerfHistory(adv) {
+  const year = document.getElementById('mly-year')?.value || '';
+  goScreen('perf');
+  const yEl = document.getElementById('perf-f-year');
+  if (year && yEl && yEl.value !== year && [...yEl.options].some(o => o.value === year)) { yEl.value = year; if (typeof perfYearChange === 'function') perfYearChange(); }
+  perfSwitchTab('history');
+  if (adv) perfHistoryPickBrand(adv, '');
+}
 function mlyToggleMedia(name) { _mlyOpenMedia = _mlyOpenMedia === name ? null : name; renderMonthly(); }
 function _mlyOpenCamp(id) { const idx = DATA.findIndex(d => d.id === id); if (idx !== -1) openCalPreview(idx); }
 
@@ -8161,7 +8171,7 @@ function renderMonthly() {
       const rows = Object.entries(advs).sort((a,b)=>b[1].qty-a[1].qty)
         .map(([adv,v]) => `
           <div style="display:flex;justify-content:space-between;padding:5px 12px 5px 24px;font-size:13px;border-bottom:1px solid var(--border);">
-            <span>${adv}</span><span style="color:var(--text2);">부킹 ${v.qty.toLocaleString()} · 실발송 ${v.actual.toLocaleString()}</span>
+            <a href="#perf" class="mly-adv-link" title="성과분석 광고주 히스토리에서 이 매출처 보기" onclick="event.preventDefault();mlyGoPerfHistory(${_escHtml(JSON.stringify(String(adv)))})">${_escHtml(adv)}</a><span style="color:var(--text2);">부킹 ${v.qty.toLocaleString()} · 실발송 ${v.actual.toLocaleString()}</span>
           </div>`).join('');
       const borderColor = CATEGORIES.find(x => x.name === cat)?.color || 'var(--border)';
       return `<div style="margin-bottom:4px;">
