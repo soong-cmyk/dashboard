@@ -8126,11 +8126,15 @@ function mlySelectMedia(mediaName) {
   const catMap = {};
   src.forEach(c => {
     const cat = _getCat(c); // 브랜드 기준 카테고리
-    if (!catMap[cat]) catMap[cat] = {qty:0,clicks:0,adc:0,list:[]};
-    const base = (c.sellBillBase||c.billBase||'actual')==='sched' ? (c.qty||0)-(c.svc||0) : (c.actual ? c.actual-(c.svc||0) : (c.qty||0)-(c.svc||0));
+    if (!catMap[cat]) catMap[cat] = {qty:0,actual:0,clicks:0,ctrSent:0,ctrClicks:0,adc:0,list:[]};
+    // 2026-11-25 계산 통일: 광고비는 요약·정산과 같은 _campAdcost(서비스 물량·청구 기준·수동입력 반영),
+    // 클릭률은 성과분석과 같은 '클릭 ÷ 실발송'(둘 다 입력된 캠페인끼리 가중) — 예전엔 클릭 ÷ 부킹 수량이었음
+    const m = _perfMetrics(c);
     catMap[cat].qty    += c.qty||0;
+    catMap[cat].actual += c.actual||0;
     catMap[cat].clicks += c.clicks||0;
-    catMap[cat].adc    += base*(c.sellUnit||0);
+    if (m.reach > 0 && m.clicks != null) { catMap[cat].ctrSent += m.reach; catMap[cat].ctrClicks += m.clicks; }
+    catMap[cat].adc    += _campAdcost(c);
     catMap[cat].list.push(c);
   });
 
@@ -8141,23 +8145,25 @@ function mlySelectMedia(mediaName) {
     <table style="width:100%;border-collapse:collapse;font-size:13px;">
       <thead><tr style="border-bottom:2px solid var(--border);">
         <th style="text-align:left;padding:6px 8px;color:var(--text2);">카테고리</th>
-        <th style="text-align:right;padding:6px 8px;color:var(--text2);">발송수량</th>
+        <th style="text-align:right;padding:6px 8px;color:var(--text2);">부킹 수량</th>
+        <th style="text-align:right;padding:6px 8px;color:var(--text2);">실발송</th>
         <th style="text-align:right;padding:6px 8px;color:var(--text2);">광고비</th>
         <th style="text-align:right;padding:6px 8px;color:var(--text2);">클릭수</th>
         <th style="text-align:right;padding:6px 8px;color:var(--text2);">클릭률</th>
       </tr></thead>
       <tbody>
         ${Object.entries(catMap).sort((a,b)=>b[1].qty-a[1].qty).map(([cat,d], i) => {
-          const ctr = d.qty ? (d.clicks/d.qty*100).toFixed(2)+'%' : '—';
+          const ctr = d.ctrSent > 0 ? (d.ctrClicks/d.ctrSent*100).toFixed(2)+'%' : '—';
           const subId = `mly-sub-${i}`;
           const subRows = d.list.sort((a,b)=>(a.date||'').localeCompare(b.date||'')).map(c => {
-            const cBase = (c.sellBillBase||c.billBase||'actual')==='sched' ? (c.qty||0)-(c.svc||0) : (c.actual ? c.actual-(c.svc||0) : (c.qty||0)-(c.svc||0));
-            const cAdc  = cBase * (c.sellUnit||0);
-            const cCtr  = (c.qty && c.clicks) ? (c.clicks/c.qty*100).toFixed(2)+'%' : '—';
+            const cAdc  = _campAdcost(c);
+            const cm    = _perfMetrics(c);
+            const cCtr  = (cm.reach > 0 && cm.clicks != null) ? (cm.clicks/cm.reach*100).toFixed(2)+'%' : '—';
             return `<tr style="background:var(--surface2);cursor:pointer;" onclick="openCalPreview(DATA.indexOf(DATA.find(d=>d.id==='${c.id}')))">
               <td style="padding:5px 8px 5px 22px;color:var(--text2);font-size:12px;">${(c.date||'').slice(0,10)}</td>
               <td colspan="1" style="padding:5px 8px;font-size:12px;color:var(--text);">${_escHtml(_cName(c))}</td>
               <td style="text-align:right;padding:5px 8px;font-size:12px;">${c.qty ? c.qty.toLocaleString() : '—'}</td>
+              <td style="text-align:right;padding:5px 8px;font-size:12px;">${c.actual != null && c.actual !== '' ? (+c.actual).toLocaleString() : '—'}</td>
               <td style="text-align:right;padding:5px 8px;font-size:12px;color:var(--accent);">${fmtAdc(cAdc)}</td>
               <td style="text-align:right;padding:5px 8px;font-size:12px;">${cCtr}</td>
             </tr>`;
@@ -8168,16 +8174,18 @@ function mlySelectMedia(mediaName) {
               <span style="font-size:11px;font-weight:400;color:var(--text3);margin-left:4px;">${d.list.length}건</span>
             </td>
             <td style="text-align:right;padding:8px;">${d.qty.toLocaleString()}</td>
+            <td style="text-align:right;padding:8px;">${d.actual ? d.actual.toLocaleString() : '—'}</td>
             <td style="text-align:right;padding:8px;color:var(--accent);font-weight:600;">${fmtAdc(d.adc)}</td>
             <td style="text-align:right;padding:8px;">${d.clicks ? d.clicks.toLocaleString() : '—'}</td>
             <td style="text-align:right;padding:8px;">${ctr}</td>
           </tr>
-          <tr id="${subId}" style="display:none;"><td colspan="5" style="padding:0;">
+          <tr id="${subId}" style="display:none;"><td colspan="6" style="padding:0;">
             <table style="width:100%;border-collapse:collapse;">
               <thead><tr style="border-bottom:1px solid var(--border);">
                 <th style="text-align:left;padding:4px 8px 4px 22px;font-size:11px;color:var(--text3);font-weight:600;">날짜</th>
                 <th style="text-align:left;padding:4px 8px;font-size:11px;color:var(--text3);font-weight:600;">캠페인</th>
-                <th style="text-align:right;padding:4px 8px;font-size:11px;color:var(--text3);font-weight:600;">발송수량</th>
+                <th style="text-align:right;padding:4px 8px;font-size:11px;color:var(--text3);font-weight:600;">부킹 수량</th>
+                <th style="text-align:right;padding:4px 8px;font-size:11px;color:var(--text3);font-weight:600;">실발송</th>
                 <th style="text-align:right;padding:4px 8px;font-size:11px;color:var(--text3);font-weight:600;">광고비</th>
                 <th style="text-align:right;padding:4px 8px;font-size:11px;color:var(--text3);font-weight:600;">클릭률</th>
               </tr></thead>
