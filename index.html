@@ -1544,7 +1544,10 @@
       <div class="screen" id="screen-monthly">
         <div style="display:flex;flex-direction:column;gap:16px;">
 
-          <!-- 1열: 헤더 + 요약 블록 -->
+          <!-- ⚠ 확인 필요 알림(미입력·발송률 90% 미만) — renderMonthly가 채움, 없으면 숨김 -->
+          <div id="mly-alert" class="mly-alert" hidden></div>
+
+          <!-- 1열: 헤더 + 요약 블록 + 올해 추이 -->
           <div class="table-card" style="padding:20px 24px;">
             <div style="display:flex;align-items:center;gap:12px;margin-bottom:20px;">
               <span style="font-size:15px;font-weight:700;">월별 발송량</span>
@@ -1567,19 +1570,17 @@
               </select>
             </div>
             <div style="display:flex;gap:16px;" id="mly-stats"></div>
-            <div id="mly-gap" style="margin-top:14px;"></div>
+            <div id="mly-trend" style="margin-top:16px;"></div>
           </div>
 
-          <!-- 2열: 매체별 발송량 | 카테고리별 성과 -->
-          <div class="mly-panels-row" style="display:flex;gap:16px;">
-            <div class="table-card" style="flex:1;padding:20px 24px;">
-              <div style="font-size:13px;font-weight:700;margin-bottom:14px;">매체사별 발송량</div>
-              <div id="mly-media-list"></div>
+          <!-- 2열: 매체사별 발송량 — 줄을 누르면 바로 아래 카테고리별 성과(2026-11-25) -->
+          <div class="table-card" style="padding:20px 24px;">
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+              <span style="font-size:13px;font-weight:700;">매체사별 발송량</span>
+              <span style="font-size:12px;color:var(--text3);" id="mly-media-title"></span>
+              <span style="font-size:12px;color:var(--text3);margin-left:auto;">줄을 누르면 바로 아래 카테고리별 성과</span>
             </div>
-            <div class="table-card" style="flex:1;padding:20px 24px;">
-              <div style="font-size:13px;font-weight:700;margin-bottom:14px;" id="mly-cat-title">카테고리별 성과</div>
-              <div id="mly-cat-panel" style="color:var(--text3);font-size:13px;">매체사를 클릭하면 카테고리별 성과가 표시됩니다.</div>
-            </div>
+            <div id="mly-media-list"></div>
           </div>
 
           <!-- 3열: 매출처별 발송량 -->

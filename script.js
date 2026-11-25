@@ -7952,16 +7952,42 @@ document.addEventListener('paste', function(e) {
 const MLY_EXCLUDE_PRODUCTS = ['DA', 'IPTV', 'CPA', 'CPS', '퍼미션콜'];
 const _mlyIsSend = c => !MLY_EXCLUDE_PRODUCTS.includes(c.product);
 
+// ── 월별 발송량 (2026-11-25 개편) ──
+// 위→아래: ⚠ 확인 필요 알림(미입력·발송률 90% 미만, 펼침) → 요약 카드(지난달 대비) + 올해 월별 추이 →
+// 매체사별 표(누른 줄 바로 아래 카테고리별 성과) → 매출처별(카테고리 묶음, 기존 그대로).
+let _mlyOpenMedia = null, _mlyAlertOpen = false, _mlyAlertMode = 'na', _mlyMetric = 'send';
+const _mlyFmtAdc = v => v >= 100000000 ? (v/100000000).toFixed(2).replace(/\.?0+$/,'')+'억원' : (v/10000).toFixed(2).replace(/\.?0+$/,'')+'만원';
+function _mlySrc(year, month) {
+  return DATA.filter(c => {
+    if (!_mlyIsSend(c)) return false; // 문자 발송 상품만(DA·IPTV·CPA·CPS·퍼미션콜 제외)
+    if (!(c.date || '').startsWith(year)) return false;
+    if (month && c.date.slice(5,7) !== month) return false;
+    return true;
+  });
+}
+const _mlyHasAct = c => c.actual != null && c.actual !== '';
+function _mlySum(src) {
+  return {
+    n: src.length,
+    qty: src.reduce((s,c) => s+(c.qty||0), 0),
+    actual: src.reduce((s,c) => s+(+c.actual||0), 0),
+    adc: src.reduce((s,c) => s + _campAdcost(c), 0),
+  };
+}
+function mlySetMonth(m) { const el = document.getElementById('mly-month'); if (el) el.value = m; _mlyOpenMedia = null; renderMonthly(); }
+function mlySetMetric(m) { _mlyMetric = m; renderMonthly(); }
+function mlyToggleAlert() { _mlyAlertOpen = !_mlyAlertOpen; renderMonthly(); }
+function mlySetAlertMode(m) { _mlyAlertMode = m; _mlyAlertOpen = true; renderMonthly(); }
+function mlyToggleMedia(name) { _mlyOpenMedia = _mlyOpenMedia === name ? null : name; renderMonthly(); }
+function _mlyOpenCamp(id) { const idx = DATA.findIndex(d => d.id === id); if (idx !== -1) openCalPreview(idx); }
+
 function renderMonthly() {
-  // 연도 셀렉트 초기화 (최초 1회)
+  // 연도 셀렉트 초기화 (최초 1회) — 연도 선택지 공통 규칙(2025~올해+1, _yearOptRange)
   const yearSel  = document.getElementById('mly-year');
   const monthSel = document.getElementById('mly-month');
   const now = new Date();
   const curYear  = String(now.getFullYear());
   const curMonth = String(now.getMonth() + 1).padStart(2, '0');
-  // DATA는 windowing(최근 범위만 로드)되므로, 연도 목록은 DATA가 아니라 별도 인덱스(_campKnownYears)에서
-  // 가져온다 — 아직 인덱스 문서가 도착 전이면 최소한 올해는 선택 가능하도록 폴백.
-  // 연도 선택지 공통 규칙(2025~올해+1, _yearOptRange). 예전엔 데이터 있는 연도(_campKnownYears)만 보여줬음
   const years = _yearOptRange().map(String);
   if (yearSel.options.length === 0) {
     years.forEach(y => { const o = document.createElement('option'); o.value=y; o.textContent=y+'년'; yearSel.appendChild(o); });
@@ -7971,97 +7997,153 @@ function renderMonthly() {
   const year = yearSel.value;
   const month = monthSel.value; // '' or '01'~'12'
   if (year) _campEnsureYearLoaded(year, 'screen-monthly');
-  const src = DATA.filter(c => {
-    if (!_mlyIsSend(c)) return false; // 문자 발송 상품만(DA·IPTV·CPA·CPS·퍼미션콜 제외)
-    if (!c.date.startsWith(year)) return false;
-    if (month && c.date.slice(5,7) !== month) return false;
-    return true;
-  });
+  const prevYear = String(+year - 1);
+  // 작년 데이터가 있는 해만 추이 비교용으로 불러옴(없으면 그래프에 올해만)
+  if (Array.isArray(_campKnownYears) && _campKnownYears.map(String).includes(prevYear)) _campEnsureYearLoaded(prevYear, 'screen-monthly');
+  const src = _mlySrc(year, month);
   const fmt = n => n ? n.toLocaleString() : '—';
+  const today = _todayStr ? _todayStr() : new Date().toISOString().slice(0, 10);
+  const periodLabel = month ? `${+month}월` : `${year}년`;
 
-  // ── 1열: 요약 블록 ──────────────────────────
-  const totalQty    = src.reduce((s,c) => s+(c.qty||0), 0);
-  const totalActual = src.reduce((s,c) => s+(c.actual||0), 0);
-  const totalAdc    = src.reduce((s,c) => s + _campAdcost(c), 0);
-  const fmtAdc = v => v >= 100000000 ? (v/100000000).toFixed(2).replace(/\.?0+$/,'')+'억원' : (v/10000).toFixed(2).replace(/\.?0+$/,'')+'만원';
-  document.getElementById('mly-stats').innerHTML = [
-    ['집행건수',    src.length,           '건',  null],
-    ['총 부킹수량', totalQty,             '건',  null],
-    ['실 발송수량', totalActual||null,    '건',  null],
-    ['총 광고비',   totalAdc||null,       '',    fmtAdc],
-  ].map(([label,val,unit,customFmt]) => `
-    <div class="mly-stat-row">
-      <span class="mly-stat-label">${label}</span>
-      <span class="mly-stat-val">${val ? (customFmt ? customFmt(val) : fmt(val)+'<span class="mly-stat-unit">'+unit+'</span>') : '—'}</span>
-    </div>`).join('');
-
-  // ── 부킹 vs 실발송 차이 분해 (성과 미입력 vs 실발송 미달) ──
-  const _mlyGap = totalQty - totalActual;
-  const _mlyUnentered = src.filter(c => (c.qty || 0) > 0 && (c.actual == null || c.actual === ''));
-  const _mlyUnQty = _mlyUnentered.reduce((s, c) => s + (c.qty || 0), 0);
-  const _mlyShortRemain = _mlyGap - _mlyUnQty; // 입력됐지만 실발송<부킹인 몫
-  const _mlyGapEl = document.getElementById('mly-gap');
-  if (!_mlyGapEl) {
-    // 컨테이너 없으면 스킵
-  } else if (_mlyGap <= 0) {
-    _mlyGapEl.innerHTML = '';
-  } else {
-    const diffList = src
-      .map(c => ({ c, booked: c.qty || 0, sent: c.actual || 0, un: (c.actual == null || c.actual === ''), gap: (c.qty || 0) - (c.actual || 0) }))
-      .filter(x => x.booked > 0 && x.gap > 0)
-      .sort((a, b) => b.gap - a.gap).slice(0, 30);
-    const rows = diffList.map(x => `
-      <tr style="border-bottom:1px solid var(--border);">
-        <td style="padding:5px 8px;">${_cName(x.c)}</td>
-        <td style="padding:5px 8px;color:var(--text3);">${x.c.media || '—'} · ${x.c.ops || '—'}</td>
-        <td style="padding:5px 8px;text-align:right;">${x.booked.toLocaleString()}</td>
-        <td style="padding:5px 8px;text-align:right;">${x.un ? '<span style="color:var(--text3)">—</span>' : x.sent.toLocaleString()}</td>
-        <td style="padding:5px 8px;text-align:right;color:#c0392b;font-weight:600;">${x.gap.toLocaleString()}</td>
-        <td style="padding:5px 8px;"><span style="font-size:11px;padding:1px 6px;border-radius:4px;background:${x.un ? '#fdecea' : '#fff5e6'};color:${x.un ? '#c0392b' : '#b4790f'};">${x.un ? '성과 미입력' : '실발송 미달'}</span></td>
-      </tr>`).join('');
-    _mlyGapEl.innerHTML = `
-      <div style="display:flex;gap:18px;flex-wrap:wrap;align-items:center;padding:12px 14px;background:var(--surface2);border-radius:8px;border:1px solid var(--border);">
-        <div style="font-size:13px;">부킹 − 실발송 차이 <span style="color:#c0392b;font-weight:700;">${_mlyGap.toLocaleString()}건</span></div>
-        <div style="font-size:12px;color:var(--text2);">└ 성과 미입력 <b>${_mlyUnentered.length.toLocaleString()}건</b> (부킹 ${_mlyUnQty.toLocaleString()}건)</div>
-        <div style="font-size:12px;color:var(--text2);">└ 입력됐지만 실발송&lt;부킹 ${Math.max(0, _mlyShortRemain).toLocaleString()}건</div>
-        <button class="btn btn-outline btn-sm" style="margin-left:auto;" onclick="const d=document.getElementById('mly-diff-list');const open=d.style.display==='none';d.style.display=open?'':'none';this.textContent=open?'▲ 차이 큰 캠페인 접기':'▼ 차이 큰 캠페인 보기';">▼ 차이 큰 캠페인 보기</button>
-      </div>
-      <div id="mly-diff-list" style="display:none;margin-top:10px;overflow-x:auto;">
-        <table style="width:100%;border-collapse:collapse;font-size:12px;">
-          <thead><tr style="border-bottom:2px solid var(--border);color:var(--text2);text-align:left;">
-            <th style="padding:6px 8px;">캠페인</th><th style="padding:6px 8px;">매체·담당</th>
-            <th style="padding:6px 8px;text-align:right;">부킹</th><th style="padding:6px 8px;text-align:right;">실발송</th>
-            <th style="padding:6px 8px;text-align:right;">차이</th><th style="padding:6px 8px;">상태</th>
-          </tr></thead><tbody>${rows}</tbody>
-        </table>
-      </div>`;
+  // ── ⚠ 확인 필요 알림 ──
+  const unentered = src.filter(c => (c.qty||0) > 0 && !_mlyHasAct(c) && (c.date||'').slice(0,10) <= today)
+    .sort((a,b) => (b.date||'').localeCompare(a.date||''));
+  const low = src.filter(c => (c.qty||0) > 0 && _mlyHasAct(c) && +c.actual > 0 && +c.actual / c.qty < 0.9)
+    .sort((a,b) => (a.actual/a.qty) - (b.actual/b.qty));
+  const T = _mlySum(src);
+  const gap = T.qty - T.actual;
+  const unQty = src.filter(c => (c.qty||0) > 0 && !_mlyHasAct(c)).reduce((s,c) => s+(c.qty||0), 0);
+  const shortRemain = Math.max(0, gap - unQty);
+  const alertEl = document.getElementById('mly-alert');
+  if (alertEl) {
+    if (!unentered.length && !low.length && gap <= 0) { alertEl.innerHTML = ''; alertEl.hidden = true; }
+    else {
+      alertEl.hidden = false;
+      const mode = _mlyAlertMode === 'low' ? 'low' : 'na';
+      const who = c => _escHtml(c.ops || c.regUser || '—');
+      const rows = mode === 'na'
+        ? unentered.map(c => `<tr class="mly-crow" onclick="_mlyOpenCamp('${c.id}')"><td>${(c.date||'').slice(5,10)}</td><td>${_escHtml(_cName(c))}</td><td class="r">${fmt(c.qty)}</td><td>${who(c)}</td></tr>`).join('')
+        : low.map(c => `<tr class="mly-crow" onclick="_mlyOpenCamp('${c.id}')"><td>${(c.date||'').slice(5,10)}</td><td>${_escHtml(_cName(c))}</td><td class="r">${fmt(c.qty)}</td><td class="r">${fmt(+c.actual)}</td><td class="r"><span class="mly-pill bad">${(c.actual/c.qty*100).toFixed(0)}%</span></td></tr>`).join('');
+      const head = mode === 'na' ? '<th>발송일</th><th>캠페인</th><th class="r">부킹</th><th>담당</th>' : '<th>발송일</th><th>캠페인</th><th class="r">부킹</th><th class="r">실발송</th><th class="r">발송률</th>';
+      const note = mode === 'na'
+        ? '발송일이 지났는데 실발송 칸이 비어 있는 캠페인이에요. 합계와 발송률에서 빠져 있어서, 월 마감 전에 채워야 숫자가 맞아요. 줄을 누르면 캠페인이 열려요.'
+        : '발송률 = 실발송 ÷ 부킹 수량. 90%에 못 미친 캠페인이에요. 매체에 보상(추가 발송)을 요청할지 확인할 때 쓰세요.';
+      alertEl.innerHTML = `
+        <button type="button" class="mly-alert-h" onclick="mlyToggleAlert()" aria-expanded="${_mlyAlertOpen}">
+          <b>⚠ ${periodLabel} 확인 필요</b>
+          <span>실발송 미입력 <b class="n">${unentered.length}건</b></span><span class="dot">·</span>
+          <span>발송률 90% 미만 <b class="n">${low.length}건</b></span>
+          ${gap > 0 ? `<span class="dot">·</span><span class="mute">부킹 − 실발송 차이 <b style="color:var(--red);">${gap.toLocaleString()}건</b></span>` : ''}
+          <span class="go">${_mlyAlertOpen ? '접기 ▴' : '보기 ▾'}</span>
+        </button>
+        ${_mlyAlertOpen ? `<div class="mly-alert-b"><div class="mly-alert-in">
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px;">
+            <div class="mly-seg" role="group" aria-label="목록">
+              <button type="button" aria-pressed="${mode==='na'}" onclick="mlySetAlertMode('na')">실발송 미입력 ${unentered.length}</button>
+              <button type="button" aria-pressed="${mode==='low'}" onclick="mlySetAlertMode('low')">발송률 90% 미만 ${low.length}</button>
+            </div>
+            ${gap > 0 ? `<span class="mute">차이 ${gap.toLocaleString()}건 = 성과 미입력 부킹 ${unQty.toLocaleString()}건 + 입력됐지만 부족 ${shortRemain.toLocaleString()}건</span>` : ''}
+          </div>
+          ${rows ? `<div style="overflow-x:auto;max-height:320px;overflow-y:auto;"><table class="mly-tbl"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="mute" style="padding:10px 0;">해당하는 캠페인이 없어요.</div>'}
+          <div class="mute" style="margin-top:8px;font-size:11.5px;">${note}</div>
+        </div></div>` : ''}`;
+    }
   }
 
-  // ── 2열: 매체별 발송량 ───────────────────────
+  // ── 요약 카드 (월을 고르면 지난달 대비) ──
+  let prev = null, prevLabel = '';
+  if (month) {
+    const pm = +month === 1 ? '12' : String(+month - 1).padStart(2, '0');
+    const py = +month === 1 ? prevYear : year;
+    const pSrc = _mlySrc(py, pm);
+    if (pSrc.length) { prev = _mlySum(pSrc); prevLabel = `지난달(${+pm}월)`; }
+  }
+  const chg = (a, b) => (!prev || !b) ? '' : ` · <span class="${a >= b ? 'mly-up' : 'mly-down'}">${a >= b ? '▲' : '▼'} ${Math.abs((a/b-1)*100).toFixed(0)}%</span>`;
+  const sendRate = T.qty ? Math.round(src.filter(_mlyHasAct).reduce((s,c)=>s+(+c.actual||0),0) / Math.max(1, src.filter(_mlyHasAct).reduce((s,c)=>s+(c.qty||0),0)) * 100) : null;
+  document.getElementById('mly-stats').innerHTML = [
+    ['캠페인 수', T.n ? T.n.toLocaleString()+'<span class="mly-stat-unit">건</span>' : '—', prev ? `${prevLabel} ${prev.n.toLocaleString()}건${chg(T.n, prev.n)}` : ''],
+    ['부킹 수량', T.qty ? T.qty.toLocaleString()+'<span class="mly-stat-unit">건</span>' : '—', prev ? `${prevLabel} ${prev.qty.toLocaleString()}${chg(T.qty, prev.qty)}` : '보내기로 예약한 문자 수'],
+    ['실발송', T.actual ? T.actual.toLocaleString()+'<span class="mly-stat-unit">건</span>' : '—', (sendRate != null && T.actual ? `발송률 ${sendRate}%` : '') + (prev ? `${sendRate != null && T.actual ? ' · ' : ''}${prevLabel}${chg(T.actual, prev.actual)}` : '')],
+    ['광고비', T.adc ? _mlyFmtAdc(T.adc) : '—', prev ? `${prevLabel} ${_mlyFmtAdc(prev.adc)}${chg(T.adc, prev.adc)}` : ''],
+  ].map(([label, val, sub]) => `
+    <div class="mly-stat-row">
+      <span class="mly-stat-label">${label}</span>
+      <span class="mly-stat-val">${val}</span>
+      <span class="mly-stat-sub">${sub || '&nbsp;'}</span>
+    </div>`).join('');
+
+  // ── 올해 월별 추이 (작년 데이터가 있으면 회색 막대로 함께) ──
+  const trendEl = document.getElementById('mly-trend');
+  if (trendEl) {
+    const metricOf = list => _mlyMetric === 'adc' ? list.reduce((s,c)=>s+_campAdcost(c),0) : _mlyMetric === 'cnt' ? list.length : list.reduce((s,c)=>s+(+c.actual||0),0);
+    const yAll = _mlySrc(year, ''), pAll = _mlySrc(prevYear, '');
+    const cur = Array.from({length:12}, (_,i) => { const mm = String(i+1).padStart(2,'0'); const l = yAll.filter(c => c.date.slice(5,7) === mm); return l.length ? metricOf(l) : null; });
+    const prv = Array.from({length:12}, (_,i) => { const mm = String(i+1).padStart(2,'0'); const l = pAll.filter(c => c.date.slice(5,7) === mm); return l.length ? metricOf(l) : null; });
+    const hasPrev = prv.some(v => v);
+    const unit = _mlyMetric === 'adc' ? '' : '건';
+    const vf = v => v == null ? '—' : _mlyMetric === 'adc' ? _mlyFmtAdc(v) : Math.round(v).toLocaleString() + unit;
+    const W = 1100, H = 140, L = 56, R = 10, Tp = 10, B = 24, cw = (W-L-R)/12;
+    const bw = hasPrev ? Math.min(20, cw*0.3) : Math.min(30, cw*0.45);
+    const max = Math.max(1, ...cur.filter(v=>v), ...prv.filter(v=>v));
+    const step = _pfNiceStep(max, 3), ym = Math.ceil(max/step)*step;
+    const y = v => Tp + (1 - v/ym) * (H-Tp-B);
+    const axisF = v => _mlyMetric === 'adc' ? (v >= 1e8 ? (v/1e8).toFixed(1).replace(/\.0$/,'')+'억' : Math.round(v/1e4).toLocaleString()+'만') : v >= 1e4 ? Math.round(v/1e4).toLocaleString()+'만' : v.toLocaleString();
+    let g = '';
+    for (let v = 0; v <= ym + 1e-9; v += step) g += `<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--border)" stroke-width="1"/><text x="${L-6}" y="${y(v)+3}" font-size="10" text-anchor="end">${axisF(v)}</text>`;
+    const sel = month ? +month - 1 : -1;
+    for (let i = 0; i < 12; i++) {
+      const cx = L + cw*i + cw/2, c = cur[i], p = prv[i];
+      if (hasPrev && p) g += `<rect x="${(cx-bw-1).toFixed(1)}" y="${y(p).toFixed(1)}" width="${bw}" height="${(y(0)-y(p)).toFixed(1)}" rx="3" fill="var(--border2)"/>`;
+      if (c) g += `<rect x="${(hasPrev ? cx+1 : cx-bw/2).toFixed(1)}" y="${y(c).toFixed(1)}" width="${bw}" height="${(y(0)-y(c)).toFixed(1)}" rx="3" fill="var(${i === sel ? '--accent' : '--accent-mid'})"/>`;
+      g += `<text x="${cx.toFixed(1)}" y="${H-8}" font-size="10.5" text-anchor="middle" font-weight="${i === sel ? 700 : 400}">${i+1}월</text>`;
+      const tipTxt = `<b>${year}년 ${i+1}월</b> ${vf(c)}` + (i > 0 && c && cur[i-1] ? `<br>지난달 대비 ${((c/cur[i-1]-1)*100).toFixed(0)}%` : '') + (hasPrev ? `<br>${prevYear}년 ${i+1}월 ${vf(p)}` : '');
+      g += `<rect x="${(L+cw*i).toFixed(1)}" y="${Tp}" width="${cw.toFixed(1)}" height="${H-Tp-B}" fill="transparent" style="cursor:pointer" data-pftip="${_escHtml(tipTxt)}" onclick="mlySetMonth('${String(i+1).padStart(2,'0')}')"/>`;
+    }
+    const segBtn = (k, l) => `<button type="button" aria-pressed="${_mlyMetric === k}" onclick="mlySetMetric('${k}')">${l}</button>`;
+    trendEl.innerHTML = `
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px;">
+        <span class="mute" style="font-size:12px;">${year}년 월별${hasPrev ? ` · 회색 = ${prevYear}년 같은 달` : ' · 작년 데이터가 쌓이면 같은 달이 함께 나와요'} · 막대를 누르면 그 달로 이동</span>
+        <div class="mly-seg" role="group" aria-label="그래프 지표" style="margin-left:auto;">${segBtn('send','실발송')}${segBtn('adc','광고비')}${segBtn('cnt','캠페인 수')}</div>
+      </div>
+      <svg class="pf-svg" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${year}년 월별 추이">${g}</svg>`;
+    _pfBindTips(trendEl);
+  }
+
+  // ── 매체사별 표 (누른 줄 바로 아래 카테고리별 성과) ──
   const mediaMap = {};
   src.forEach(c => {
-    if (!mediaMap[c.media]) mediaMap[c.media] = {qty:0,actual:0,campaigns:[]};
-    mediaMap[c.media].qty    += c.qty||0;
-    mediaMap[c.media].actual += c.actual||0;
-    mediaMap[c.media].campaigns.push(c);
+    const k = c.media || '(미지정)';
+    const m = mediaMap[k] || (mediaMap[k] = { n:0, qty:0, actual:0, adc:0, rQty:0, rAct:0 });
+    m.n++; m.qty += c.qty||0; m.actual += +c.actual||0; m.adc += _campAdcost(c);
+    if (_mlyHasAct(c) && (c.qty||0) > 0) { m.rQty += c.qty; m.rAct += +c.actual; }
   });
-  const mediaMaxQty = Math.max(...Object.values(mediaMap).map(m=>m.qty), 1);
-  document.getElementById('mly-media-list').innerHTML = Object.entries(mediaMap)
-    .sort((a,b) => b[1].qty - a[1].qty)
-    .map(([name,m]) => {
-      const pct = m.qty / mediaMaxQty * 100;
-      return `<div onclick="mlySelectMedia('${name}')" style="cursor:pointer;padding:10px 12px;border-radius:8px;margin-bottom:6px;border:1px solid var(--border);transition:background .15s;" class="mly-media-row" data-media="${name}">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-          <span style="font-weight:600;font-size:13px;">${name}</span>
-          <span style="font-size:12px;color:var(--text2);">부킹 ${m.qty.toLocaleString()} · 실발송 ${m.actual.toLocaleString()}</span>
-        </div>
-        <div style="background:var(--border);border-radius:3px;height:6px;overflow:hidden;">
-          <div style="width:${pct.toFixed(1)}%;height:100%;background:var(--accent);border-radius:3px;"></div>
-        </div>
-      </div>`;
-    }).join('') || '<div style="color:var(--text3);font-size:13px;">데이터 없음</div>';
+  const mEntries = Object.entries(mediaMap).sort((a,b) => b[1].qty - a[1].qty);
+  if (_mlyOpenMedia && !mediaMap[_mlyOpenMedia]) _mlyOpenMedia = null;
+  const maxAct = Math.max(1, ...mEntries.map(([,m]) => m.actual));
+  const rateCell = m => {
+    if (!m.rQty) return '<span class="mute">—</span>';
+    const r = m.rAct / m.rQty * 100;
+    if (r < 90) return `<span class="mly-pill bad">${r.toFixed(0)}%</span>`;
+    if (r > 100.5) return `<span class="mly-pill over" title="부킹보다 많이 나감(서비스 물량 등)">${r.toFixed(0)}% 초과</span>`;
+    return `<span class="mute">${r.toFixed(0)}%</span>`;
+  };
+  const jsq = s => String(s).replace(/\\/g,'\\\\').replace(/'/g,"\\'");
+  document.getElementById('mly-media-title').textContent = `${month ? year+'년 '+(+month)+'월' : year+'년 전체'} · ${mEntries.length}곳`;
+  document.getElementById('mly-media-list').innerHTML = mEntries.length ? `
+    <div style="overflow-x:auto;"><table class="mly-tbl mly-media">
+      <thead><tr><th>매체사</th><th class="r">캠페인</th><th class="r">부킹 수량</th><th class="r">실발송</th><th class="r">발송률 <span class="pf-help" data-pftip="실발송 ÷ 부킹 수량(실발송 입력된 캠페인끼리). 90% 미만은 빨강, 100% 초과(서비스 물량 등)는 회색으로만 표시해요">?</span></th><th class="r">광고비</th></tr></thead>
+      <tbody>${mEntries.map(([name, m]) => {
+        const open = _mlyOpenMedia === name;
+        return `<tr class="mly-mrow${open ? ' open' : ''}" tabindex="0" aria-expanded="${open}" onclick="mlyToggleMedia('${jsq(name)}')" onkeydown="if(event.key==='Enter')mlyToggleMedia('${jsq(name)}')">
+          <td><span class="mly-caret">${open ? '▼' : '▶'}</span><b>${_escHtml(name)}</b></td>
+          <td class="r">${m.n}</td><td class="r">${fmt(m.qty)}</td>
+          <td class="r"><div class="mly-bc"><span>${fmt(m.actual)}</span><span class="mly-bar"><i style="width:${(m.actual/maxAct*100).toFixed(1)}%"></i></span></div></td>
+          <td class="r">${rateCell(m)}</td><td class="r">${m.adc ? _mlyFmtAdc(m.adc) : '—'}</td></tr>`
+          + (open ? `<tr class="mly-expand"><td colspan="6"><div id="mly-cat-panel"></div></td></tr>` : '');
+      }).join('')}</tbody></table></div>` : '<div class="mute" style="font-size:13px;">데이터 없음</div>';
+  _pfBindTips(document.getElementById('mly-media-list'));
+  if (_mlyOpenMedia) mlySelectMedia(_mlyOpenMedia);
 
-  // ── 3열: 광고주별 발송량 (카테고리 토글) ──────
   const catMap = {};
   src.forEach(c => {
     const cat = _getCat(c); // 브랜드 기준 카테고리
@@ -8093,8 +8175,6 @@ function renderMonthly() {
     }).join('') || '<div style="color:var(--text3);font-size:13px;">데이터 없음</div>';
 
   // 카테고리 패널 초기화
-  document.getElementById('mly-cat-title').textContent = '카테고리별 성과';
-  document.getElementById('mly-cat-panel').innerHTML = '<div style="color:var(--text3);font-size:13px;">매체사를 클릭하면 카테고리별 성과가 표시됩니다.</div>';
 }
 
 function mlyToggleCat(subId, row) {
@@ -8107,11 +8187,8 @@ function mlyToggleCat(subId, row) {
 }
 
 function mlySelectMedia(mediaName) {
-  // 선택 하이라이트
-  document.querySelectorAll('.mly-media-row').forEach(el => {
-    el.style.background = el.dataset.media === mediaName ? 'var(--primary-light, #eff6ff)' : '';
-    el.style.borderColor = el.dataset.media === mediaName ? 'var(--primary)' : 'var(--border)';
-  });
+  // 매체 줄 바로 아래 펼침 칸(#mly-cat-panel, renderMonthly가 만듦)에 그린다(2026-11-25)
+  if (!document.getElementById('mly-cat-panel')) return;
 
   const year  = document.getElementById('mly-year').value;
   const month = document.getElementById('mly-month').value;
@@ -8140,8 +8217,8 @@ function mlySelectMedia(mediaName) {
 
   const fmtAdc = v => v >= 100000000 ? (v/100000000).toFixed(2).replace(/\.?0+$/,'')+'억원' : v >= 10000 ? (v/10000).toFixed(2).replace(/\.?0+$/,'')+'만원' : v ? v.toLocaleString()+'원' : '—';
 
-  document.getElementById('mly-cat-title').textContent = `카테고리별 성과 — ${mediaName}`;
   document.getElementById('mly-cat-panel').innerHTML = `
+    <div style="font-size:12px;font-weight:600;color:var(--text2);margin:0 0 6px;">${_escHtml(mediaName)} · 카테고리별 성과 <span style="font-weight:400;color:var(--text3);">(카테고리를 누르면 캠페인 목록 · 클릭률 = 클릭 ÷ 실발송)</span></div>
     <table style="width:100%;border-collapse:collapse;font-size:13px;">
       <thead><tr style="border-bottom:2px solid var(--border);">
         <th style="text-align:left;padding:6px 8px;color:var(--text2);">카테고리</th>
