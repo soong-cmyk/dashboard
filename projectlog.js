@@ -6278,6 +6278,7 @@ let _plEditSearchCache = [];
 const PL_FIELD_LABELS = {
   scope: '대상 유형', seller: '광고주', content: '프로젝트', campaignId: '캠페인', media: '매체', product: '상품',
   logType: '유형', summary: '내용', progress: '진척률', state: '상태', attachPath: '첨부경로', attachName: '첨부 파일명',
+  logDate: '작성일',
 };
 
 // plOpenEdit(모달)과 _plDateStartInlineEdit(일자별 뷰 인라인)가 공유하는 draft 구성 — 필드 목록이
@@ -6738,7 +6739,7 @@ function _plEditMetaHtml() {
   // 있던 비대칭이 있었고, 그 자체도 잘 안 쓰여서 통째로 제거했다(2026-09-10, 사용자 요청).
   return `<div style="border-top:1px solid var(--border);margin-top:10px;padding-top:12px;">
     <div class="fg"><label class="form-label">작성 정보</label>
-      <div class="form-hint" style="padding-top:8px;">${_escHtml(d.writer || '')} · ${_escHtml(d.bonbu || '')} ${_escHtml(d.dept || '')} · <span class="f-mono">${_escHtml(d.logDate || '')}${d.createdAt ? ' ' + _plFmtHHMM(d.createdAt) : ''}</span>
+      <div class="form-hint" style="padding-top:8px;">${_escHtml(d.writer || '')} · ${_escHtml(d.bonbu || '')} ${_escHtml(d.dept || '')} · <span style="white-space:nowrap;">작성일 <input type="date" max="9999-12-31" class="form-input f-mono" style="width:140px;display:inline-block;padding:3px 6px;font-size:12px;" value="${_escHtml(d.logDate || '')}" onchange="_plEditField('logDate', this.value)" title="작성일을 바꿀 수 있어요(수정 이력에 남음)"></span>${d.createdAt ? ` <span class="f-mono" title="처음 등록한 시각">· 등록 ${_plFmtHHMM(d.createdAt)}</span>` : ''}
         <span class="pl-x" style="margin-left:6px;" onclick="plOpenHistoryModal('${d.id}')">이력 보기</span>
       </div>
     </div>
@@ -6950,7 +6951,7 @@ function _plDetailToStr(detail) {
 }
 function _plDiffFields(orig, updated) {
   const changes = [];
-  const simpleFields = ['scope', 'seller', 'content', 'campaignId', 'media', 'product', 'logType', 'summary', 'progress', 'attachPath', 'attachName'];
+  const simpleFields = ['logDate', 'scope', 'seller', 'content', 'campaignId', 'media', 'product', 'logType', 'summary', 'progress', 'attachPath', 'attachName'];
   simpleFields.forEach(f => {
     const b = orig[f]; const a = updated[f];
     if ((b ?? '') !== (a ?? '')) {
@@ -7043,6 +7044,8 @@ async function plSaveEdit() {
 
   const orig = PL_LOGS.find(l => l.id === d.id);
   if (!orig) { toast('원본을 찾을 수 없습니다', 'err'); return; }
+  // 작성일 수정(2026-11-25 요청) — 형식만 확인, 비우면 원래 날짜 유지
+  const newDate = /^d{4}-d{2}-d{2}$/.test(d.logDate || '') ? d.logDate : orig.logDate;
 
   const saveBtn = document.querySelector(d.__inline ? '#pl-di-savebtn' : '#pl-modal-edit .btn-primary');
   if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = '저장 중…'; }
@@ -7063,6 +7066,7 @@ async function plSaveEdit() {
       refMediaNames: (d.scope === 'advertiser' || d.scope === 'project') ? (d.refMedia || []).filter(Boolean) : [],
       collaborators: (d.collaborators || []).filter(c => c && c.id).map(c => ({ id: c.id, name: c.name })),
       hasImages: images.length > 0, imageCount: images.length,
+      logDate: newDate,
       updatedAt: new Date().toISOString(),
     });
     updated.searchText = _plBuildSearchText(updated);
