@@ -120,6 +120,7 @@ const _perfMatrixGrpClosed = new Set(); // 매체×카테고리: 접어 둔 매�
 let _perfMatrixSub = 'cat';
 let _perfMatrixCatSel = null; // 매트릭스 광고주별 범례 카테고리 필터: null=전체, Set=선택된 것만
 let _perfQAGroups = {}; // 데이터 점검: 담당자별 {total, missing, list}
+let _perfQAMode = 'key'; // 'key' 핵심 성과값 미입력 | 'db' DB를 받는 광고주인데 DB 미입력(T2, 2026-11-25)
 let _perfProfitSort = { key: 'prf', dir: -1 }; // 광고주 수익성 정렬
 let _perfProfitRowsShown = []; // 수익성: 현재 렌더된 정렬 행(드릴다운 조회용)
 let _perfMRCat = '';  // 매체 추천: 선택 카테고리('' = 전체)
@@ -17039,16 +17040,21 @@ function renderPerfDataQA() {
   const year = document.getElementById('perf-f-year')?.value || '';
   const checkedMonths = [...document.querySelectorAll('#perf-f-month-panel input[data-month]:checked')].map(b => b.dataset.month);
   const today = _dateKey(new Date());
+  // DB 모드: 같은 매출처·브랜드에 DB가 한 번이라도 입력된 적 있으면 'DB를 받는 광고주'로 보고, DB 칸이 빈 캠페인을 찾는다
+  const _isDb = _perfQAMode === 'db';
+  const _dbKey = c => (c.seller || c.adv || '') + '||' + (c.content || '');
+  const _dbBrands = _isDb ? new Set(DATA.filter(c => c.status !== '삭제' && (_perfMetrics(c).conv || 0) > 0).map(_dbKey)) : null;
   const pool = DATA.filter(c => {
     if (c.status === '삭제') return false;
     if (c.product === '퍼미션콜' || c.product === 'CPS') return false; // 등록 즉시 완료라 대상 아님
+    if (_isDb && (c.product === 'CPA' || !_dbBrands.has(_dbKey(c)))) return false; // CPA는 DB가 핵심값이라 '핵심 성과값'에서 이미 봄
     const d = (c.date || '').slice(0, 10);
     if (!d || d > today) return false;                                 // 발송일 지난 것만
     if (year && !(c.date || '').startsWith(year)) return false;
     if (checkedMonths.length && !checkedMonths.includes((c.date || '').slice(5, 7))) return false;
     return true;
   });
-  if (!pool.length) { container.innerHTML = '<div style="padding:48px;text-align:center;color:var(--text3);font-size:13px;">대상 캠페인이 없습니다.</div>'; return; }
+  if (!pool.length) { container.innerHTML = `<div class="pf-seg" role="group" style="margin-bottom:12px;"><button type="button" aria-pressed="${!_isDb}" onclick="_perfQAMode='key';renderPerfDataQA()">핵심 성과값 미입력</button><button type="button" aria-pressed="${_isDb}" onclick="_perfQAMode='db';renderPerfDataQA()">DB 미입력 (DB 받는 광고주)</button></div><div style="padding:48px;text-align:center;color:var(--text3);font-size:13px;">대상 캠페인이 없습니다.</div>`; return; }
 
   const byOps = {};
   let missAll = 0;
@@ -17056,7 +17062,8 @@ function renderPerfDataQA() {
     const ops = c.ops || '(미지정)';
     const g = byOps[ops] || (byOps[ops] = { total: 0, missing: 0, list: [] });
     g.total++;
-    if (!_perfKeyEntered(c)) { g.missing++; g.list.push(c); missAll++; }
+    const miss = _isDb ? _perfMetrics(c).conv == null : !_perfKeyEntered(c);
+    if (miss) { g.missing++; g.list.push(c); missAll++; }
   });
   _perfQAGroups = byOps;
   const totalAll = pool.length;
@@ -17065,8 +17072,9 @@ function renderPerfDataQA() {
   const sorted = Object.entries(byOps).sort((a, b) =>
     (b[1].missing / b[1].total) - (a[1].missing / a[1].total) || b[1].missing - a[1].missing);
 
-  let html = `<div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:14px;">
-    <span style="font-size:11.5px;color:var(--text3);">발송일이 지났는데 핵심 성과값(실발송·DB·노출 등)이 비어있는 캠페인입니다. 담당자를 클릭하면 목록이 펼쳐집니다.</span>
+  const _modeBtns = `<div class="pf-seg" role="group" aria-label="점검 항목" style="margin-bottom:12px;"><button type="button" aria-pressed="${!_isDb}" onclick="_perfQAMode='key';renderPerfDataQA()">핵심 성과값 미입력</button><button type="button" aria-pressed="${_isDb}" onclick="_perfQAMode='db';renderPerfDataQA()">DB 미입력 (DB 받는 광고주)</button></div>`;
+  let html = _modeBtns + `<div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:14px;">
+    <span style="font-size:11.5px;color:var(--text3);">${_isDb ? '같은 매출처·브랜드에서 DB를 입력한 적이 있는데(= DB·CPA 단가를 보는 광고주), 이 캠페인은 DB 칸이 비어 있어요. CPA 단가를 계산하려면 DB 수가 필요합니다. 0건이면 0을 입력해 주세요.' : '발송일이 지났는데 핵심 성과값(실발송·DB·노출 등)이 비어있는 캠페인입니다.'} 담당자를 클릭하면 목록이 펼쳐집니다.</span>
     <div style="margin-left:auto;display:flex;align-items:center;gap:14px;">
       <span style="font-size:13px;">대상 <b>${totalAll.toLocaleString()}</b> · 미입력 <b style="color:#c0392b;">${missAll.toLocaleString()}</b> · 완성도 <b style="color:${compColor(compAll)};">${compAll.toFixed(1)}%</b></span>
       <button class="btn btn-outline btn-sm" onclick="perfDataQAExcel()">⬇ 엑셀</button>
@@ -19057,9 +19065,11 @@ function _perfHistBuildGroup(camps, filtering) {
   const rowFor = c => {
     const m = _perfMetrics(c);
     const date   = (c.date || '').slice(0, 10).replace(/-/g, '/') || '—';
-    const reach  = m.reach    != null ? Math.round(m.reach).toLocaleString()  : '—';
-    const clicks = m.clicks   != null ? Math.round(m.clicks).toLocaleString() : '—';
-    const ctr    = m.ctr      != null ? m.ctr.toFixed(2) + '%'                : '—';
+    // T1(2026-11-25): 빈칸 = 미입력, 0 = 실제 0 — '—'만으로는 구분이 안 돼 미입력은 글자로 표시
+    const _na    = '<span style="color:var(--text3);font-size:11px;">미입력</span>';
+    const reach  = m.reach    != null ? Math.round(m.reach).toLocaleString()  : _na;
+    const clicks = m.clicks   != null ? Math.round(m.clicks).toLocaleString() : _na;
+    const ctr    = m.ctr      != null ? m.ctr.toFixed(2) + '%'                : _na;
     const conv   = m.conv     != null ? Math.round(m.conv).toLocaleString()   : '—';
     const cvr    = m.convRate != null ? m.convRate.toFixed(2) + '%'           : '—';
     const _tv    = _campTurnover(c);
