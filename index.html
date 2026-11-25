@@ -2605,11 +2605,6 @@
               style="width:150px;">
             <button class="btn btn-ghost btn-sm" onclick="perfHistoryClear()">✕</button>
             <button class="btn btn-ghost btn-sm" id="perf-h-db-toggle" onclick="perfHistoryDbToggle()">DB등록 건만</button>
-            <select class="form-sel" id="perf-h-sort" onchange="perfHistorySortChange(this.value)" style="width:auto;" aria-label="정렬" title="광고주 정렬 — 마지막으로 고른 정렬을 기억해요">
-              <option value="recent">정렬: 최근 집행순</option>
-              <option value="count">정렬: 캠페인 많은 순</option>
-              <option value="name">정렬: 가나다순</option>
-            </select>
             <div style="flex:1"></div>
             <label style="display:flex;align-items:center;gap:4px;font-size:12px;color:var(--text2);cursor:pointer;"><input type="checkbox" id="perf-h-excel-subtotal" checked> 월별 소계 포함</label>
             <button class="btn btn-outline btn-sm" onclick="perfHistoryExcel()">⬇ 엑셀</button>

@@ -18845,8 +18845,6 @@ function renderPerfHistory() {
   else entries.sort((a, b) => (b[1][0]?.date || '').localeCompare(a[1][0]?.date || '') || _byName(a, b));
   _perfHistGroups = entries;
   _perfHistFiltering = filtering;
-  const _sortSel = document.getElementById('perf-h-sort');
-  if (_sortSel && _sortSel.value !== _sortMode) _sortSel.value = _sortMode;
 
   // 스피너 스타일 1회 주입
   if (!document.getElementById('perf-spin-style')) {
@@ -18875,7 +18873,11 @@ function renderPerfHistory() {
   ]);
 
   // 처음엔 광고주 요약 줄만(접힘). 펼칠 때 그 광고주 표를 지연 생성. 필터 중이면 바로 펼침.
-  let html = tiles + '<div style="display:flex;flex-direction:column;gap:8px;">';
+  // 정렬 버튼 — 목록 바로 위 오른쪽(필터 줄에 드롭다운으로 두니 눈에 안 띄어서 옮김, 2026-11-25)
+  const _sortBtns = [['recent', '최근 집행순'], ['count', '캠페인 많은 순'], ['name', '가나다순']]
+    .map(([k, l]) => `<button type="button" aria-pressed="${k === _sortMode}" onclick="perfHistorySortChange('${k}')">${l}</button>`).join('');
+  let html = tiles + `<div class="pf-listhead"><span>광고주 <b>${entries.length.toLocaleString()}</b>곳</span><div class="pf-seg" role="group" aria-label="광고주 정렬">${_sortBtns}</div></div>`
+    + '<div style="display:flex;flex-direction:column;gap:8px;">';
   entries.forEach(([adv, camps], i) => {
     const open = filtering;
     const st = stats[i];
