@@ -19030,7 +19030,7 @@ function renderPerfHistory() {
   entries.forEach(([adv, camps], i) => {
     const open = filtering;
     const st = stats[i];
-    const bodyHtml = open ? _perfHistBuildGroup(camps, filtering) : '';
+    const bodyHtml = open ? _perfHistBuildGroup(camps, filtering, i) : '';
     const d = (st.ctr != null && all.ctr != null) ? st.ctr - all.ctr : null;
     const lastTxt = st.last ? st.last.slice(2).replace(/-/g, '.') : '—';
     html += `<div>
@@ -19041,7 +19041,7 @@ function renderPerfHistory() {
         <div class="pf-hide-n" style="min-width:0;">${st.media.map(m => `<span class="pf-chip">${_escHtml(m)}</span>`).join('')}</div>
         <span class="perf-h-arrow" style="font-size:11px;color:var(--text3);">${open ? '▼' : '▶'}</span>
       </div>
-      <div class="perf-h-body pf-hbody" data-built="${open ? '1' : '0'}" style="${open ? '' : 'display:none;'}">${bodyHtml}</div>
+      <div class="perf-h-body pf-hbody" id="perf-h-body-${i}" data-built="${open ? '1' : '0'}" style="${open ? '' : 'display:none;'}">${bodyHtml}</div>
     </div>`;
   });
   html += `</div><div class="pf-note" style="margin-top:10px;">▲▼ = 그 광고주 평균 CTR이 위 전체 평균보다 몇 %p 높고 낮은지. 막대 = ${spYear}년 1~12월 월별 캠페인 수(진한 막대 = 이번 달, 막대 없음 = 그 달 0건, 마우스를 올리면 건수).</div>`;
@@ -19062,14 +19062,74 @@ function perfHistToggle(headEl, i) {
     body.innerHTML = '<div style="padding:22px;text-align:center;"><span class="perf-spin"></span></div>';
     const grp = _perfHistGroups[i];
     setTimeout(() => {
-      body.innerHTML = grp ? _perfHistBuildGroup(grp[1], _perfHistFiltering) : '';
+      body.innerHTML = grp ? _perfHistBuildGroup(grp[1], _perfHistFiltering, i) : '';
       body.dataset.built = '1';
     }, 60);
   }
 }
 
 // 한 광고주의 표(+필터 중이면 브랜드 섹션) HTML 생성
-function _perfHistBuildGroup(camps, filtering) {
+// T3(2026-11-25): 펼친 광고주 안 [월별 | 매체별] 묶기 + 그래프. 묶기 상태는 광고주 이름별로 기억
+const _perfHistMode = {};
+function perfHistSetMode(i, mode) {
+  const grp = _perfHistGroups[i];
+  if (!grp) return;
+  _perfHistMode[grp[0]] = mode;
+  const body = document.getElementById('perf-h-body-' + i);
+  if (body) body.innerHTML = _perfHistBuildGroup(grp[1], _perfHistFiltering, i);
+}
+// 그래프·매체 소계 정렬용 — CTR = 클릭 ÷ 실발송(둘 다 입력된 캠페인끼리), DB단가 = 취급고 ÷ DB
+function _perfHistAgg(list) {
+  let reach = 0, cS = 0, cC = 0, db = 0, dbTv = 0;
+  list.forEach(c => {
+    const m = _perfMetrics(c);
+    if (m.reach > 0) reach += m.reach;
+    if (m.reach > 0 && m.clicks != null) { cS += m.reach; cC += m.clicks; }
+    if (m.conv != null) { db += m.conv; dbTv += _campTurnover(c); }
+  });
+  return { n: list.length, reach, ctr: cS > 0 ? cC / cS * 100 : null, db, dbCost: db > 0 ? dbTv / db : null };
+}
+// 그래프는 문자 발송 상품만(DA 노출수와 섞으면 CTR·발송량 축이 왜곡)
+function _perfHistChart(camps, mode) {
+  const sms = camps.filter(_mlyIsSend);
+  if (!sms.length) return '<div style="font-size:11.5px;color:var(--text3);padding:4px 2px;">문자 캠페인이 없어 그래프는 생략했어요(DA·CPA 등은 노출 단위가 달라 함께 그리지 않음).</div>';
+  const won = v => v == null ? '—' : Math.round(v).toLocaleString() + '원';
+  const LINE = '#e8590c';
+  if (mode === 'media') {
+    const g = {}; sms.forEach(c => { const k = c.media || '(미지정)'; (g[k] = g[k] || []).push(c); });
+    const E = Object.entries(g).map(([k, l]) => [k, _perfHistAgg(l)]).sort((a, b) => (b[1].ctr ?? -1) - (a[1].ctr ?? -1));
+    const max = Math.max(0.01, ...E.map(e => e[1].ctr || 0));
+    return `<div class="pf-hist-legend"><span><i style="background:${LINE};"></i>매체별 평균 CTR (문자)</span><span class="mute">이 광고주에게 어느 매체가 잘 맞았나</span></div>`
+      + E.map(([k, a]) => `<div class="pf-hb" style="grid-template-columns:120px 1fr 200px;"><span class="lb" title="${_escHtml(k)}">${_escHtml(k)}</span><span class="tr"><i style="width:${a.ctr ? a.ctr / max * 100 : 0}%;background:${LINE};opacity:.85;"></i></span><span class="vl" style="font-weight:500;color:var(--text2);"><b style="color:var(--text);">${a.ctr == null ? '미입력' : a.ctr.toFixed(2) + '%'}</b> · ${a.n}건 · DB단가 ${won(a.dbCost)}</span></div>`).join('');
+  }
+  const g = {}; sms.forEach(c => { const k = (c.date || '').slice(0, 7); if (k) (g[k] = g[k] || []).push(c); });
+  const ks = Object.keys(g).sort(), A = ks.map(k => _perfHistAgg(g[k]));
+  if (!ks.length) return '';
+  const W = 1000, H = 170, L = 52, R = 48, T = 12, B = 26, cw = (W - L - R) / ks.length, bw = Math.min(36, cw * 0.45);
+  const rMax0 = Math.max(1, ...A.map(a => a.reach)), sStep = _pfNiceStep(rMax0, 4), sMax = Math.ceil(rMax0 / sStep) * sStep;
+  const cMax = Math.max(0.5, Math.ceil(Math.max(0, ...A.map(a => a.ctr || 0)) * 2) / 2);
+  const ys = v => T + (1 - v / sMax) * (H - T - B), yc = v => T + (1 - v / cMax) * (H - T - B);
+  let g2 = '';
+  for (let i = 0; i <= 4; i++) {
+    const v = sMax * i / 4;
+    g2 += `<line x1="${L}" x2="${W - R}" y1="${ys(v).toFixed(1)}" y2="${ys(v).toFixed(1)}" stroke="var(--border)" stroke-width="1"/>`
+      + `<text x="${L - 6}" y="${(ys(v) + 3).toFixed(1)}" font-size="10" text-anchor="end">${v >= 1e4 ? Math.round(v / 1e4).toLocaleString() + '만' : Math.round(v).toLocaleString()}</text>`
+      + `<text x="${W - R + 6}" y="${(ys(v) + 3).toFixed(1)}" font-size="10" style="fill:${LINE};">${(cMax * i / 4).toFixed(1)}%</text>`;
+  }
+  let path = '', dots = '';
+  ks.forEach((k, i) => {
+    const cx = L + cw * i + cw / 2, a = A[i];
+    g2 += `<rect x="${(cx - bw / 2).toFixed(1)}" y="${ys(a.reach).toFixed(1)}" width="${bw.toFixed(1)}" height="${(ys(0) - ys(a.reach)).toFixed(1)}" rx="3" fill="var(--accent-mid)"/>`;
+    g2 += `<text x="${cx.toFixed(1)}" y="${H - 8}" font-size="10.5" text-anchor="middle">${ks.length > 12 ? k.slice(2).replace('-', '.') : (+k.slice(5)) + '월'}</text>`;
+    if (a.ctr != null) { path += (path ? 'L' : 'M') + cx.toFixed(1) + ',' + yc(a.ctr).toFixed(1); dots += `<circle cx="${cx.toFixed(1)}" cy="${yc(a.ctr).toFixed(1)}" r="4" fill="${LINE}" stroke="var(--surface)" stroke-width="2"/>`; }
+    const tipTxt = `<b>${k.replace('-', '년 ')}월</b> ${a.n}건<br>실발송 ${a.reach.toLocaleString()}<br>CTR ${a.ctr == null ? '미입력' : a.ctr.toFixed(2) + '%'}<br>DB ${a.db.toLocaleString()} · DB단가 ${won(a.dbCost)}`;
+    g2 += `<rect x="${(L + cw * i).toFixed(1)}" y="${T}" width="${cw.toFixed(1)}" height="${H - T - B}" fill="transparent" data-pftip="${_escHtml(tipTxt).replace(/"/g, '&quot;')}"/>`;
+  });
+  g2 += `<path d="${path}" fill="none" stroke="${LINE}" stroke-width="2.5"/>${dots}`;
+  return `<div class="pf-hist-legend"><span><i style="background:var(--accent-mid);"></i>실발송 (왼쪽 축)</span><span><i style="background:${LINE};"></i>평균 CTR (오른쪽 축)</span><span class="mute">문자 캠페인 기준 · 최근 효율이 떨어지는지 한눈에</span></div><svg class="pf-svg" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="월별 실발송과 CTR">${g2}</svg>`;
+}
+function _perfHistBuildGroup(camps, filtering, gi) {
+  const _mode = (gi != null && _perfHistGroups[gi] && _perfHistMode[_perfHistGroups[gi][0]]) || 'month';
   const thH = 'text-align:left;padding:5px 8px;font-weight:500;color:var(--text3);white-space:nowrap;';
   const tdS = 'padding:7px 8px;border-bottom:1px solid var(--border);';
   const rowFor = c => {
@@ -19101,7 +19161,7 @@ function _perfHistBuildGroup(camps, filtering) {
     </tr>`;
   };
   // 월별 소계 — 발송·클릭·DB=합계, CTR·전환율=가중평균(Σ클릭/Σ발송 등), DB단가=Σ취급고/ΣDB
-  const subFor = (mm, list) => {
+  const subFor = (mm, list, kind = '월') => {
     let sR = 0, sC = 0, sV = 0, sTv = 0, hR = false, hC = false, hV = false;
     list.forEach(c => {
       const m = _perfMetrics(c);
@@ -19118,7 +19178,7 @@ function _perfHistBuildGroup(camps, filtering) {
     const cell = (has, val, label) => `<td style="${sb}text-align:right;">${has ? tag(label) + val : '—'}</td>`;
     return `<tr>
       <td style="${sb}color:var(--text2);">${mm}</td>
-      <td style="${sb}color:var(--text2);">월 소계·${list.length}건</td>
+      <td style="${sb}color:var(--text2);">${kind} 소계·${list.length}건</td>
       <td style="${sb}"></td>
       <td style="${sb}"></td>
       ${cell(hR, Math.round(sR).toLocaleString(), '합계')}
@@ -19132,8 +19192,20 @@ function _perfHistBuildGroup(camps, filtering) {
   const byMonth = {};
   camps.forEach(c => { const mm = (c.date || '').slice(0, 7) || '(기타)'; (byMonth[mm] = byMonth[mm] || []).push(c); });
   const months = Object.keys(byMonth).sort().reverse();
-  const bodyRows = months.map(mm => subFor(mm, byMonth[mm]) + byMonth[mm].map(rowFor).join('')).join('');
-  return `${filtering ? _insBrandSections(camps) : ''}
+  let bodyRows;
+  if (_mode === 'media') {
+    const byMed = {};
+    camps.forEach(c => { const k = c.media || '(미지정)'; (byMed[k] = byMed[k] || []).push(c); });
+    bodyRows = Object.entries(byMed).map(([k, l]) => [k, l, _perfHistAgg(l)]).sort((a, b) => (b[2].ctr ?? -1) - (a[2].ctr ?? -1))
+      .map(([k, l]) => subFor(_escHtml(k), l, '매체') + l.map(rowFor).join('')).join('');
+  } else {
+    bodyRows = months.map(mm => subFor(mm, byMonth[mm]) + byMonth[mm].map(rowFor).join('')).join('');
+  }
+  const _modeBar = gi == null ? '' : `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:2px 0 8px;">
+      <div class="pf-seg" role="group" aria-label="묶어 보기"><button type="button" aria-pressed="${_mode === 'month'}" onclick="event.stopPropagation();perfHistSetMode(${gi},'month')">월별</button><button type="button" aria-pressed="${_mode === 'media'}" onclick="event.stopPropagation();perfHistSetMode(${gi},'media')">매체별</button></div>
+      <span style="font-size:11.5px;color:var(--text3);">${_mode === 'media' ? '같은 매체끼리 묶음 · 매체 소계는 CTR 높은 순' : '최신 월이 위 · 월 소계'}</span></div>
+    <div class="pf-hist-chart">${_perfHistChart(camps, _mode)}</div>`;
+  return `${filtering ? _insBrandSections(camps) : ''}${_modeBar}
     <table style="width:100%;border-collapse:collapse;font-size:12px;">
       <thead><tr>
         <th style="${thH}">집행일</th>
