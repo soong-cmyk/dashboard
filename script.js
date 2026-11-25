@@ -18766,6 +18766,15 @@ function _insBrandSections(camps) {
 
 let _perfHistGroups = [];      // 지연 렌더용: [[광고주, 캠페인배열], ...]
 let _perfHistFiltering = false;
+function _perfHistSortMode() {
+  let v = 'recent';
+  try { v = localStorage.getItem('_perfHistSort') || 'recent'; } catch (e) {}
+  return ['recent', 'count', 'name'].includes(v) ? v : 'recent';
+}
+function perfHistorySortChange(v) {
+  try { localStorage.setItem('_perfHistSort', v); } catch (e) {}
+  renderPerfHistory();
+}
 // 광고주 한 곳 요약 — 평균 CTR은 문자 발송 상품만(DA 노출수와 섞으면 CTR이 왜곡됨), 클릭·실발송 둘 다 있는 건끼리 가중
 function _perfHistStats(camps, monthKeys) {
   let reach = 0, clicks = 0, conv = 0;
@@ -18825,10 +18834,19 @@ function renderPerfHistory() {
   }
 
   const filtering = !!(fAdv || fBrand || search);
-  const entries = Object.entries(advMap).sort(([a], [b]) => a.localeCompare(b));
+  let entries = Object.entries(advMap);
   entries.forEach(([, camps]) => camps.sort((a, b) => (b.date || '').localeCompare(a.date || '')));
+  // 정렬(2026-11-25): 최근 집행순(기본)·캠페인 많은 순·가나다순 — 고른 값은 브라우저에 기억
+  const _nameKey = n => n.replace(/(주)|㈜|주식회사|s/g, '') || n;
+  const _byName = (a, b) => _nameKey(a[0]).localeCompare(_nameKey(b[0]), 'ko');
+  const _sortMode = _perfHistSortMode();
+  if (_sortMode === 'name') entries.sort(_byName);
+  else if (_sortMode === 'count') entries.sort((a, b) => b[1].length - a[1].length || _byName(a, b));
+  else entries.sort((a, b) => (b[1][0]?.date || '').localeCompare(a[1][0]?.date || '') || _byName(a, b));
   _perfHistGroups = entries;
   _perfHistFiltering = filtering;
+  const _sortSel = document.getElementById('perf-h-sort');
+  if (_sortSel && _sortSel.value !== _sortMode) _sortSel.value = _sortMode;
 
   // 스피너 스타일 1회 주입
   if (!document.getElementById('perf-spin-style')) {
