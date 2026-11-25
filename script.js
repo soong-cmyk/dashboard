@@ -17086,12 +17086,12 @@ function renderPerfDataQA() {
   let html = _modeBtns + `<div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:14px;">
     <span style="font-size:11.5px;color:var(--text3);">${_isDb ? '같은 매출처·브랜드에서 DB를 입력한 적이 있는데(= DB·CPA 단가를 보는 광고주), 이 캠페인은 DB 칸이 비어 있어요. CPA 단가를 계산하려면 DB 수가 필요합니다. 0건이면 0을 입력해 주세요.' : '발송일이 지났는데 핵심 성과값(실발송·DB·노출 등)이 비어있는 캠페인입니다.'} 담당자를 클릭하면 목록이 펼쳐집니다.</span>
     <div style="margin-left:auto;display:flex;align-items:center;gap:14px;">
-      <span style="font-size:13px;">대상 <b>${totalAll.toLocaleString()}</b> · 미입력 <b style="color:#c0392b;">${missAll.toLocaleString()}</b> · 완성도 <b style="color:${compColor(compAll)};">${compAll.toFixed(1)}%</b></span>
+      <span style="font-size:13px;">담당 캠페인 <b>${totalAll.toLocaleString()}</b> · 입력 <b>${(totalAll - missAll).toLocaleString()}</b> · 미입력 <b style="color:#c0392b;">${missAll.toLocaleString()}</b> · 입력률 <b style="color:${compColor(compAll)};">${compAll.toFixed(1)}%</b></span>
       <button class="btn btn-outline btn-sm" onclick="perfDataQAExcel()">⬇ 엑셀</button>
     </div>
   </div>
   <table style="width:100%;border-collapse:collapse;font-size:12px;"><thead><tr style="border-bottom:2px solid var(--border);color:var(--text2);text-align:left;">
-    <th style="padding:7px 8px;">담당자</th><th style="padding:7px 8px;text-align:right;">대상</th><th style="padding:7px 8px;text-align:right;">입력완료</th><th style="padding:7px 8px;text-align:right;">미입력</th><th style="padding:7px 8px;min-width:170px;">완성도</th>
+    <th style="padding:7px 8px;">담당자</th><th style="padding:7px 8px;text-align:right;" title="발송일이 지난 담당 캠페인 수">담당 캠페인</th><th style="padding:7px 8px;text-align:right;">입력</th><th style="padding:7px 8px;text-align:right;">미입력</th><th style="padding:7px 8px;min-width:170px;">입력률</th>
   </tr></thead><tbody>`;
   sorted.forEach(([ops, g], i) => {
     const comp = (g.total - g.missing) / g.total * 100;
