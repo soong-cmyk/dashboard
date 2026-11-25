@@ -403,7 +403,7 @@ function _aiToolQueryTax(a) {
   return { 합계: total, 구분: groups, shown: rows.length, rows, 참고: '미완료 건의 공급가액은 연결 캠페인의 현재 정산값(라이브), 발행완료 건은 발행 당시 스냅샷. 아예 등록 안 된 미발행 예정분은 집계에 없음.' };
 }
 
-const _AI_TOOLS = { queryCampaigns: _aiToolQueryCampaigns, listCampaigns: _aiToolListCampaigns, getCampaign: _aiToolGetCampaign, summarizeProjectLogs: _aiToolSummarizeProjectLogs, searchCampaignTargets: _aiToolSearchCampaignTargets, listMedia: _aiToolListMedia, listSellers: _aiToolListSellers, queryTax: _aiToolQueryTax };
+const _AI_TOOLS = { queryCampaigns: _aiToolQueryCampaigns, listCampaigns: _aiToolListCampaigns, getCampaign: _aiToolGetCampaign, summarizeProjectLogs: _aiToolSummarizeProjectLogs, searchCampaignTargets: _aiToolSearchCampaignTargets, listMedia: _aiToolListMedia, listSellers: _aiToolListSellers, queryTax: async x => { if (typeof _taxEnsureFull === 'function') await _taxEnsureFull(); return _aiToolQueryTax(x); } }; // 세금계산서는 필요할 때만 불러오므로 전부 받은 뒤 조회
 
 // ── 슬라이딩 윈도우 ──
 function _aiTrimmed() {

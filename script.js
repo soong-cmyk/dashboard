@@ -2352,6 +2352,7 @@ function goScreen(name, skipPush) {
   }
   if (name === 'users')  { _renderUserMgmtList(); }
   if (name === 'usage')  { usageSwitchTab('menu'); }
+  if (name === 'tax' || name === 'settlement') _taxEnsureLoaded(); // 세금계산서는 쓰는 화면에서만 불러옴(읽기 절감)
   if (name === 'aiquery' && typeof _aiqRenderScreen === 'function') { _aiqRenderScreen(); }
   if (name === 'payment') {
     const yEl = document.getElementById('pay-year');
@@ -8426,7 +8427,7 @@ async function saveMedia() {
   _fbSaveMedia(obj);
   if (oldObj) _fbSaveMediaLog(oldObj, obj);
   // invoiceTo → 관련 세금계산서 bizName 동기화, 잘못 저장된 company(invoiceTo값) → 매체사명으로 교정
-  if (obj.invoiceTo) {
+  if (obj.invoiceTo) _taxEnsureFull().then(() => { // 세금계산서는 필요할 때만 불러오므로 전부 받은 뒤 동기화
     const mediaCampIds = new Set(DATA.filter(c => c.media === obj.company).map(c => c.id));
     TAX_DATA.forEach(t => {
       if (t.taxType !== 'media') return;
@@ -8438,7 +8439,7 @@ async function saveMedia() {
       if (t.bizName !== obj.invoiceTo) { t.bizName = obj.invoiceTo; changed = true; }
       if (changed) _fbSaveTax(t);
     });
-  }
+  });
   const pendingCombo = mediaPendingCombo;
   mediaPendingCombo = null;
   closeModal('modalMedia');
@@ -8895,6 +8896,7 @@ function _sellerRefs(name) {
 async function deleteSellerItem() {
   if (sellerEditIdx == null) return;
   const name = SELLER_DATA[sellerEditIdx]?.company;
+  await _taxEnsureFull(); // 연결된 세금계산서 수를 세려면 전부 필요
   const { refs, camps } = _sellerRefs(name);
   if (refs.length) {
     const summary = refs.map(r => `${r.label} ${r.count}건`).join(', ');
@@ -10015,6 +10017,7 @@ async function confirmPayInDate() {
 }
 
 async function _applyPayIn(campaignId, on, date) {
+  await _taxEnsureLoaded(); // 연결된 세금계산서 상태도 같이 바꾸므로 먼저 불러옴(정산 화면 진입 때 이미 시작됨)
   const c = DATA.find(d => d.id === campaignId);
   if (!c) return;
   const before = c.payIn;
@@ -10040,6 +10043,7 @@ async function _applyPayIn(campaignId, on, date) {
 }
 
 async function _applyTaxPaid(gid, on, date) {
+  await _taxEnsureLoaded(); // 연결된 세금계산서 상태도 같이 바꾸므로 먼저 불러옴(정산 화면 진입 때 이미 시작됨)
   const items = TAX_DATA.filter(t => _taxGroupId(t) === gid);
   if (!items.length) return;
   const newVal = on ? '완료' : '';
@@ -10085,7 +10089,8 @@ function toggleStlConfirm(campaignId, field) {
 }
 
 /** 정산 체크박스 토글 (입금/지급/매출계산서) */
-function toggleSettlePay(campaignId, field) {
+async function toggleSettlePay(campaignId, field) {
+  await _taxEnsureLoaded(); // 연결된 세금계산서 상태도 같이 바꾸므로 먼저 불러옴(정산 화면 진입 때 이미 시작됨)
   if (!_stlCanEdit(field)) return;
   const c = DATA.find(d => d.id === campaignId);
   if (!c) return;
@@ -10158,6 +10163,7 @@ function _stlUpdateBulkBar(count) {
 }
 
 async function stlBulkAction(field, value) {
+  await _taxEnsureLoaded(); // 연결된 세금계산서 상태도 같이 바꾸므로 먼저 불러옴(정산 화면 진입 때 이미 시작됨)
   _stlBulkCloseAll();
   if (!_stlCanEdit(field)) { toast('권한이 없습니다.', 'warn'); return; }
   const targets = _stlGetFiltered();
@@ -11366,7 +11372,7 @@ function _savePipeStatCell(el, val) {
 // 세금계산서 — 유틸
 // ══════════════════════════════════════════
 function _taxNextId() {
-  return TAX_DATA.reduce((max, t) => Math.max(max, t.id || 0), 0) + 1;
+  return Math.max(_taxMaxId, TAX_DATA.reduce((max, t) => Math.max(max, t.id || 0), 0)) + 1; // _taxMaxId: 기간 밖 건까지 포함한 서버 최댓값
 }
 function _memoBubblePos(el, b) {
   const r  = el.getBoundingClientRect();
@@ -11432,7 +11438,7 @@ document.addEventListener('click', e => {
 });
 
 function _taxNextGroupId() {
-  return TAX_DATA.reduce((max, t) => Math.max(max, t.groupId || 0), 0) + 1;
+  return Math.max(_taxMaxGroupId, TAX_DATA.reduce((max, t) => Math.max(max, t.groupId || 0), 0)) + 1;
 }
 function _taxGroupLabel(gid) {
   return `T-${String(gid).padStart(3, '0')}`;
@@ -11549,6 +11555,8 @@ function renderTaxList() {
   const month   = document.getElementById('tax-month')?.value    || '';
   const manager = document.getElementById('tax-fManager')?.value || '';
   const company = (document.getElementById('tax-fCompany')?.value || '').trim().toLowerCase();
+  // 기본 범위(작년 1월~) 밖을 볼 때만 전체 불러오기 — 옛날 연도 선택, 검색
+  if (!_taxFullStarted && ((year && +year < _taxWindowYear()) || company)) _taxEnsureFull();
 
   // 전체를 groupId 기준으로 먼저 묶기
   const groupMap = new Map();
@@ -11860,7 +11868,7 @@ function renderTaxList() {
       </div>`);
   });
 
-  listEl.innerHTML = cards.join('');
+  listEl.innerHTML = cards.join('') + (_taxFullStarted ? '' : `<div style="text-align:center;font-size:12px;color:var(--text3);padding:14px 0 4px;">${_taxWindowYear()}년 1월 이전 세금계산서는 위에서 그 연도를 고르거나 검색하면 불러와요. <button class="btn btn-ghost btn-sm" onclick="_taxEnsureFull()">지금 전체 불러오기</button></div>`);
 }
 
 function taxToggleCollapse(gid) {
@@ -11873,9 +11881,11 @@ function taxToggleCollapse(gid) {
 // 전환 직후라 TAX_DATA/카드가 아직 렌더 안 됐을 수 있어 plJumpToLog와 같은 재시도 패턴을 쓴다.
 function _taxJumpToGroup(gid) {
   if (!gid) return;
+  // 알림 링크 대상이 기본 범위(작년 1월~) 밖의 옛날 건이면 전체를 불러온다
+  _taxEnsureLoaded().then(() => { if (!TAX_DATA.some(t => String(_taxGroupId(t)) === String(gid))) _taxEnsureFull(); });
   const onScreen = document.getElementById('screen-tax')?.classList.contains('active');
   if (!onScreen) goScreen('tax', true);
-  // TAX_DATA는 스크립트 로드 시점에 구독을 걸어두는 Firestore 리스너(_fbWatchTax)가
+  // TAX_DATA는 _taxEnsureLoaded()가 시작한 Firestore 구독이
   // 비동기로 채운다 — Slack 링크로 앱을 콜드 오픈하면 이 함수가 실행되는 시점에 아직
   // TAX_DATA가 비어있을 수 있다. 그래서 필터/페이지 계산과 렌더링을 한 번만 하지 않고
   // 매 폴링 tick마다 TAX_DATA에서 대상을 다시 찾아서 매번 다시 맞춘다(2026-09-08, 콜드
@@ -14468,6 +14478,7 @@ function _fbWatchUsers() {
 // ── 세금계산서 Firebase CRUD ──
 async function _fbSaveTax(t) {
   if (!window._db) return;
+  t.monthKey = _taxMonthKey(t.month); // 기간 제한 조회용(_taxEnsureLoaded) — month 글자에서 만든 'YYYY-MM'
   try { await window._db.collection('taxInvoices').doc(String(t.id)).set(t); }
   catch(e) { console.error('[FB] 세금계산서 저장 실패:', e); throw e; }
 }
@@ -14576,16 +14587,77 @@ async function _taxRestoreFromLog(logId) {
   toast('복원했습니다 — 나머지 항목을 채워주세요', 'ok');
   openTaxReg(groupId);
 }
-function _fbWatchTax() {
-  if (!window._db) return;
-  window._db.collection('taxInvoices').onSnapshot(_FB_META, snap => {
+// ── 세금계산서 불러오기 (2026-11-25, 읽기 비용 절감) ──
+// ① 필요할 때만: 예전엔 접속하자마자 전부(약 3천 건, 접속 1번 읽기의 절반)를 구독했는데, 이제 세금계산서·정산 화면,
+//    AI 챗봇 세금계산서 질문, 매체 저장·매출처 삭제처럼 실제로 쓰는 순간에 _taxEnsureLoaded()로 시작한다.
+// ② 기간 제한: 기본은 '작년 1월 이후'(monthKey ≥ 작년-01) + 월 미입력분만. 그 전 건은 세금계산서 화면에서
+//    옛날 연도를 고르거나 검색할 때, AI 챗봇이 물을 때 _taxEnsureFull()로 전체를 불러온다.
+//    monthKey('YYYY-MM')는 month('2026년 4월' 형식 — 글자라 범위 조회 불가)에서 만들어 _fbSaveTax가 저장 때 넣는다.
+// ③ 새 번호: 기간 밖(옛날 월) 건이 가장 큰 번호일 수 있어, 가장 큰 id·groupId 문서 1개씩을 따로 구독해 _taxNextId에 쓴다.
+// 여러 구독이 같은 문서를 겹쳐 받으므로 문서별로 '어느 구독이 갖고 있나'를 세서, 모든 구독에서 빠졌을 때만 지운다.
+let _taxLoadStarted = false, _taxFullStarted = false, _taxLoaded = false;
+let _taxMaxId = 0, _taxMaxGroupId = 0;
+const _taxMap = new Map(), _taxSrc = new Map();
+let _taxLoadedResolve = null;
+const _taxLoadedP = new Promise(r => { _taxLoadedResolve = r; });
+let _taxFullResolve = null;
+const _taxFullP = new Promise(r => { _taxFullResolve = r; });
+function _taxMonthKey(m) {
+  const x = String(m || '').match(/(\d{4})\s*년\s*(\d{1,2})\s*월/);
+  return x ? `${x[1]}-${x[2].padStart(2, '0')}` : '';
+}
+function _taxWindowKey() { return `${new Date().getFullYear() - 1}-01`; }   // 기본으로 받는 범위의 시작 월
+function _taxWindowYear() { return new Date().getFullYear() - 1; }
+let _taxRenderT = null;
+function _taxApplySnap(key, snap) {
+  if (_fbMetaOnly(snap)) return;
+  snap.docChanges().forEach(ch => {
+    const id = ch.doc.id;
+    let src = _taxSrc.get(id);
+    if (ch.type === 'removed') {
+      if (src) { src.delete(key); if (!src.size) { _taxSrc.delete(id); _taxMap.delete(id); } }
+    } else {
+      if (!src) { src = new Set(); _taxSrc.set(id, src); }
+      src.add(key);
+      _taxMap.set(id, ch.doc.data());
+    }
+  });
+  TAX_DATA.length = 0;
+  TAX_DATA.push(..._taxMap.values());
+  TAX_DATA.sort((a, b) => (b.id || 0) - (a.id || 0));
+  // 구독 여러 개가 거의 동시에 도착하므로 화면 다시 그리기는 한 번으로 묶음
+  clearTimeout(_taxRenderT);
+  _taxRenderT = setTimeout(() => { if (document.getElementById('screen-tax')?.classList.contains('active')) renderTaxList(); }, 30);
+}
+function _taxEnsureLoaded() {
+  if (!window._db) return Promise.resolve();
+  if (_taxLoadStarted) return _taxLoadedP;
+  _taxLoadStarted = true;
+  const col = window._db.collection('taxInvoices');
+  const fail = e => console.error('[FB] 세금계산서 구독 실패:', e);
+  let gotWin = false, gotNoMonth = false;
+  const done = () => { if (gotWin && gotNoMonth && !_taxLoaded) { _taxLoaded = true; _taxLoadedResolve(); } };
+  col.where('monthKey', '>=', _taxWindowKey()).onSnapshot(_FB_META, snap => {
     _fbMarkSynced('taxInvoices', snap);
-    if (_fbMetaOnly(snap)) return;
-    TAX_DATA.length = 0;
-    snap.forEach(d => TAX_DATA.push(d.data()));
-    TAX_DATA.sort((a, b) => (b.id||0) - (a.id||0));
-    if (document.getElementById('screen-tax')?.classList.contains('active')) renderTaxList();
-  }, e => console.error('[FB] 세금계산서 구독 실패:', e));
+    _taxApplySnap('win', snap); gotWin = true; done();
+  }, e => { fail(e); gotWin = true; done(); });
+  col.where('monthKey', '==', '').onSnapshot(_FB_META, snap => {
+    _taxApplySnap('nomonth', snap); gotNoMonth = true; done();
+  }, e => { fail(e); gotNoMonth = true; done(); });
+  col.orderBy('id', 'desc').limit(1).onSnapshot(snap => { snap.forEach(d => { _taxMaxId = Math.max(_taxMaxId, +d.data().id || 0); }); }, fail);
+  col.orderBy('groupId', 'desc').limit(1).onSnapshot(snap => { snap.forEach(d => { _taxMaxGroupId = Math.max(_taxMaxGroupId, +d.data().groupId || 0); }); }, fail);
+  return _taxLoadedP;
+}
+function _taxEnsureFull() {
+  if (!window._db) return Promise.resolve();
+  _taxEnsureLoaded();
+  if (_taxFullStarted) return _taxFullP;
+  _taxFullStarted = true;
+  window._db.collection('taxInvoices').onSnapshot(_FB_META, snap => {
+    _taxApplySnap('full', snap);
+    if (!snap.metadata.fromCache) _taxFullResolve();
+  }, e => { console.error('[FB] 세금계산서 전체 구독 실패:', e); _taxFullResolve(); });
+  return _taxFullP;
 }
 
 // 상품·카테고리 드롭다운 초기화
@@ -14609,7 +14681,6 @@ function _fbStartData() {
   _fbWatchSellers();
   _fbWatchMedia();
   _fbWatchUsers();
-  _fbWatchTax();
   if (currentUser) _fbWatchNotifications();
   _fbDataQueue.splice(0).forEach(fn => { try { fn(); } catch (e) { console.error('[FB] 구독 시작 실패:', e); } });
 }
