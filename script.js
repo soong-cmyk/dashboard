@@ -17032,38 +17032,51 @@ function _pfNiceStep(max, n = 4) {
   const raw = max / n, p = Math.pow(10, Math.floor(Math.log10(raw)));
   return [1, 2, 2.5, 5, 10].map(m => m * p).find(s => s >= raw);
 }
-// 분포 그림: x=매출, y=이익율. 점선=전체 이익율, 빨간 점=5% 미만. 극단값은 -50%~100%에서 잘라 그림
+// 분포 그림 기본 범위 — x: 0~매출 최댓값, y: 0(또는 최저)~최고 이익율. 극단값은 -50%~100%로 자름
+const _pfClampY = y => Math.max(-50, Math.min(100, y));
+function _pfScatterFull(pts) {
+  const xs = _pfNiceStep(Math.max(...pts.map(p => p.x)));
+  const yLo = Math.min(0, ...pts.map(p => _pfClampY(p.y))), yHi = Math.max(10, ...pts.map(p => _pfClampY(p.y)));
+  const ys = _pfNiceStep(yHi - yLo);
+  return { x0: 0, x1: Math.ceil(Math.max(...pts.map(p => p.x)) / xs) * xs, y0: Math.floor(yLo / ys) * ys, y1: Math.ceil(yHi / ys) * ys };
+}
+const _PF_SC_PAD = { L: 46, R: 14, T: 12, B: 32 };
+// 분포 그림: x=매출, y=이익율. 점선=전체 이익율, 빨간 점=5% 미만.
+// opt: { W, H, labels(이름 표시 개수), domain(확대한 범위 {x0,x1,y0,y1}), noNote }
+// 확대는 그림을 키우지 않고 보이는 범위만 좁혀 다시 그린다 — 점·글자 크기는 그대로, 점 사이만 벌어짐
 function _pfScatter(pts, won, opt = {}) {
   pts = pts.filter(p => p.x > 0 && p.y != null && isFinite(p.y));
   if (!pts.length) return `<div class="pf-note">데이터 없음</div>`;
-  const W = opt.W || 460, H = opt.H || 240, L = 42, R = 14, T = 12, B = 32;
-  const xs = _pfNiceStep(Math.max(...pts.map(p => p.x)));
-  const xmax = Math.ceil(Math.max(...pts.map(p => p.x)) / xs) * xs;
-  const clampY = y => Math.max(-50, Math.min(100, y));
-  const yLo = Math.min(0, ...pts.map(p => clampY(p.y))), yHi = Math.max(10, ...pts.map(p => clampY(p.y)));
-  const ys = _pfNiceStep(yHi - yLo);
-  const ymin = Math.floor(yLo / ys) * ys, ymax = Math.ceil(yHi / ys) * ys;
-  const sx = x => L + x / xmax * (W - L - R), sy = y => T + (ymax - clampY(y)) / (ymax - ymin) * (H - T - B);
+  const W = opt.W || 460, H = opt.H || 240, { L, R, T, B } = _PF_SC_PAD;
+  const D = opt.domain || _pfScatterFull(pts);
+  const xs = _pfNiceStep(D.x1 - D.x0), ys = _pfNiceStep(D.y1 - D.y0);
+  const sx = x => L + (x - D.x0) / (D.x1 - D.x0) * (W - L - R), sy = y => T + (D.y1 - _pfClampY(y)) / (D.y1 - D.y0) * (H - T - B);
+  const inY = y => y >= D.y0 - 1e-9 && y <= D.y1 + 1e-9, inX = x => x >= D.x0 - 1e-9 && x <= D.x1 + 1e-9;
   const tot = pts.reduce((s, p) => s + p.x * p.y / 100, 0) / pts.reduce((s, p) => s + p.x, 0) * 100;
-  let g = '';
-  for (let y = ymin; y <= ymax + 1e-9; y += ys) g += `<line x1="${L}" x2="${W - R}" y1="${sy(y)}" y2="${sy(y)}" stroke="var(--border)" stroke-width="1"/><text x="${L - 6}" y="${sy(y) + 3}" font-size="10" text-anchor="end">${+y.toFixed(1)}%</text>`;
-  for (let x = 0; x <= xmax + 1e-9; x += xs) g += `<text x="${sx(x)}" y="${H - 16}" font-size="10" text-anchor="middle">${x ? won(x) : '0'}</text>`;
-  if (ymin < 0) g += `<line x1="${L}" x2="${W - R}" y1="${sy(0)}" y2="${sy(0)}" stroke="var(--border2)" stroke-width="1"/>`;
-  g += `<line x1="${L}" x2="${W - R}" y1="${sy(tot)}" y2="${sy(tot)}" stroke="var(--text3)" stroke-width="1" stroke-dasharray="4 3"/><text x="${W - R}" y="${sy(tot) - 4}" font-size="10" text-anchor="end">전체 ${tot.toFixed(1)}%</text>`;
+  const yFmt = v => +v.toFixed(ys < 1 ? 1 : 0) + '%';
+  const cid = 'pfclip' + Math.random().toString(36).slice(2, 8);
+  let g = `<defs><clipPath id="${cid}"><rect x="${L}" y="${T}" width="${W - L - R}" height="${H - T - B}"/></clipPath></defs>`;
+  for (let y = Math.ceil(D.y0 / ys - 1e-9) * ys; y <= D.y1 + 1e-9; y += ys) g += `<line x1="${L}" x2="${W - R}" y1="${sy(y)}" y2="${sy(y)}" stroke="var(--border)" stroke-width="1"/><text x="${L - 6}" y="${sy(y) + 3}" font-size="10" text-anchor="end">${yFmt(y)}</text>`;
+  for (let x = Math.ceil(D.x0 / xs - 1e-9) * xs; x <= D.x1 + 1e-9; x += xs) g += `<text x="${sx(x)}" y="${H - 16}" font-size="10" text-anchor="middle">${x ? won(x) : '0'}</text>`;
+  if (inY(0) && D.y0 < 0) g += `<line x1="${L}" x2="${W - R}" y1="${sy(0)}" y2="${sy(0)}" stroke="var(--border2)" stroke-width="1"/>`;
+  if (inY(tot)) g += `<line x1="${L}" x2="${W - R}" y1="${sy(tot)}" y2="${sy(tot)}" stroke="var(--text3)" stroke-width="1" stroke-dasharray="4 3"/><text x="${W - R}" y="${sy(tot) - 4}" font-size="10" text-anchor="end">전체 ${tot.toFixed(1)}%</text>`;
   g += `<text x="${(L + W - R) / 2}" y="${H - 2}" font-size="10" text-anchor="middle">매출 →</text>`;
-  const labeled = new Set([...pts].sort((a, b) => b.x - a.x).slice(0, opt.labels || 3).map(p => p.k));
-  pts.forEach(p => {
+  const inside = pts.filter(p => inX(p.x) && inY(_pfClampY(p.y)));
+  const labeled = new Set([...inside].sort((a, b) => b.x - a.x).slice(0, opt.labels || 3).map(p => p.k));
+  let dots = '', labels = '';
+  inside.forEach(p => {
     const cx = sx(p.x).toFixed(1), cy = sy(p.y).toFixed(1), c = p.y < 5 ? 'var(--red)' : 'var(--accent)';
     const tip = `<b>${_escHtml(p.k)}</b><br>매출 ${won(p.x)} · 이익율 ${p.y.toFixed(1)}%`;
-    g += `<circle cx="${cx}" cy="${cy}" r="5" fill="${c}" fill-opacity=".85" stroke="var(--surface)" stroke-width="2"/>`
+    dots += `<circle cx="${cx}" cy="${cy}" r="5" fill="${c}" fill-opacity=".85" stroke="var(--surface)" stroke-width="2"/>`
       + `<circle cx="${cx}" cy="${cy}" r="11" fill="transparent" data-pftip="${_escHtml(tip)}"/>`;
     if (labeled.has(p.k)) {
       const right = sx(p.x) > W - 110;
-      g += `<text x="${(+cx + (right ? -9 : 9)).toFixed(1)}" y="${(+cy + 4).toFixed(1)}" font-size="10.5" text-anchor="${right ? 'end' : 'start'}">${_escHtml(p.k.length > 10 ? p.k.slice(0, 10) + '…' : p.k)}</text>`;
+      labels += `<text x="${(+cx + (right ? -9 : 9)).toFixed(1)}" y="${(+cy + 4).toFixed(1)}" font-size="10.5" text-anchor="${right ? 'end' : 'start'}">${_escHtml(p.k.length > 10 ? p.k.slice(0, 10) + '…' : p.k)}</text>`;
     }
   });
+  g += `<g clip-path="url(#${cid})">${dots}${labels}</g>`;
   return `<svg class="pf-svg" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="매출 규모와 이익율 분포">${g}</svg>`
-    + `<div class="pf-note">오른쪽 아래 = 매출은 큰데 남는 게 적은 곳. 빨간 점 = 이익율 5% 미만. 점에 마우스를 올리면 이름이 나와요.</div>`;
+    + (opt.noNote ? '' : `<div class="pf-note">오른쪽 아래 = 매출은 큰데 남는 게 적은 곳. 빨간 점 = 이익율 5% 미만. 점에 마우스를 올리면 이름이 나와요.</div>`);
 }
 // 분포 그림 상자 — 오른쪽 위 ↗ 버튼으로 크게 보기(모달). 데이터는 id별로 보관했다가 모달에서 다시 그림
 const _pfScatterStore = {};
@@ -17085,6 +17098,8 @@ function _pfScatterFit(root) {
 let _pfScatterResizeT = null;
 window.addEventListener('resize', () => { clearTimeout(_pfScatterResizeT); _pfScatterResizeT = setTimeout(() => _pfScatterFit(), 200); });
 
+// 크게 보기(모달) — 마우스 휠 확대·축소(마우스 위치 기준), 드래그로 이동, 더블클릭·'원래대로'로 처음 범위
+let _pfSc = null; // { d, full, D, W, H }
 function pfScatterExpand(id) {
   const d = _pfScatterStore[id];
   if (!d) return;
@@ -17092,15 +17107,92 @@ function pfScatterExpand(id) {
   if (!ov) {
     ov = document.createElement('div');
     ov.className = 'modal-overlay'; ov.id = 'modalPfScatter';
-    ov.innerHTML = `<div class="modal" style="width:960px;padding:18px 22px;"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;"><b id="pf-sc-title" style="font-size:15px;"></b><button type="button" class="btn btn-ghost btn-sm" onclick="closeModal('modalPfScatter')" aria-label="닫기">✕</button></div><div id="pf-sc-body"></div></div>`;
+    ov.innerHTML = `<div class="modal" style="width:960px;padding:18px 22px;">
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">
+        <b id="pf-sc-title" style="font-size:15px;margin-right:auto;"></b>
+        <span class="pf-note" style="margin-right:6px;">휠로 확대·축소 · 끌어서 이동 · 더블클릭으로 원래대로</span>
+        <button type="button" class="pf-expand" onclick="pfScatterZoom(0.7)" title="확대" aria-label="확대">+</button>
+        <button type="button" class="pf-expand" onclick="pfScatterZoom(1/0.7)" title="축소" aria-label="축소">−</button>
+        <button type="button" class="btn btn-outline btn-sm" onclick="pfScatterReset()">원래대로</button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal('modalPfScatter')" aria-label="닫기">✕</button>
+      </div>
+      <div id="pf-sc-body" style="cursor:grab;user-select:none;touch-action:none;"></div>
+      <div class="pf-note" id="pf-sc-foot" style="margin-top:4px;"></div></div>`;
     document.body.appendChild(ov);
     _pfBindTips(ov);
+    _pfScatterBindZoom(document.getElementById('pf-sc-body'));
   }
+  const pts = d.pts.filter(p => p.x > 0 && p.y != null && isFinite(p.y));
   document.getElementById('pf-sc-title').textContent = d.title;
-  // 크게 볼 땐 매출 상위 10곳까지 이름 표시
-  document.getElementById('pf-sc-body').innerHTML = _pfScatter(d.pts, d.won, { W: 900, H: 480, labels: 10 });
   ov.classList.add('open');
   _updateBodyScrollLock();
+  _pfSc = pts.length ? { d, full: _pfScatterFull(pts), D: null, W: 900, H: 480 } : null;
+  if (!_pfSc) { document.getElementById('pf-sc-body').innerHTML = '<div class="pf-note">데이터 없음</div>'; return; }
+  _pfSc.D = { ..._pfSc.full };
+  _pfScatterDraw();
+}
+function _pfScatterDraw() {
+  if (!_pfSc) return;
+  const { d, full, D, W, H } = _pfSc;
+  const zoomed = (D.x1 - D.x0) < (full.x1 - full.x0) * 0.999 || (D.y1 - D.y0) < (full.y1 - full.y0) * 0.999;
+  // 확대할수록 화면 안 이름을 더 많이(최대 25곳)
+  const ratio = (full.x1 - full.x0) / (D.x1 - D.x0);
+  document.getElementById('pf-sc-body').innerHTML = _pfScatter(d.pts, d.won, { W, H, domain: D, labels: Math.min(25, Math.round(10 * Math.sqrt(ratio))), noNote: true });
+  document.getElementById('pf-sc-foot').textContent = zoomed
+    ? `확대 중 · 매출 ${d.won(Math.max(0, D.x0))} ~ ${d.won(D.x1)} · 이익율 ${D.y0.toFixed(1)}% ~ ${D.y1.toFixed(1)}%`
+    : '오른쪽 아래 = 매출은 큰데 남는 게 적은 곳. 빨간 점 = 이익율 5% 미만. 점에 마우스를 올리면 이름이 나와요.';
+}
+// 범위 보정 — 처음 범위보다 넓어지지 않게, 너무 좁아지지 않게(최대 약 50배), 처음 범위 밖으로 끌려가지 않게
+function _pfScatterClamp(D) {
+  const F = _pfSc.full, fw = F.x1 - F.x0, fh = F.y1 - F.y0;
+  let w = Math.min(fw, Math.max(fw / 50, D.x1 - D.x0)), h = Math.min(fh, Math.max(fh / 50, D.y1 - D.y0));
+  let x0 = Math.min(Math.max(D.x0, F.x0), F.x1 - w), y0 = Math.min(Math.max(D.y0, F.y0), F.y1 - h);
+  return { x0, x1: x0 + w, y0, y1: y0 + h };
+}
+// f<1 확대, f>1 축소. (cx,cy) = 기준점(데이터 값), 없으면 가운데
+function pfScatterZoom(f, cx, cy) {
+  if (!_pfSc) return;
+  const D = _pfSc.D;
+  if (cx == null) { cx = (D.x0 + D.x1) / 2; cy = (D.y0 + D.y1) / 2; }
+  _pfSc.D = _pfScatterClamp({ x0: cx - (cx - D.x0) * f, x1: cx + (D.x1 - cx) * f, y0: cy - (cy - D.y0) * f, y1: cy + (D.y1 - cy) * f });
+  _pfScatterDraw();
+}
+function pfScatterReset() { if (!_pfSc) return; _pfSc.D = { ..._pfSc.full }; _pfScatterDraw(); }
+// 화면 좌표 → 데이터 값 (그림이 모달 폭에 맞춰 늘어나 있으므로 실제 픽셀 비율로 환산)
+function _pfScatterAt(el, e) {
+  const svg = el.querySelector('svg'); if (!svg || !_pfSc) return null;
+  const r = svg.getBoundingClientRect(), { L, R, T, B } = _PF_SC_PAD, { W, H, D } = _pfSc;
+  const px = (e.clientX - r.left) / r.width * W, py = (e.clientY - r.top) / r.height * H;
+  return {
+    x: D.x0 + (px - L) / (W - L - R) * (D.x1 - D.x0),
+    y: D.y1 - (py - T) / (H - T - B) * (D.y1 - D.y0),
+    pxPerX: r.width / W * (W - L - R) / (D.x1 - D.x0), pxPerY: r.height / H * (H - T - B) / (D.y1 - D.y0),
+  };
+}
+function _pfScatterBindZoom(el) {
+  el.addEventListener('wheel', e => {
+    if (!_pfSc) return;
+    e.preventDefault(); // 그림 위에서는 휠 = 확대·축소(모달 스크롤 대신)
+    const p = _pfScatterAt(el, e); if (!p) return;
+    pfScatterZoom(e.deltaY < 0 ? 0.8 : 1.25, p.x, p.y);
+  }, { passive: false });
+  let drag = null, raf = 0;
+  el.addEventListener('pointerdown', e => {
+    if (!_pfSc || e.button !== 0) return;
+    const p = _pfScatterAt(el, e); if (!p) return;
+    drag = { x: e.clientX, y: e.clientY, D: { ..._pfSc.D }, pxPerX: p.pxPerX, pxPerY: p.pxPerY };
+    el.setPointerCapture(e.pointerId); el.style.cursor = 'grabbing';
+  });
+  el.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const dx = (e.clientX - drag.x) / drag.pxPerX, dy = (e.clientY - drag.y) / drag.pxPerY;
+    _pfSc.D = _pfScatterClamp({ x0: drag.D.x0 - dx, x1: drag.D.x1 - dx, y0: drag.D.y0 + dy, y1: drag.D.y1 + dy });
+    if (!raf) raf = requestAnimationFrame(() => { raf = 0; _pfScatterDraw(); });
+  });
+  const end = e => { if (!drag) return; drag = null; el.style.cursor = 'grab'; try { el.releasePointerCapture(e.pointerId); } catch (_) {} };
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', end);
+  el.addEventListener('dblclick', () => pfScatterReset());
 }
 // data-pftip 속성 요소에 툴팁 — 컨테이너 단위 위임(다시 그려도 한 번만 걸림)
 function _pfBindTips(container) {
