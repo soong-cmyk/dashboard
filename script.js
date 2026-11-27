@@ -9586,13 +9586,62 @@ function _confirmCampWarnings(c) {
  * 캠페인 정보가 나중에 채워지면 자동으로 반영되고, 발행완료(taxStatus==='완료') 후에는 등록 당시 저장된
  * supplyAmt를 그대로 고정(스냅샷) — 이미 발행된 세금계산서 금액은 이후 캠페인 수정과 무관하게 유지돼야 함.
  */
+// ── 세금계산서 공급가액 자동 기준 (2026-11-27, 실제 발행 이력 실측 반영) ──
+// 실측: 광고주 발행 중 대행수수료율 있는 건은 대부분 '실청구액 − 대행수수료'로, 매체 발행은 매입액이 아니라
+// 거의 다 '우리 수수료(실발송 × (판매단가 − 매입단가))'로 발행되고 있었다(사람이 매번 고침).
+//  - 광고주: 대행수수료(agFee) 있으면 공제. 단 랩사는 공제 안 함(실측 16/19), 대행사는 그 매출처의 지난 발행 이력이
+//    실청구액이었으면 실청구액(대행사마다 다름: 공제 41 · 실청구 25)
+//  - 매체: 문자류는 (실발송, 없으면 부킹) × (판매단가 − 매입단가), 그 밖(DA·CPA 등)은 매출이익
+// 반환 { amt, basis } — basis는 화면 표시용 짧은 설명. 금액은 요청 화면에서 그대로 고칠 수 있다.
+function _taxAutoSupply(c, taxType) {
+  const stl = _stlAmt(c);
+  if (taxType === 'media') {
+    const isSms = !['DA', 'IPTV', 'CPA', 'CPS', '퍼미션콜'].includes(c.product);
+    const sell = +c.sellUnit || 0, buy = +c.buyUnit || 0;
+    const base = (+c.actual || 0) > 0 ? +c.actual : (+c.qty || 0);
+    if (isSms && sell > 0 && sell > buy && base > 0) {
+      return { amt: Math.round(base * (sell - buy)), basis: `수수료 청구 (${(+c.actual || 0) > 0 ? '실발송' : '부킹'} ${base.toLocaleString()} × ${(sell - buy).toLocaleString()}원)` };
+    }
+    if ((stl.prf || 0) > 0) return { amt: Math.round(stl.prf), basis: '수수료 청구 (매출이익)' };
+    return { amt: Math.round(stl.buyAmt || 0), basis: '매입액' };
+  }
+  const amt = Math.round(stl.amt || 0), ag = Math.round(stl.agFee || 0);
+  if (ag > 0) {
+    const sellerName = c.seller || c.adv;
+    const sType = SELLER_DATA.find(x => x.company === sellerName)?.type || '';
+    if (sType === '랩사') return { amt, basis: '실청구액 (랩사 · 수수료 공제 안 함)' };
+    if (sType === '대행사' && _taxSellerUsesGross(sellerName)) return { amt, basis: '실청구액 (이 대행사 지난 발행 기준)' };
+    return { amt: amt - ag, basis: `실청구액 − 대행수수료 ${ag.toLocaleString()}원` };
+  }
+  return { amt, basis: '실청구액' };
+}
+// 대행사의 가장 최근 발행(완료·캠페인 1건 연결)이 실청구액 그대로였는지 — 대행사마다 공제 여부가 달라서 이력으로 판단
+function _taxSellerUsesGross(sellerName) {
+  if (typeof TAX_DATA === 'undefined' || !TAX_DATA.length) return false;
+  const groups = {};
+  TAX_DATA.forEach(t => { if ((t.taxType || 'adv') === 'adv' && t.taxStatus === '완료') (groups[_taxGroupId(t)] = groups[_taxGroupId(t)] || []).push(t); });
+  let best = null;
+  for (const rows of Object.values(groups)) {
+    const main = rows.filter(r => !r.isRef), refs = rows.filter(r => r.isRef);
+    const ids = [...new Set((refs.length ? refs : main).map(r => r.campaignId).filter(Boolean))];
+    if (ids.length !== 1 || !main.length) continue;
+    const c = DATA.find(x => x.id === ids[0]);
+    if (!c || (c.seller || c.adv) !== sellerName) continue;
+    const stl = _stlAmt(c), saved = main.reduce((s, r) => s + (+r.supplyAmt || 0), 0);
+    const gross = Math.abs(saved - (stl.amt || 0)) <= 10, net = Math.abs(saved - ((stl.amt || 0) - (stl.agFee || 0))) <= 10;
+    if (!gross && !net) continue;
+    const when = rows[0].reqDate || rows[0].issueDate || '';
+    if (!best || when > best.when) best = { when, gross: gross && !net };
+  }
+  return !!best?.gross;
+}
 function _taxRefSupplyAmt(t) {
   if (!t || !t.isRef || !t.campaignId) return t?.supplyAmt || 0;
   if (t.taxStatus === '완료') return t.supplyAmt || 0;
   const c = DATA.find(x => x.id === t.campaignId);
   if (!c) return t.supplyAmt || 0;
   const stl = _stlAmt(c);
-  return (t.taxType === 'media' ? stl.buyAmt : stl.amt) || 0;
+  return _taxAutoSupply(c, t.taxType === 'media' ? 'media' : 'adv').amt || 0;
 }
 
 /**
@@ -12316,9 +12365,9 @@ function _taxRegRenderChips() {
   const rows = _taxRegLinkedCamps.map(cid => {
     const c = DATA.find(x => x.id === cid);
     if (!c) return '';
-    const stl = _stlAmt(c);
-    const supply = taxType === 'media' ? (stl.buyAmt || 0) : (stl.amt || 0);
-    return `<tr>
+    const _as = _taxAutoSupply(c, taxType);
+    const supply = _as.amt || 0;
+    return `<tr title="공급가액 기준: ${_escHtml(_as.basis)}">
       <td style="font-size:12px;color:var(--text2);padding:5px 6px;">${_taxMonthLabel(c)}</td>
       <td style="font-size:12px;color:var(--text2);padding:5px 6px;">${_escHtml(c.product||'—')}</td>
       <td style="font-size:12px;font-weight:600;padding:5px 6px;">${_escHtml(_cName(c))}</td>
@@ -12424,8 +12473,7 @@ function _taxRegSyncLinkedSupply() {
   const total = _taxRegLinkedCamps.reduce((s, cid) => {
     const c = DATA.find(x => x.id === cid);
     if (!c) return s;
-    const stl = _stlAmt(c);
-    return s + (taxType === 'media' ? (stl.buyAmt || 0) : (stl.amt || 0));
+    return s + (_taxAutoSupply(c, taxType).amt || 0);
   }, 0);
   const supplyEl = document.querySelector('#tax-r-rows .tax-r-row .tax-r-row-supply');
   if (supplyEl && total > 0 && supplyEl.dataset.manual !== '1') { supplyEl.value = total; taxManualCalcTotal(); }
@@ -12702,8 +12750,7 @@ async function saveTaxReg() {
   for (const linkedCid of _taxRegLinkedCamps) {
     const lc = DATA.find(x => x.id === linkedCid);
     if (!lc) continue;
-    const stl    = _stlAmt(lc);
-    const refAmt = taxType === 'media' ? (stl.buyAmt || 0) : (stl.amt || 0);
+    const refAmt = _taxAutoSupply(lc, taxType).amt || 0;
     refItems.push({ lc, refItem: {
       id: nextId++, groupId, campaignId: linkedCid, isRef: true,
       createdBy, taxType, manager, month: _taxMonthLabel(lc),
@@ -12951,7 +12998,7 @@ function taxGenNext() {
 
     let gi = 0;
     byGroup.forEach(({company, taxType, campaigns}) => {
-      const supplyFn = c => taxType === 'media' ? (_stlAmt(c).buyAmt || 0) : (_stlAmt(c).amt || 0);
+      const supplyFn = c => _taxAutoSupply(c, taxType).amt || 0;
       const supplyTotal = campaigns.reduce((s, c) => s + supplyFn(c), 0);
       const typeLabel = taxType === 'adv' ? '광고주' : '매체';
       const bizName = taxType === 'adv' ? company : (MEDIA_DATA.find(mm => mm.company === company)?.invoiceTo || company);
@@ -12971,11 +13018,12 @@ function taxGenNext() {
       // 캠페인 행 — 공급가액 읽기전용, 담당자 자동채움
       const campaignRows = campaigns.map(c => {
         const supply = supplyFn(c);
-        return `<tr data-cid="${c.id}" data-taxtype="${taxType}" data-supply="${supply}" class="tax-gen-camp-row">
+        const _basis = _taxAutoSupply(c, taxType).basis;
+        return `<tr data-cid="${c.id}" data-taxtype="${taxType}" data-supply="${supply}" class="tax-gen-camp-row" title="공급가액 기준: ${_escHtml(_basis)}">
           <td style="font-size:12px;color:var(--text2);padding:5px 4px;">${_taxMonthLabel(c)}</td>
           <td style="font-size:12px;color:var(--text2);padding:5px 4px;">${_escHtml(c.product||'—')}</td>
           <td style="font-size:12px;font-weight:600;padding:5px 4px;">${_escHtml(_cName(c))}</td>
-          <td class="td-r" style="font-size:12px;padding:5px 4px;color:var(--text2);">${supply ? supply.toLocaleString() : '—'}</td>
+          <td class="td-r" style="font-size:12px;padding:5px 4px;color:var(--text2);">${supply ? supply.toLocaleString() : '—'}<div style="font-size:10.5px;color:var(--text3);white-space:nowrap;">${_escHtml(_basis)}</div></td>
           <td style="font-size:12px;padding:5px 4px;color:var(--text2);">${_escHtml(c.ops||'—')}</td>
         </tr>`;
       }).join('');
@@ -13501,8 +13549,7 @@ function taxEditCampAdd(cid) {
   const body = document.getElementById('tax-edit-camp-rows');
   if (!c || !card || !body) return;
   if (body.querySelector(`.tax-gen-camp-row[data-cid="${cid}"]`)) { taxEditCampClose(); return; }
-  const stl = _stlAmt(c);
-  const supply = (card.dataset.taxtype === 'media' ? stl.buyAmt : stl.amt) || 0;
+  const supply = _taxAutoSupply(c, card.dataset.taxtype === 'media' ? 'media' : 'adv').amt || 0;
   body.insertAdjacentHTML('beforeend', _taxEditCampRowHtml({
     cid, month: _taxMonthLabel(c), product: c.product, name: _cName(c), supply, manager: c.ops,
   }));
@@ -13742,7 +13789,7 @@ async function confirmTaxAutoGen() {
       const existing = TAX_DATA.find(t => t.campaignId===cid && t.taxType===taxType);
       if (existing && existing.taxStatus==='완료') continue;
 
-      const supply   = parseInt(tr.dataset.supply) || (taxType === 'media' ? (_stlAmt(c).buyAmt||0) : (_stlAmt(c).amt||0));
+      const supply   = parseInt(tr.dataset.supply) || (_taxAutoSupply(c, taxType).amt || 0);
       const email    = tr.querySelector('.tax-gen-email')?.value.trim() || '';
       const memo     = tr.querySelector('.tax-gen-memo')?.value.trim()  || '';
       const mediaRec = MEDIA_DATA.find(m => m.company === c.media);
