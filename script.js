@@ -629,13 +629,16 @@ function usageSwitchTab(tab) {
   document.querySelectorAll('.usage-pane').forEach(p => p.style.display = 'none');
   const pane = document.getElementById('usage-pane-' + tab);
   if (pane) pane.style.display = '';
-  if (tab === 'login') renderUsageLoginPattern();
-  if (tab === 'menu')  { _usagePopulateUserSel(); renderUsageMenuStats(); }
-  if (tab === 'people') renderUsagePeople();
-  if (tab === 'error') renderUsageErrorStats();
-  if (tab === 'filter') renderUsageFilterStats();
-  if (tab === 'action') renderUsageActionStats();
-  if (tab === 'qw') renderUsageQuickWrite();
+  let p = null;
+  if (tab === 'login') p = renderUsageLoginPattern();
+  if (tab === 'menu')  { _usagePopulateUserSel(); p = renderUsageMenuStats(); }
+  if (tab === 'people') p = renderUsagePeople();
+  if (tab === 'error') p = renderUsageErrorStats();
+  if (tab === 'filter') p = renderUsageFilterStats();
+  if (tab === 'action') p = renderUsageActionStats();
+  if (tab === 'qw') p = renderUsageQuickWrite();
+  // 탭마다 서버에서 따로 읽으므로 그동안 가운데 '불러오는 중' 알약(2026-11-27)
+  if (p && typeof p.then === 'function') { const k = 'usage-' + tab; _loadStart(k); p.finally(() => _loadDone(k)); }
 }
 
 // ── 프로젝트일지 빠른 작성(베타) 사람별 기록 (2026-11-23) ──
@@ -653,7 +656,7 @@ function usageSetQwDays(n) {
 async function renderUsageQuickWrite() {
   const body = document.getElementById('usage-qw-body');
   if (!body || !window._db) return;
-  body.innerHTML = '<div class="table-card"><div style="padding:40px;text-align:center;color:var(--text3);font-size:13px;">불러오는 중...</div></div>';
+  body.innerHTML = '<div class="table-card"><div style="padding:40px;text-align:center;color:var(--text3);font-size:13px;">&nbsp;</div></div>';
   const since = new Date(); since.setHours(0, 0, 0, 0); since.setDate(since.getDate() - (_usageQwDays - 1));
   try {
     const snap = await window._db.collection('quickWriteEvents').where('date', '>=', _usageDateStr(since)).get();
@@ -808,7 +811,7 @@ function _usageQwDetailHtml(r) {
 async function renderUsageErrorStats() {
   const tbody = document.getElementById('usage-error-tbody');
   if (!tbody || !window._db) return;
-  tbody.innerHTML = '<tr><td colspan="3" style="text-align:center;color:var(--text3);padding:24px;">불러오는 중...</td></tr>';
+  tbody.innerHTML = '<tr><td colspan="3" style="text-align:center;color:var(--text3);padding:24px;">&nbsp;</td></tr>';
   try {
     const snap = await window._db.collection('errorStatsDaily').get();
     const rows = []; // { screen, label, count }
@@ -840,7 +843,7 @@ async function renderUsageErrorStats() {
 async function renderUsageErrorEvents() {
   const tbody = document.getElementById('usage-errorevt-tbody');
   if (!tbody || !window._db) return;
-  tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--text3);padding:24px;">불러오는 중...</td></tr>';
+  tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--text3);padding:24px;">&nbsp;</td></tr>';
   try {
     const snap = await window._db.collection('errorEvents').orderBy('at', 'desc').limit(100).get();
     if (snap.empty) { tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--text3);padding:24px;">상세 에러 기록이 없습니다. (이후 발생분부터 쌓입니다)</td></tr>'; return; }
@@ -870,7 +873,7 @@ const USAGE_SCREEN_LABELS = {dashboard:'대시보드',calendar:'캘린더',campa
 
 function _usagePopulateUserSel() {
   const sel = document.getElementById('usage-menu-user-sel');
-  if (!sel || sel.dataset.init) return;
+  if (!sel || sel.dataset.init || !USERS.length) return; // USERS 도착 전이면 다음 기회에
   sel.innerHTML = '<option value="">전체</option>' +
     USERS.filter(u => !u.isAdmin && u.id !== 'user').sort((a,b) => a.name.localeCompare(b.name,'ko'))
       .map(u => `<option value="${u.id}">${_escHtml(u.name)}</option>`).join('');
@@ -881,7 +884,7 @@ async function renderUsageMenuStats() {
   const tbody = document.getElementById('usage-menu-tbody');
   const userSel = document.getElementById('usage-menu-user-sel');
   if (!tbody || !window._db) return;
-  tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;color:var(--text3);padding:24px;">불러오는 중...</td></tr>';
+  tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;color:var(--text3);padding:24px;">&nbsp;</td></tr>';
   const selectedUserId = userSel?.value || '';
   try {
     const statsByScreen = {};
@@ -936,7 +939,7 @@ function usageSetPeopleDays(n) {
 async function renderUsagePeople() {
   const body = document.getElementById('usage-people-body');
   if (!body || !window._db) return;
-  body.innerHTML = '<div class="table-card"><div style="padding:40px;text-align:center;color:var(--text3);font-size:13px;">불러오는 중...</div></div>';
+  body.innerHTML = '<div class="table-card"><div style="padding:40px;text-align:center;color:var(--text3);font-size:13px;">&nbsp;</div></div>';
   const days = _usagePeopleDays;
   const since = new Date(); since.setHours(0, 0, 0, 0); since.setDate(since.getDate() - (days - 1));
   const startStr = _usageDateStr(since);
@@ -1085,8 +1088,8 @@ function _renderUsageBarChart(container, labels, values) {
 async function renderUsageLoginPattern() {
   const weekdayEl = document.getElementById('usage-login-weekday-chart');
   const hourEl = document.getElementById('usage-login-hour-chart');
-  if (weekdayEl) weekdayEl.innerHTML = '<div style="text-align:center;color:var(--text3);padding:32px;font-size:13px;">불러오는 중...</div>';
-  if (hourEl) hourEl.innerHTML = '<div style="text-align:center;color:var(--text3);padding:32px;font-size:13px;">불러오는 중...</div>';
+  if (weekdayEl) weekdayEl.innerHTML = '<div style="text-align:center;color:var(--text3);padding:32px;font-size:13px;">&nbsp;</div>';
+  if (hourEl) hourEl.innerHTML = '<div style="text-align:center;color:var(--text3);padding:32px;font-size:13px;">&nbsp;</div>';
   if (!window._db) return;
   try {
     const snap = await window._db.collection('loginHistory').get();
@@ -1328,7 +1331,7 @@ async function _usageLogFilter(screen, field, value, isSearch) {
 async function renderUsageFilterStats() {
   const container = document.getElementById('usage-filter-content');
   if (!container || !window._db) return;
-  container.innerHTML = '<div class="table-card"><div style="padding:40px;text-align:center;color:var(--text3);font-size:13px;">불러오는 중...</div></div>';
+  container.innerHTML = '<div class="table-card"><div style="padding:40px;text-align:center;color:var(--text3);font-size:13px;">&nbsp;</div></div>';
   try {
     const snap = await window._db.collection('filterStatsDaily').get();
     const agg = {};
@@ -1445,7 +1448,7 @@ function usageSetActDays(n) {
 async function renderUsageActionStats() {
   const body = document.getElementById('usage-action-body');
   if (!body || !window._db) return;
-  body.innerHTML = '<div class="table-card"><div style="padding:40px;text-align:center;color:var(--text3);font-size:13px;">불러오는 중...</div></div>';
+  body.innerHTML = '<div class="table-card"><div style="padding:40px;text-align:center;color:var(--text3);font-size:13px;">&nbsp;</div></div>';
   try {
     // 둘 다 날짜당 1문서라 전체를 읽어도 수백 개 이내 — 기간은 문서 ID(날짜)로 걸러낸다
     const [actSnap, scrSnap] = await Promise.all([
@@ -14632,7 +14635,9 @@ async function _fbSaveUser(u) {
 // Firestore 실시간 구독 — 사용자
 function _fbWatchUsers() {
   if (!window._db) return;
+  _loadStart('users');
   window._db.collection('users').onSnapshot(snap => {
+    _loadDone('users');
     USERS.length = 0;
     snap.forEach(d => {
       const u = d.data();
@@ -14645,6 +14650,7 @@ function _fbWatchUsers() {
     if (currentUser) { const fresh = USERS.find(u => u.id === currentUser.id); if (fresh) { currentUser = fresh; localStorage.setItem('cu', JSON.stringify(fresh)); } }
     _populateSalesSelects();
     if (document.getElementById('screen-users')?.classList.contains('active')) _renderUserMgmtList();
+    if (document.getElementById('screen-usage')?.classList.contains('active')) _usagePopulateUserSel();
     // KPI 본부/팀별 집계(_kpiCalcActual 등)가 담당자 이름→USERS 조회로 소속을 판단하는데, USERS 구독이
     // DATA보다 늦게 도착하면 KPI 화면이 먼저 그려져 팀별 실적이 전부 0으로 굳어버린 채 안 바뀌는
     // 문제가 있었음 — USERS가 갱신될 때마다 KPI 화면이 열려있으면 다시 그려서 따라잡게 한다.
@@ -14856,7 +14862,7 @@ _renderCalLegend();
 //     (데이터가 도착하면 각 화면이 다시 그려지면서 진짜 결과로 바뀜)
 const _dataLoading = new Set();
 const _EMPTY_RE = /^(해당 조건의 )?(데이터가 없습니다|데이터 없음|캠페인이 없습니다|세금계산서가 없습니다|조건에 맞는 (일지|캠페인)가 없습니다|기록이 없습니다|대상 캠페인이 없습니다|정산 완료된 캠페인이 없습니다|CTR 데이터가 없습니다|검색 결과가 없습니다|발송 시각이 있는 CTR 데이터가 없습니다|해당 조건의 캠페인이 없습니다)\.?$/;
-const _LOADING_HTML = '<span class="data-loading-inline"><span class="btn-spin" style="border-color:var(--border2);border-top-color:var(--accent);"></span>불러오는 중…</span>';
+const _LOADING_HTML = '&nbsp;'; const _LOADING_HTML_OLD = '<span class="data-loading-inline"><span class="btn-spin" style="border-color:var(--border2);border-top-color:var(--accent);"></span>불러오는 중…</span>';
 let _loadObserver = null;
 function _loadPill() {
   let el = document.getElementById('data-loading-pill');
