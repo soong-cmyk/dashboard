@@ -14943,6 +14943,7 @@ const _LOAD_SCREENS = { campaigns: null, users: ['users', 'usage'], tax: ['tax']
 const _LOAD_QUIET = { kpi: ['kpi'], projectLogs: ['projectlog', 'detail'], tax: ['settlement'], taxFull: ['settlement'] };
 function _loadActiveScreen() { return (document.querySelector('.screen.active')?.id || '').replace('screen-', ''); }
 function _loadBlocks(key, scr) {
+  if (scr === 'report-3bonbu') return false; // 고정 숫자 리포트는 캠페인 등 대시보드 데이터를 안 씀 — 막지 않음
   if (key.startsWith('usage-')) return scr === 'usage';
   if (!(key in _LOAD_SCREENS)) return false;
   const list = _LOAD_SCREENS[key];

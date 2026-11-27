@@ -483,7 +483,10 @@
       root.innerHTML = '<div style="padding:60px 20px;text-align:center;color:var(--text3);font-size:13px;">리포트를 불러오는 중…</div>';
       try {
         await Promise.all([r3LoadD3(), (async () => {
-          const doc = await window._db.collection('reports').doc(R3_DOC).get();
+          // 고정 숫자라 바뀌지 않음 — 이 브라우저에 저장된 사본(캐시)이 있으면 서버를 기다리지 않고 바로 씀
+          let doc = null;
+          try { doc = await window._db.collection('reports').doc(R3_DOC).get({ source: 'cache' }); } catch (e) { doc = null; }
+          if (!doc || !doc.exists) doc = await window._db.collection('reports').doc(R3_DOC).get();
           if (!doc.exists) throw new Error('리포트 데이터가 없습니다');
           r3Data = JSON.parse(doc.data().payload);
         })()]);
@@ -502,6 +505,8 @@
     requestAnimationFrame(r3DrawAll); // 화면이 보인 뒤 너비를 재서 그림
   }
   window.r3Enter = r3Enter;
+  // 주소가 리포트면 d3를 바로 받기 시작(첫 진입 대기 줄이기)
+  if (location.hash === '#report-3bonbu') r3LoadD3().catch(() => {});
   // 창 크기가 바뀌면 다시 그림(차트가 너비에 맞춰 그려짐)
   let _rt = null;
   window.addEventListener('resize', () => { clearTimeout(_rt); _rt = setTimeout(() => { if (r3Built && r3Root()?.classList.contains('active')) r3DrawAll(); }, 200); });
