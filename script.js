@@ -6866,7 +6866,7 @@ const CAMP_XLSX_HEADERS_BASIC = [
   '정산기준(매체) *', '매입단가(수동) *', '매입액(수동) *',
   '매출수익(수동) *', '대행료율(%)', '이익(수동) *',
   '타겟조건 *', '디타겟조건', '발송문구 *', '특기사항',
-  '실발송수량 *(지난 발송만)', '클릭수 *(지난 발송만)', 'DB등록수', '클릭률(%) 자동계산', 'DB등록률(%) 자동계산',
+  '실발송수량(비우면 성과입력대기)', '클릭수', 'DB등록수', '클릭률(%) 자동계산', 'DB등록률(%) 자동계산',
 ];
 function campXlsxDownloadTemplate() {
   if (typeof XLSX === 'undefined') { toast('엑셀 라이브러리 로드 실패. 인터넷 연결을 확인해주세요.', 'err'); return; }
@@ -6922,7 +6922,8 @@ function campXlsxDownloadTemplate() {
     ['상품(기본형)', 'MMS, LMS, 실시간 발송, PUSH, 카톡MSG'],
     ['서비스적용(광고주/매체)', 'Y, N'],
     ['정산기준(광고주/매체)', '실발송, 예약'],
-    ['발송일시가 지금보다 미래', '부킹확정으로 등록 — 실발송수량·클릭수·DB등록수는 비워도 됨(입력해도 저장 안 함, 발송 후 성과입력에서 입력)'],
+    ['발송일시가 지금보다 미래', '부킹확정으로 등록 — 실발송수량·클릭수·DB등록수는 비워도 됨(입력해도 저장 안 함). 금액(수동) 칸도 비우면 단가×수량으로 자동계산'],
+    ['지난 발송인데 실발송수량이 빈 행', '성과입력대기로 등록 — 나중에 성과입력에서 입력'],
     ['카테고리', _categoryNames().join(', ') + ' 중 하나 — 매출처·브랜드가 아래 목록에 없는 신규 건일 때만 필수'],
     [],
   ];
@@ -6995,6 +6996,8 @@ function _campXlsxDupNorm(v) {
 function _campXlsxDupKey(date, media, seller, brand, product, ops, target) {
   return [date, media, seller, brand, product, ops, target].map(_campXlsxDupNorm).join('|');
 }
+// 중복 비교 대상 — 파일을 읽을 때 그 발송일 범위의 캠페인을 서버에서 받아 채움(DATA는 최근 기간만 들고 있어 옛 캠페인 중복을 놓쳤음)
+let _campXlsxDupPool = null;
 function campXlsxValidateRow(row, rowNum) {
   const errors = [];
   const cell = key => row[CAMP_COL[key]];
@@ -7061,23 +7064,27 @@ function campXlsxValidateRow(row, rowNum) {
   if (!BILLBASE_MAP[sellBillRaw]) errors.push('정산기준(광고주)은 실발송/예약 중 하나여야 함');
   if (!BILLBASE_MAP[buyBillRaw]) errors.push('정산기준(매체)은 실발송/예약 중 하나여야 함');
 
+  // 발송일시가 지금보다 미래면 아직 안 보낸 예약 건 — 부킹확정, 성과값·금액(수동) 칸은 비워도 됨(2026-11-27)
+  const _now = new Date(), _p2 = n => String(n).padStart(2, '0');
+  const _nowStr = `${_now.getFullYear()}-${_p2(_now.getMonth() + 1)}-${_p2(_now.getDate())} ${_p2(_now.getHours())}:${_p2(_now.getMinutes())}`;
+  const isFuture = !!dateVal && dateVal > _nowStr;
+  // 금액(수동) 칸 필수 여부 — 미래 건은 비우면 자동계산(매출단가·매입단가 × 수량)
+  const _needAmt = (v, label) => { if (v == null && !isFuture) errors.push(`${label}는 필수 — 자동계산을 안 하므로 직접 입력해야 함(미래 발송 건은 비워도 됨)`); };
   const sellUnit = _campXlsxNum(cell('sellUnit'));
   if (sellUnit == null) errors.push('매출단가 없음');
   const disc = _campXlsxNum(cell('disc')) || 0;
   const adcostFixed = _campXlsxNum(cell('adcostFixed'));
   const amtFixed = _campXlsxNum(cell('amtFixed'));
-  if (adcostFixed == null) errors.push('광고비(수동)는 필수 — 자동계산을 안 하므로 직접 입력해야 함');
-  if (amtFixed == null) errors.push('실청구(수동)는 필수 — 자동계산을 안 하므로 직접 입력해야 함');
+  _needAmt(adcostFixed, '광고비(수동)'); _needAmt(amtFixed, '실청구(수동)');
   const comm = _campXlsxNum(cell('comm')) || 0;
   const buyUnitFixed = _campXlsxNum(cell('buyUnitFixed'));
   const buyAmtFixed = _campXlsxNum(cell('buyAmtFixed'));
-  if (buyUnitFixed == null) errors.push('매입단가(수동)는 필수 — 자동계산을 안 하므로 직접 입력해야 함');
-  if (buyAmtFixed == null) errors.push('매입액(수동)는 필수 — 자동계산을 안 하므로 직접 입력해야 함');
+  _needAmt(buyUnitFixed, '매입단가(수동)'); _needAmt(buyAmtFixed, '매입액(수동)');
   const revFixed = _campXlsxNum(cell('revFixed'));
-  if (revFixed == null) errors.push('매출수익(수동)는 필수 — 자동계산을 안 하므로 직접 입력해야 함');
+  _needAmt(revFixed, '매출수익(수동)');
   const agrate = _campXlsxNum(cell('agrate')) || 0;
   const profitFixed = _campXlsxNum(cell('profitFixed'));
-  if (profitFixed == null) errors.push('이익(수동)는 필수 — 자동계산을 안 하므로 직접 입력해야 함');
+  _needAmt(profitFixed, '이익(수동)');
 
   const target = String(cell('target') || '').trim();
   if (!target) errors.push('타겟조건 없음');
@@ -7086,8 +7093,8 @@ function campXlsxValidateRow(row, rowNum) {
   // 이미 있으면 같은 파일을 실수로 두 번 올린 것으로 보고 막는다. 같은 파일 안에서의 중복은
   // campXlsxFileSelect에서 전체 행을 모은 뒤 한 번 더 검사한다.
   const dupKey = _campXlsxDupKey(dateVal, mediaName, sellerName, brandName, product, opsName, target);
-  const dupExisting = dateVal && DATA.find(c =>
-    _campXlsxDupKey(c.date, c.media, c.seller || c.adv, c.content, c.product, c.ops, c.target) === dupKey
+  const dupExisting = dateVal && (_campXlsxDupPool || DATA).find(c =>
+    c.status !== '삭제' && _campXlsxDupKey(c.date, c.media, c.seller || c.adv, c.content, c.product, c.ops, c.target) === dupKey
   );
   if (dupExisting) errors.push(`이미 등록된 캠페인과 중복됨(기존 ID: ${dupExisting.id})`);
 
@@ -7097,10 +7104,7 @@ function campXlsxValidateRow(row, rowNum) {
   const note = String(cell('note') || '').trim();
   const adpromo = String(cell('adpromo') || '').trim();
 
-  // 발송일시가 지금보다 미래면 아직 안 보낸 예약 건 — 부킹확정으로 등록하고 성과값은 받지 않는다(2026-11-27)
-  const _now = new Date(), _p2 = n => String(n).padStart(2, '0');
-  const _nowStr = `${_now.getFullYear()}-${_p2(_now.getMonth() + 1)}-${_p2(_now.getDate())} ${_p2(_now.getHours())}:${_p2(_now.getMinutes())}`;
-  const isFuture = !!dateVal && dateVal > _nowStr;
+  const amtAuto = isFuture && [adcostFixed, amtFixed, buyUnitFixed, buyAmtFixed, revFixed, profitFixed].some(v => v == null);
   let actual = _campXlsxNum(cell('actual'));
   let clicks = _campXlsxNum(cell('clicks'));
   let db = _campXlsxNum(cell('db')); // 없을 수 있음(문자 발송만 하고 DB 수집은 안 하는 캠페인)
@@ -7109,9 +7113,11 @@ function campXlsxValidateRow(row, rowNum) {
     perfIgnored = actual != null || clicks != null || db != null;
     actual = null; clicks = null; db = null;
   } else {
-    if (actual == null || actual < 0) errors.push('실발송수량은 0 이상의 숫자여야 함(지난 발송은 성과입력완료로 처리되므로 필수)');
-    if (clicks == null || clicks < 0) errors.push('클릭수는 0 이상의 숫자여야 함');
+    // 지난 발송: 성과입력 단계 규칙과 같게 실발송이 있으면 성과입력완료, 비어 있으면 성과입력대기(2026-11-27)
+    if (actual != null && actual < 0) errors.push('실발송수량은 0 이상의 숫자여야 함');
+    if (clicks != null && clicks < 0) errors.push('클릭수는 0 이상의 숫자여야 함');
   }
+  const perfPending = !isFuture && actual == null;
   // 클릭률·DB등록률은 시트의 수식값을 믿지 않고 여기서 다시 계산한다(엑셀이 재계산을 안 돌렸을 수 있어서),
   // epCalcCTR()/epCalcDBR()과 동일한 공식.
   const ctr = (actual != null && actual > 0 && clicks != null) ? Math.round((clicks / actual) * 100 * 100) / 100 : null;
@@ -7122,7 +7128,7 @@ function campXlsxValidateRow(row, rowNum) {
     promo: adpromo, cat: brandCat,
     date: dateVal, media: mediaName, product,
     clicks, ctr, dbr,
-    status: isFuture ? '부킹확정' : '성과입력완료', testOk: !isFuture, sent: !isFuture,
+    status: isFuture ? '부킹확정' : (perfPending ? '성과입력대기' : '성과입력완료'), testOk: !isFuture, sent: !isFuture,
     regUser: currentUser ? currentUser.id : '',
     seller: sellerName, adv: sellerName,
     content: brandName || null,
@@ -7138,23 +7144,40 @@ function campXlsxValidateRow(row, rowNum) {
     daAdcost: 0, daBillBase: '', daFeeYn: '', cpaFeeYn: '', daImage: [],
     pcAdvUnit: 0, pcOhcCost: 0, pcDnuUnit: 0, pcInflow: 0, pcAgree: 0,
     cpsFinalSales: 0, cpsTotalComm: 0, cpsMediaComm: 0, stlMonth: '',
-    target, dtarget, msg, note,
+    target, dtarget, msg,
     actual, db,
   };
 
-  return { rowNum, valid: errors.length === 0, errors, doc, isNewSeller, isNewBrand, sellerName, brandName, brandCat, isNewMedia, mediaName, dupKey, isFuture, perfIgnored };
+  return { rowNum, valid: errors.length === 0, errors, doc, note, isNewSeller, isNewBrand, sellerName, brandName, brandCat, isNewMedia, mediaName, dupKey, isFuture, perfIgnored, perfPending, amtAuto };
 }
 
 function campXlsxFileSelect(input) {
   const file = input.files && input.files[0];
   if (!file) return;
   const reader = new FileReader();
-  reader.onload = (e) => {
+  reader.onload = async (e) => {
     try {
       const wb = XLSX.read(e.target.result, { type: 'array', cellDates: true });
       const ws = wb.Sheets['템플릿'] || wb.Sheets[wb.SheetNames[0]];
       // header:1 → 이름 매칭이 아니라 배열(행) 그대로 받는다(헤더 텍스트의 " *" 표시와 무관하게 안전).
       const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+      // 중복 검사용: 파일의 발송일 범위(최소~최대)에 있는 캠페인을 서버에서 직접 받아 둔다
+      _campXlsxDupPool = null;
+      const _dates = rows.slice(1).map(r => _campXlsxDateTimeStr(r[CAMP_COL.date])).filter(Boolean).sort();
+      if (_dates.length && window._db) {
+        const preview = document.getElementById('camp-xlsx-preview');
+        if (preview) preview.innerHTML = '<div class="form-hint">기존 캠페인과 중복 확인 중…</div>';
+        try {
+          const snap = await window._db.collection('campaigns')
+            .where('date', '>=', _dates[0].slice(0, 10)).where('date', '<=', _dates[_dates.length - 1].slice(0, 10) + ' 23:59').get();
+          const byId = new Map(DATA.map(c => [c.id, c]));
+          snap.forEach(d => { const c = d.data(); byId.set(c.id || d.id, c); });
+          _campXlsxDupPool = [...byId.values()];
+        } catch (err) {
+          console.error('[캠페인 일괄등록] 중복 확인용 조회 실패 — 화면에 있는 데이터로만 비교', err);
+          toast('⚠ 옛 캠페인과의 중복 확인을 못 했어요. 화면에 불러온 기간만 비교합니다', 'warn');
+        }
+      }
       // 완전 빈 행은 건너뛰되, 실제 엑셀 행 번호(헤더=1행이므로 데이터는 2행부터)는 건너뛰기 전 위치 기준으로
       // 매겨야 오류 메시지가 가리키는 행 번호가 실제 파일과 어긋나지 않는다.
       _campXlsxRows = rows.slice(1)
@@ -7195,7 +7218,7 @@ function campXlsxRenderPreview() {
     <div style="max-height:240px;overflow-y:auto;border:1px solid var(--border);border-radius:6px;margin-top:8px;">
       <table style="width:100%;font-size:12px;">
         <thead><tr style="background:var(--surface2);"><th style="padding:5px 8px;text-align:left;">행</th><th style="padding:5px 8px;text-align:left;">결과</th></tr></thead>
-        <tbody>${_campXlsxRows.map(r => `<tr><td style="padding:4px 8px;color:var(--text3);">${r.rowNum}</td><td style="padding:4px 8px;color:${r.valid ? 'var(--green)' : 'var(--red)'};">${r.valid ? (r.isFuture ? '정상 · 미래 발송 → 부킹확정으로 등록' + (r.perfIgnored ? ' (입력한 성과값은 저장 안 함)' : '') : '정상') : _escHtml(r.errors.join(', '))}</td></tr>`).join('')}</tbody>
+        <tbody>${_campXlsxRows.map(r => `<tr><td style="padding:4px 8px;color:var(--text3);">${r.rowNum}</td><td style="padding:4px 8px;color:${r.valid ? 'var(--green)' : 'var(--red)'};">${r.valid ? (r.isFuture ? '정상 · 미래 발송 → 부킹확정으로 등록' + (r.perfIgnored ? ' (입력한 성과값은 저장 안 함)' : '') + (r.amtAuto ? ' · 빈 금액은 단가×수량 자동계산' : '') : (r.perfPending ? '정상 · 실발송 미입력 → 성과입력대기로 등록' : '정상')) : _escHtml(r.errors.join(', '))}</td></tr>`).join('')}</tbody>
       </table>
     </div>` : '';
   const newSellerBrandRows = validRows.filter(r => r.isNewSeller || r.isNewBrand);
@@ -7263,6 +7286,11 @@ async function campXlsxImport() {
       const id = _campNewId();
       const doc = Object.assign({}, r.doc, { id, regDate });
       await _fbSaveCampaign(doc);
+      _log(id, 'register', null, null, null); // 수정 이력: 등록(일반 등록과 같게)
+      // 특기사항은 캠페인 칸이 아니라 이 캠페인의 '특기사항' 일지로(일반 등록과 같게, 2026-10-28 방식)
+      if (r.note && typeof _plUpsertCampaignNote === 'function') {
+        try { await _plUpsertCampaignNote(id, r.note, doc); } catch (err) { console.error('[캠페인 일괄등록] 특기사항 일지 저장 실패', id, err); }
+      }
       successCnt++;
     }
     toast(`✓ 캠페인 ${successCnt}건을 일괄등록했습니다`, 'ok');
