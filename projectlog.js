@@ -222,7 +222,9 @@ function _plRecentCutoff() {
   d.setMonth(d.getMonth() - PL_RECENT_MONTHS);
   return d.toISOString().slice(0, 10);
 }
+let _plLogsLoadMarked = false; // 처음 불러오는 중 표시용(script.js _loadStart)
 function _plApplySnapshot(snap) {
+  if (window._loadDone) window._loadDone('projectLogs');
   if (typeof _fbMarkSynced === 'function') _fbMarkSynced('projectLogs', snap);
   if (typeof _fbMetaOnly === 'function' && _fbMetaOnly(snap)) return; // 데이터 변화 없는 메타데이터 알림
   snap.docChanges().forEach(ch => {
@@ -261,6 +263,7 @@ function _plRebuildLogs() {
 function _plWatchLogs() {
   if (_plWatchStarted || !window._db) return;
   _plWatchStarted = true;
+  if (window._loadStart && !_plLogsLoadMarked) { _plLogsLoadMarked = true; window._loadStart('projectLogs'); }
   try {
     _plDb('projectLogs').where('logDate', '>=', _plRecentCutoff())
       .onSnapshot(typeof _FB_META !== 'undefined' ? _FB_META : {}, _plApplySnapshot, err => console.error('[projectlog] 구독 오류', err));

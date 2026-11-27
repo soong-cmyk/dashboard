@@ -14253,6 +14253,7 @@ function _fbIdGuard(keys) {
 }
 
 function _campApplySnapshot(snap) {
+  _loadDone('campaigns'); // 첫 데이터(캐시든 서버든) 도착
   _fbMarkSynced('campaigns', snap);
   if (_fbMetaOnly(snap)) return;
   snap.docChanges().forEach(ch => {
@@ -14800,10 +14801,11 @@ function _taxEnsureLoaded() {
   if (!window._db) return Promise.resolve();
   if (_taxLoadStarted) return _taxLoadedP;
   _taxLoadStarted = true;
+  _loadStart('tax');
   const col = window._db.collection('taxInvoices');
   const fail = e => console.error('[FB] 세금계산서 구독 실패:', e);
   let gotWin = false, gotNoMonth = false;
-  const done = () => { if (gotWin && gotNoMonth && !_taxLoaded) { _taxLoaded = true; _taxLoadedResolve(); } };
+  const done = () => { if (gotWin && gotNoMonth && !_taxLoaded) { _taxLoaded = true; _taxLoadedResolve(); _loadDone('tax'); } };
   col.where('monthKey', '>=', _taxWindowKey()).onSnapshot(_FB_META, snap => {
     _fbMarkSynced('taxInvoices', snap);
     _taxApplySnap('win', snap); gotWin = true; done();
@@ -14820,10 +14822,11 @@ function _taxEnsureFull() {
   _taxEnsureLoaded();
   if (_taxFullStarted) return _taxFullP;
   _taxFullStarted = true;
+  _loadStart('taxFull');
   window._db.collection('taxInvoices').onSnapshot(_FB_META, snap => {
     _taxApplySnap('full', snap);
-    if (!snap.metadata.fromCache) _taxFullResolve();
-  }, e => { console.error('[FB] 세금계산서 전체 구독 실패:', e); _taxFullResolve(); });
+    if (!snap.metadata.fromCache) { _taxFullResolve(); _loadDone('taxFull'); }
+  }, e => { console.error('[FB] 세금계산서 전체 구독 실패:', e); _taxFullResolve(); _loadDone('taxFull'); });
   return _taxFullP;
 }
 
@@ -14836,11 +14839,59 @@ _renderCalLegend();
 // 예전엔 페이지를 열자마자(로그인 화면에서도) 전부 구독했는데, 규칙을 '로그인한 직원만'으로 잠그면
 // 출입증 없이 건 구독은 거부되고 되살아나지 않는다. 그래서 세션이 있으면 저장된 출입증 확인 후,
 // 없으면 login()에서 시작한다. 다른 파일(projectlog.js 등)의 상시 구독은 _fbWhenDataStart로 줄을 세운다.
+// ── 처음 불러오는 중 표시 (2026-11-27) ──
+// 새로고침 직후엔 데이터가 오기 전에 화면이 먼저 그려져 '데이터가 없습니다'가 잠깐(또는 한참) 보였다.
+// _loadStart/_loadDone으로 불러오는 중인 것을 세고, 하나라도 남아 있으면
+//  ① 화면 위쪽 가운데 '데이터를 불러오는 중…' 알약 표시
+//  ② 그동안 화면에 그려지는 빈 결과 문구('…가 없습니다', '데이터 없음' 등)를 '불러오는 중…'으로 바꿔 보여줌
+//     (데이터가 도착하면 각 화면이 다시 그려지면서 진짜 결과로 바뀜)
+const _dataLoading = new Set();
+const _EMPTY_RE = /^(해당 조건의 )?(데이터가 없습니다|데이터 없음|캠페인이 없습니다|세금계산서가 없습니다|조건에 맞는 (일지|캠페인)가 없습니다|기록이 없습니다|대상 캠페인이 없습니다|정산 완료된 캠페인이 없습니다|CTR 데이터가 없습니다|검색 결과가 없습니다|발송 시각이 있는 CTR 데이터가 없습니다|해당 조건의 캠페인이 없습니다)\.?$/;
+const _LOADING_HTML = '<span class="data-loading-inline"><span class="btn-spin" style="border-color:var(--border2);border-top-color:var(--accent);"></span>불러오는 중…</span>';
+let _loadObserver = null;
+function _loadPill() {
+  let el = document.getElementById('data-loading-pill');
+  if (!el) { el = document.createElement('div'); el.id = 'data-loading-pill'; el.innerHTML = '<span class="btn-spin" style="border-color:rgba(255,255,255,.4);border-top-color:#fff;"></span>데이터를 불러오는 중…'; document.body.appendChild(el); }
+  return el;
+}
+function _loadSwapEmpty(root) {
+  if (!_dataLoading.size || !root || !root.querySelectorAll) return;
+  const cand = [root, ...root.querySelectorAll('td,div,p,span')];
+  for (const el of cand) {
+    if (el.children && el.children.length) continue;           // 글자만 든 칸만
+    if (el.closest && el.closest('.toast,#toast,.modal-overlay')) continue;
+    const t = (el.textContent || '').trim();
+    if (t.length > 40 || !_EMPTY_RE.test(t)) continue;
+    el.setAttribute('data-loading-ph', '1');
+    el.innerHTML = _LOADING_HTML;
+  }
+}
+function _loadStart(key) {
+  _dataLoading.add(key);
+  setTimeout(() => _loadDone(key), 30000); // 오류 등으로 끝 신호가 안 와도 30초 뒤엔 표시를 거둠
+  if (!document.body) return;
+  _loadPill().classList.add('show');
+  if (!_loadObserver && typeof MutationObserver !== 'undefined') {
+    _loadObserver = new MutationObserver(muts => { for (const m of muts) m.addedNodes.forEach(n => { if (n.nodeType === 1) _loadSwapEmpty(n); else if (n.parentElement) _loadSwapEmpty(n.parentElement); }); });
+    _loadObserver.observe(document.body, { childList: true, subtree: true });
+  }
+  _loadSwapEmpty(document.querySelector('.content') || document.body);
+}
+function _loadDone(key) {
+  if (!_dataLoading.delete(key)) return;
+  if (_dataLoading.size) return;
+  document.getElementById('data-loading-pill')?.classList.remove('show');
+  if (_loadObserver) { _loadObserver.disconnect(); _loadObserver = null; }
+  // 남아 있는 '불러오는 중…' 자리 — 화면이 다시 안 그려졌다면 원래 빈 결과 문구로 되돌림
+  document.querySelectorAll('[data-loading-ph]').forEach(el => { el.removeAttribute('data-loading-ph'); el.textContent = '데이터가 없습니다.'; });
+}
+window._loadStart = _loadStart; window._loadDone = _loadDone;
 let _fbDataStarted = false;
 const _fbDataQueue = [];
 function _fbStartData() {
   if (_fbDataStarted) return;
   _fbDataStarted = true;
+  _loadStart('campaigns');
   _fbWatchCampaignYears();
   _fbWatchCampaigns();
   _fbWatchPipeline();
