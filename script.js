@@ -12901,7 +12901,7 @@ function taxGenRenderList() {
       <td>${_escHtml(c.product||'—')}</td>
       <td style="font-weight:600;">${_escHtml(_cName(c))}</td>
       <td style="text-align:center;" onclick="event.stopPropagation()">${typeSelect}</td>
-      <td class="td-r">${supply ? supply.toLocaleString() : '—'}</td>
+      <td class="td-r tax-gen-supply-cell">${supply ? supply.toLocaleString() : '—'}</td>
       <td>${_escHtml(c.ops||'—')}</td>
     </tr>`;
   }).join('');
@@ -12946,14 +12946,31 @@ function taxGenBulkType(type) {
 }
 
 function taxGenUpdateTotal() {
-  let total = 0;
+  let total = 0, missing = 0;
   const checked = document.querySelectorAll('.tax-gen-chk:checked');
+  // 발행구분을 고르면 그 행 공급가액을 그 구분의 자동 기준(_taxAutoSupply)으로 다시 보여줌(2026-11-27)
+  document.querySelectorAll('.tax-gen-type').forEach(sel => {
+    const tr = sel.closest('tr'), cell = tr?.querySelector('.tax-gen-supply-cell');
+    const c = DATA.find(x => x.id === sel.dataset.id);
+    if (!c || !cell) return;
+    const a = sel.value ? _taxAutoSupply(c, sel.value) : { amt: _stlAmt(c).amt || 0, basis: '' };
+    cell.innerHTML = (a.amt ? a.amt.toLocaleString() : '—') + (a.basis ? `<div style="font-size:10.5px;color:var(--text3);white-space:nowrap;">${_escHtml(a.basis)}</div>` : '');
+  });
   checked.forEach(chk => {
     const typeEl = chk.closest('tr')?.querySelector('.tax-gen-type');
-    if (typeEl && typeEl.value) total += Number(chk.dataset.supply) || 0;
+    const c = DATA.find(x => x.id === chk.dataset.id);
+    if (typeEl && typeEl.value && c) total += _taxAutoSupply(c, typeEl.value).amt || 0;
+    else missing++;
   });
   const el = document.getElementById('tax-gen-total');
   if (el) el.innerHTML = `선택 <b>${checked.length}</b>건 · 합계 <b>${total ? total.toLocaleString() : '0'}</b>원`;
+  // '다음'은 1건 이상 고르고, 고른 행 모두 발행구분을 정했을 때만(2026-11-27 요청)
+  const nextBtn = document.getElementById('tax-gen-next-btn');
+  if (nextBtn) {
+    const ok = checked.length > 0 && missing === 0;
+    nextBtn.disabled = !ok;
+    nextBtn.title = ok ? '' : (!checked.length ? '캠페인을 1개 이상 선택해 주세요' : `발행구분을 고르지 않은 캠페인이 ${missing}건 있어요`);
+  }
 }
 
 function taxGenNext() {
