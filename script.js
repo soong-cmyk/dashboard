@@ -9028,8 +9028,15 @@ async function saveSeller() {
 
 // 매출처명을 참조하는 데이터 집계 — 참조가 남아 있으면 삭제를 막는다.
 // 캠페인·일지 등은 매출처를 이름 문자열로 들고 있어서, 원본이 사라지면 카테고리 조회·대행료율 자동입력이 어긋난다.
-function _sellerRefs(name) {
-  const camps = DATA.filter(c => c.status !== '삭제' && (c.seller === name || c.adv === name));
+// 캠페인은 DATA가 최근 기간만 들고 있어 옛 캠페인을 놓치므로 서버에서 매출처명으로 직접 센다(2026-11-27).
+// seller/adv 혼용(예전 캠페인은 adv만 있음)이라 둘 다 조회. 조회 실패는 throw — 호출 쪽에서 삭제를 멈춘다.
+async function _sellerRefs(name) {
+  const byId = new Map();
+  for (const f of ['seller', 'adv']) {
+    const snap = await window._db.collection('campaigns').where(f, '==', name).get();
+    snap.forEach(d => { const c = d.data(); if (c.status !== '삭제') byId.set(d.id, c); });
+  }
+  const camps = [...byId.values()];
   const refs = [
     { label: '캠페인',       count: camps.length },
     { label: '세금계산서',   count: TAX_DATA.filter(t => t.taxType !== 'media' && t.company === name).length },
@@ -9044,7 +9051,9 @@ async function deleteSellerItem() {
   if (sellerEditIdx == null) return;
   const name = SELLER_DATA[sellerEditIdx]?.company;
   await _taxEnsureFull(); // 연결된 세금계산서 수를 세려면 전부 필요
-  const { refs, camps } = _sellerRefs(name);
+  let refs, camps;
+  try { ({ refs, camps } = await _sellerRefs(name)); }
+  catch (e) { console.error('[FB] 매출처 참조 확인 실패:', e); toast('⚠ 연결된 캠페인을 확인하지 못해 삭제를 멈췄어요. 잠시 후 다시 시도해주세요', 'warn'); return; }
   if (refs.length) {
     const summary = refs.map(r => `${r.label} ${r.count}건`).join(', ');
     const recent = [...camps].sort((a, b) => (b.date || '').localeCompare(a.date || '')).slice(0, 3)
