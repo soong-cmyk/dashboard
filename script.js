@@ -514,6 +514,8 @@ async function login() {
       document.querySelector('.topbar').style.display = 'none';
       return;
     }
+    // 숨은 화면(#report-3bonbu 등) — 로그인 후 그 화면으로
+    if (!id && document.getElementById('screen-' + afterHash)) { goScreen(afterHash); return; }
   }
   goScreen('dashboard');
   } finally {
@@ -9433,7 +9435,7 @@ let _campFullyWatching = false;
     // 비로그인 상태에서 detail/pljump/taxjump URL 접근 시 → 로그인 후 복원을 위해 저장
     // (Slack "바로가기" 링크를 로그아웃 상태에서 클릭한 경우도 이 경로를 탄다)
     const h = location.hash.slice(1);
-    if (h.startsWith('detail/') || h.startsWith('pljump/') || h.startsWith('taxjump/')) sessionStorage.setItem('_afterLoginHash', h);
+    if (h.startsWith('detail/') || h.startsWith('pljump/') || h.startsWith('taxjump/') || h === 'report-3bonbu') sessionStorage.setItem('_afterLoginHash', h); // 숨은 리포트도 로그인 후 그대로 열리게(2026-11-27)
     goScreen('login', true);
     return;
   }
@@ -15035,7 +15037,7 @@ window._fbWhenDataStart = fn => { if (_fbDataStarted) fn(); else _fbDataQueue.pu
   if (window._fbAuth && fbUser !== 'timeout' && (!fbUser || fbUser.uid !== currentUser.id)) {
     // 출입증 없는 예전 세션(이 코드 배포 전 로그인) 또는 다른 사람 출입증 → 한 번 다시 로그인
     const h = location.hash.slice(1);
-    if (h.startsWith('detail/') || h.startsWith('pljump/') || h.startsWith('taxjump/')) sessionStorage.setItem('_afterLoginHash', h);
+    if (h.startsWith('detail/') || h.startsWith('pljump/') || h.startsWith('taxjump/') || h === 'report-3bonbu') sessionStorage.setItem('_afterLoginHash', h); // 숨은 리포트도 로그인 후 그대로 열리게(2026-11-27)
     localStorage.removeItem('cu');
     localStorage.removeItem('_loginAt');
     if (fbUser) await window._fbAuth.signOut().catch(() => {});
