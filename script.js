@@ -3116,7 +3116,8 @@ function campOpenWithFilter(f) {
   };
   setSel('fCat',  f.cat,  '카테고리');
   setSel('fProd', f.prod, '상품');
-  ['fMgr', 'fOrg'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+  setSel('fOrg', f.org, '본부/팀');
+  setSel('fMgr', f.mgr, '담당자');
   const q = document.getElementById('fQ'); if (q) q.value = '';
   const setCombo = (id, v) => {
     const h = document.getElementById(id), t = document.getElementById(id + '_text');
@@ -16571,6 +16572,11 @@ function initPerfScreen() {
     const medias = [...new Set(DATA.filter(c => c.status !== '삭제').map(c => c.media).filter(Boolean))].sort();
     medias.forEach(v => { const o = document.createElement('option'); o.value = v; o.textContent = v; mediaSel.appendChild(o); });
   }
+  const orgSel = document.getElementById('perf-f-org');
+  if (orgSel) { orgSel.innerHTML = '<option value="">본부/팀 전체</option>' + _buildOrgSelectHTML(); orgSel.value = ''; }
+  const ownSel = document.getElementById('perf-f-owner');
+  if (ownSel) ownSel.value = '';
+  _perfFillOwnerSel();
   const advSel = document.getElementById('perf-h-adv-sel');
   if (advSel) {
     advSel.innerHTML = '<option value="">광고주 선택</option>';
@@ -16887,6 +16893,8 @@ function _perfSnapshotFilters(focus) {
     months: [...document.querySelectorAll('#perf-f-month-panel input[data-month]:checked')].map(b => b.dataset.month),
     cat:    document.getElementById('perf-f-cat')?.value   || '',
     media:  document.getElementById('perf-f-media')?.value || '',
+    org:    document.getElementById('perf-f-org')?.value   || '',
+    owner:  document.getElementById('perf-f-owner')?.value || '',
     mpProd: _perfMPProd, mrGroup: _perfMRGroup, mrCat: _perfMRCat,
     focus:  focus || null,   // { tab, name } — 돌아왔을 때 다시 펼칠 행
   };
@@ -16913,6 +16921,9 @@ function _perfApplyFilters(pf) {
   const setSel = (id, v) => { const el = document.getElementById(id); if (!el) return; el.value = v || ''; if (v && el.value !== v) el.value = ''; };
   setSel('perf-f-cat', pf.cat);
   setSel('perf-f-media', pf.media);
+  setSel('perf-f-org', pf.org);
+  _perfFillOwnerSel();
+  setSel('perf-f-owner', pf.owner);
   if (pf.mpProd  !== undefined) _perfMPProd  = pf.mpProd  || '';
   if (pf.mrGroup !== undefined) _perfMRGroup = pf.mrGroup || '문자';
   if (pf.mrCat   !== undefined) _perfMRCat   = pf.mrCat   || '';
@@ -16957,7 +16968,8 @@ function _perfDrillToCampaigns(f, focus, extraWarn) {
   } catch (e) {}
   const r = _perfDrillRange();
   const warn = [...r.warn, ...(extraWarn || [])];
-  warn.push(...campOpenWithFilter({ from: r.from, to: r.to, cat: f.cat ?? (document.getElementById('perf-f-cat')?.value || ''), media: f.media || '', adv: f.adv || '', prod: f.prod || '' }));
+  warn.push(...campOpenWithFilter({ from: r.from, to: r.to, cat: f.cat ?? (document.getElementById('perf-f-cat')?.value || ''), media: f.media || '', adv: f.adv || '', prod: f.prod || '',
+    org: document.getElementById('perf-f-org')?.value || '', mgr: document.getElementById('perf-f-owner')?.value || '' }));
   if (warn.length) toast(warn.join(' · '), 'warn');   // 토스트는 3초라 '조건을 다 못 건' 경우만 알림(항상 같은 안내는 버튼 툴팁에)
 }
 // 드릴다운 버튼(행 펼침 영역 맨 위)
@@ -17081,6 +17093,33 @@ function perfYearChange() {
 }
 
 // opts.includeAll: 집행시각 00:00·'실시간 발송'도 포함(광고주 히스토리 전용 — 시간대 탭은 0시 칸 쏠림 때문에 기본 제외)
+// 성과분석 본부/팀·담당자 필터(2026-11-27) — 담당자(c.ops)의 지금 소속(USERS) 기준. 모든 탭이 공통으로 씀
+function _perfOrgOwnerOk(c) {
+  const owner = document.getElementById('perf-f-owner')?.value || '';
+  if (owner && c.ops !== owner) return false;
+  const { bonbu, team } = _parseOrgFilter(document.getElementById('perf-f-org')?.value || '');
+  if (bonbu || team) {
+    const u = USERS.find(x => x.name === c.ops);
+    if (bonbu && (!u || u.bonbu !== bonbu)) return false;
+    if (team && (!u || u.dept !== team)) return false;
+  }
+  return true;
+}
+// 담당자 목록 — 본부/팀을 고르면 그 소속 사람만(캠페인에 담당자로 나온 사람 기준)
+function _perfFillOwnerSel() {
+  const sel = document.getElementById('perf-f-owner');
+  if (!sel) return;
+  const cur = sel.value;
+  const { bonbu, team } = _parseOrgFilter(document.getElementById('perf-f-org')?.value || '');
+  const names = [...new Set(DATA.filter(c => c.status !== '삭제' && c.ops).map(c => c.ops))].filter(n => {
+    if (!bonbu && !team) return true;
+    const u = USERS.find(x => x.name === n);
+    return u && (!bonbu || u.bonbu === bonbu) && (!team || u.dept === team);
+  }).sort((x, y) => x.localeCompare(y, 'ko'));
+  sel.innerHTML = '<option value="">담당자 전체</option>' + names.map(n => `<option value="${_escHtml(n)}">${_escHtml(n)}</option>`).join('');
+  sel.value = names.includes(cur) ? cur : '';
+}
+function perfOrgChange() { _perfFillOwnerSel(); renderPerfCurrent(); }
 function _perfBaseData(opts) {
   const all           = !!(opts && opts.includeAll);
   const year          = document.getElementById('perf-f-year')?.value || '';
@@ -17095,6 +17134,7 @@ function _perfBaseData(opts) {
     if (checkedMonths.length && !checkedMonths.includes((c.date || '').slice(5, 7))) return false;
     if (cat   && _getCat(c) !== cat) return false;
     if (media && c.media !== media) return false;
+    if (!_perfOrgOwnerOk(c)) return false;
     return true;
   });
 }
@@ -17210,6 +17250,7 @@ function renderPerfDataQA() {
     if (!d || d > today) return false;                                 // 발송일 지난 것만
     if (year && !(c.date || '').startsWith(year)) return false;
     if (checkedMonths.length && !checkedMonths.includes((c.date || '').slice(5, 7))) return false;
+    if (!_perfOrgOwnerOk(c)) return false;
     return true;
   });
   if (!pool.length) { container.innerHTML = `<div class="pf-seg" role="group" style="margin-bottom:12px;"><button type="button" aria-pressed="${!_isDb}" onclick="_perfQAMode='key';renderPerfDataQA()">실발송·노출 미입력</button><button type="button" aria-pressed="${_isDb}" onclick="_perfQAMode='db';renderPerfDataQA()">DB 미입력</button></div><div style="padding:48px;text-align:center;color:var(--text3);font-size:13px;">대상 캠페인이 없습니다.</div>`; return; }
@@ -17316,6 +17357,7 @@ function _perfProfitCatMediaOk(c) {
   const media = document.getElementById('perf-f-media')?.value || '';
   if (cat   && _getCat(c) !== cat) return false;
   if (media && c.media !== media)  return false;
+  if (!_perfOrgOwnerOk(c)) return false;
   return true;
 }
 function _perfProfitRows() {
@@ -17660,6 +17702,7 @@ function _perfMPCamps(ignoreProd) {
     if (checkedMonths.length && !checkedMonths.includes((c.date || '').slice(5, 7))) return false;
     if (cat   && _getCat(c) !== cat)  return false;
     if (media && c.media !== media)   return false;
+    if (!_perfOrgOwnerOk(c))          return false;
     if (!_perfMPProdMatch(c, prod))   return false;
     return true;
   });

@@ -2556,6 +2556,13 @@
           <select class="form-sel" id="perf-f-media" onchange="renderPerfCurrent()" style="width:130px;">
             <option value="">매체 전체</option>
           </select>
+          <!-- 본부/팀·담당자(2026-11-27) — 담당자(운영)의 지금 소속 기준, 캠페인 목록 본부팀 필터와 같은 방식 -->
+          <select class="form-sel" id="perf-f-org" onchange="perfOrgChange()" style="width:120px;">
+            <option value="">본부/팀 전체</option>
+          </select>
+          <select class="form-sel" id="perf-f-owner" onchange="renderPerfCurrent()" style="width:110px;">
+            <option value="">담당자 전체</option>
+          </select>
           <span id="perf-f-note" style="font-size:11px;font-weight:600;color:var(--text3);background:var(--surface2);border:1px solid var(--border);border-radius:4px;padding:3px 8px;white-space:nowrap;">MMS·LMS·PUSH·카톡MSG 기준</span>
         </div>
         <!-- 탭 -->
