@@ -6853,8 +6853,8 @@ function _xlsxDownload(rows, filename) {
 // 광고주(매출) → 매체(매입) → 손익 → 타겟·소재 → 특기사항. 금액/수수료 필드는 자동계산을
 // 거치지 않고 입력값을 그대로 저장하는 수동입력(Fixed) 필드라 "매출단가/수수료율" 같은
 // 참고용 입력값과 별도로 존재한다.
-// 맨 뒤 5개는 2차 성과입력(modal2nd)에 대응 — 이 템플릿으로 올리는 캠페인은 전부 이미 종료된
-// 과거 캠페인이라, 업로드 시 상태를 무조건 '성과입력완료'로 처리한다(시트에 상태 컬럼은 없음).
+// 맨 뒤 5개는 2차 성과입력(modal2nd)에 대응 — 지난 발송은 '성과입력완료'로 처리한다(시트에 상태 컬럼은 없음).
+// 발송일시가 지금보다 미래면 '부킹확정'으로 등록하고 성과값은 비워도 된다(2026-11-27).
 // 클릭률·DB등록률은 실발송수량/클릭수/DB등록수 입력값으로 라이브 수식 계산된다 —
 // script.js의 epCalcCTR()/epCalcDBR()와 동일한 공식(클릭수÷실발송×100, DB등록수÷클릭수×100).
 // 헤더 뒤 " *"가 붙은 컬럼은 필수 — 파싱은 헤더 텍스트가 아니라 CAMP_COL의 위치(인덱스)로 하므로
@@ -6866,7 +6866,7 @@ const CAMP_XLSX_HEADERS_BASIC = [
   '정산기준(매체) *', '매입단가(수동) *', '매입액(수동) *',
   '매출수익(수동) *', '대행료율(%)', '이익(수동) *',
   '타겟조건 *', '디타겟조건', '발송문구 *', '특기사항',
-  '실발송수량 *', '클릭수 *', 'DB등록수', '클릭률(%) 자동계산', 'DB등록률(%) 자동계산',
+  '실발송수량 *(지난 발송만)', '클릭수 *(지난 발송만)', 'DB등록수', '클릭률(%) 자동계산', 'DB등록률(%) 자동계산',
 ];
 function campXlsxDownloadTemplate() {
   if (typeof XLSX === 'undefined') { toast('엑셀 라이브러리 로드 실패. 인터넷 연결을 확인해주세요.', 'err'); return; }
@@ -6922,6 +6922,7 @@ function campXlsxDownloadTemplate() {
     ['상품(기본형)', 'MMS, LMS, 실시간 발송, PUSH, 카톡MSG'],
     ['서비스적용(광고주/매체)', 'Y, N'],
     ['정산기준(광고주/매체)', '실발송, 예약'],
+    ['발송일시가 지금보다 미래', '부킹확정으로 등록 — 실발송수량·클릭수·DB등록수는 비워도 됨(입력해도 저장 안 함, 발송 후 성과입력에서 입력)'],
     ['카테고리', _categoryNames().join(', ') + ' 중 하나 — 매출처·브랜드가 아래 목록에 없는 신규 건일 때만 필수'],
     [],
   ];
@@ -6973,8 +6974,7 @@ const CAMP_COL = {
 };
 
 // 등록 모달(submitReg)의 기본형 저장 로직과 동일한 필드 매핑 — 자동계산 없이 금액은 입력값을
-// 그대로 Fixed 필드에 저장하고(수기입력), 성과 데이터가 있는 캠페인이라 상태는 무조건
-// '성과입력완료'로 고정한다. row는 헤더를 제외한 원시 배열(한 행)이다.
+// 그대로 Fixed 필드에 저장하고(수기입력), 상태는 지난 발송이면 '성과입력완료', 미래 발송이면 '부킹확정'. row는 헤더를 제외한 원시 배열(한 행)이다.
 // 중복 판정 기준: 발송일시+매체사+매출처+브랜드+상품+담당자+타겟이 전부 같으면 같은 캠페인으로
 // 본다(같은 파일을 실수로 두 번 올리는 상황을 잡는 게 목적). 타겟까지 넣은 이유는, 나머지가 전부
 // 같아도 타겟 조건이 다르면 같은 날 같은 매체로 세그먼트만 나눠 보낸 별개 캠페인일 수 있어서다.
@@ -7097,11 +7097,21 @@ function campXlsxValidateRow(row, rowNum) {
   const note = String(cell('note') || '').trim();
   const adpromo = String(cell('adpromo') || '').trim();
 
-  const actual = _campXlsxNum(cell('actual'));
-  if (actual == null || actual < 0) errors.push('실발송수량은 0 이상의 숫자여야 함(이 템플릿은 전부 성과입력완료로 처리되므로 필수)');
-  const clicks = _campXlsxNum(cell('clicks'));
-  if (clicks == null || clicks < 0) errors.push('클릭수는 0 이상의 숫자여야 함');
-  const db = _campXlsxNum(cell('db')); // 없을 수 있음(문자 발송만 하고 DB 수집은 안 하는 캠페인)
+  // 발송일시가 지금보다 미래면 아직 안 보낸 예약 건 — 부킹확정으로 등록하고 성과값은 받지 않는다(2026-11-27)
+  const _now = new Date(), _p2 = n => String(n).padStart(2, '0');
+  const _nowStr = `${_now.getFullYear()}-${_p2(_now.getMonth() + 1)}-${_p2(_now.getDate())} ${_p2(_now.getHours())}:${_p2(_now.getMinutes())}`;
+  const isFuture = !!dateVal && dateVal > _nowStr;
+  let actual = _campXlsxNum(cell('actual'));
+  let clicks = _campXlsxNum(cell('clicks'));
+  let db = _campXlsxNum(cell('db')); // 없을 수 있음(문자 발송만 하고 DB 수집은 안 하는 캠페인)
+  let perfIgnored = false;
+  if (isFuture) {
+    perfIgnored = actual != null || clicks != null || db != null;
+    actual = null; clicks = null; db = null;
+  } else {
+    if (actual == null || actual < 0) errors.push('실발송수량은 0 이상의 숫자여야 함(지난 발송은 성과입력완료로 처리되므로 필수)');
+    if (clicks == null || clicks < 0) errors.push('클릭수는 0 이상의 숫자여야 함');
+  }
   // 클릭률·DB등록률은 시트의 수식값을 믿지 않고 여기서 다시 계산한다(엑셀이 재계산을 안 돌렸을 수 있어서),
   // epCalcCTR()/epCalcDBR()과 동일한 공식.
   const ctr = (actual != null && actual > 0 && clicks != null) ? Math.round((clicks / actual) * 100 * 100) / 100 : null;
@@ -7112,7 +7122,7 @@ function campXlsxValidateRow(row, rowNum) {
     promo: adpromo, cat: brandCat,
     date: dateVal, media: mediaName, product,
     clicks, ctr, dbr,
-    status: '성과입력완료', testOk: true, sent: true,
+    status: isFuture ? '부킹확정' : '성과입력완료', testOk: !isFuture, sent: !isFuture,
     regUser: currentUser ? currentUser.id : '',
     seller: sellerName, adv: sellerName,
     content: brandName || null,
@@ -7132,7 +7142,7 @@ function campXlsxValidateRow(row, rowNum) {
     actual, db,
   };
 
-  return { rowNum, valid: errors.length === 0, errors, doc, isNewSeller, isNewBrand, sellerName, brandName, brandCat, isNewMedia, mediaName, dupKey };
+  return { rowNum, valid: errors.length === 0, errors, doc, isNewSeller, isNewBrand, sellerName, brandName, brandCat, isNewMedia, mediaName, dupKey, isFuture, perfIgnored };
 }
 
 function campXlsxFileSelect(input) {
@@ -7185,7 +7195,7 @@ function campXlsxRenderPreview() {
     <div style="max-height:240px;overflow-y:auto;border:1px solid var(--border);border-radius:6px;margin-top:8px;">
       <table style="width:100%;font-size:12px;">
         <thead><tr style="background:var(--surface2);"><th style="padding:5px 8px;text-align:left;">행</th><th style="padding:5px 8px;text-align:left;">결과</th></tr></thead>
-        <tbody>${_campXlsxRows.map(r => `<tr><td style="padding:4px 8px;color:var(--text3);">${r.rowNum}</td><td style="padding:4px 8px;color:${r.valid ? 'var(--green)' : 'var(--red)'};">${r.valid ? '정상' : _escHtml(r.errors.join(', '))}</td></tr>`).join('')}</tbody>
+        <tbody>${_campXlsxRows.map(r => `<tr><td style="padding:4px 8px;color:var(--text3);">${r.rowNum}</td><td style="padding:4px 8px;color:${r.valid ? 'var(--green)' : 'var(--red)'};">${r.valid ? (r.isFuture ? '정상 · 미래 발송 → 부킹확정으로 등록' + (r.perfIgnored ? ' (입력한 성과값은 저장 안 함)' : '') : '정상') : _escHtml(r.errors.join(', '))}</td></tr>`).join('')}</tbody>
       </table>
     </div>` : '';
   const newSellerBrandRows = validRows.filter(r => r.isNewSeller || r.isNewBrand);
