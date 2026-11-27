@@ -6325,7 +6325,7 @@ function _showDataLoading(containerEl) {
   containerEl.classList.add('data-loading-blur');
   const ov = document.createElement('div');
   ov.className = 'data-loading-overlay';
-  ov.innerHTML = '<div class="data-loading-spinner"></div>';
+  ov.innerHTML = '<div class="data-loading-label"><span class="btn-spin" style="border-color:rgba(255,255,255,.4);border-top-color:#fff;"></span>데이터를 불러오는 중…</div>';
   containerEl.appendChild(ov);
 }
 function _hideDataLoading(containerEl) {
@@ -14862,12 +14862,13 @@ function _loadSwapEmpty(root) {
     if (el.closest && el.closest('.toast,#toast,.modal-overlay')) continue;
     const t = (el.textContent || '').trim();
     if (t.length > 40 || !_EMPTY_RE.test(t)) continue;
-    el.setAttribute('data-loading-ph', '1');
+    el.setAttribute('data-loading-ph', t);
     el.innerHTML = _LOADING_HTML;
   }
 }
 function _loadStart(key) {
   _dataLoading.add(key);
+  clearTimeout(_loadFinishT);
   setTimeout(() => _loadDone(key), 30000); // 오류 등으로 끝 신호가 안 와도 30초 뒤엔 표시를 거둠
   if (!document.body) return;
   _loadPill().classList.add('show');
@@ -14880,14 +14881,20 @@ function _loadStart(key) {
   }
   _loadSwapEmpty(document.querySelector('.content') || document.body);
 }
+let _loadFinishT = null;
 function _loadDone(key) {
   if (!_dataLoading.delete(key)) return;
   if (_dataLoading.size) return;
+  clearTimeout(_loadFinishT);
+  _loadFinishT = setTimeout(_loadFinish, 600);
+}
+function _loadFinish() {
+  if (_dataLoading.size) return;   // 그 사이 다른 불러오기가 시작됨
   document.getElementById('data-loading-pill')?.classList.remove('show');
   document.querySelector('.content')?.classList.remove('data-loading-blur', 'data-loading-global');
   if (_loadObserver) { _loadObserver.disconnect(); _loadObserver = null; }
-  // 남아 있는 '불러오는 중…' 자리 — 화면이 다시 안 그려졌다면 원래 빈 결과 문구로 되돌림
-  document.querySelectorAll('[data-loading-ph]').forEach(el => { el.removeAttribute('data-loading-ph'); el.textContent = '데이터가 없습니다.'; });
+  // 그래도 다시 안 그려진 자리는 원래 문구로(진짜로 데이터가 없는 경우)
+  document.querySelectorAll('[data-loading-ph]').forEach(el => { const t = el.getAttribute('data-loading-ph'); el.removeAttribute('data-loading-ph'); el.textContent = t || '데이터가 없습니다.'; });
 }
 window._loadStart = _loadStart; window._loadDone = _loadDone;
 let _fbDataStarted = false;
@@ -15141,11 +15148,13 @@ const _KPI_QTR_MAP  = { Q1:['01','02','03'], Q2:['04','05','06'], Q3:['07','08',
 function _fbWatchKpiTargets(year) {
   if (_kpiUnsub) { _kpiUnsub(); _kpiUnsub = null; }
   if (!window._db) return;
+  _loadStart('kpi');
   _kpiUnsub = window._db.collection('settings').doc('kpi_targets_' + year)
     .onSnapshot(doc => {
       KPI_DATA = doc.exists ? doc.data() : {};
       if (document.getElementById('screen-kpi')?.classList.contains('active')) renderKpi();
-    }, e => console.error('[FB] KPI 구독 실패:', e));
+      _loadDone('kpi');
+    }, e => { console.error('[FB] KPI 구독 실패:', e); _loadDone('kpi'); });
 }
 
 function _kpiCanEdit() {
