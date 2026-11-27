@@ -1089,3 +1089,8 @@ td.grp-confirm{border-left:2px solid var(--orange-bg);}
 .data-loading-label{position:fixed;top:45%;left:calc(50% + 114px);transform:translate(-50%,-50%);z-index:60;background:var(--accent);color:#fff;font-size:14px;font-weight:700;padding:12px 22px;border-radius:999px;box-shadow:0 8px 24px rgba(59,91,219,.35);display:flex;align-items:center;white-space:nowrap;}
 @media (max-width:768px){.data-loading-label{left:50%;}}
 body:has(#data-loading-pill.show) #area-loading-pill{display:none !important;}
+/* 화면을 막지 않는 '업데이트 중' — 이미 보여 줄 데이터가 있을 때(2026-11-27) */
+#mini-loading-pill{position:fixed;top:calc(10px + env(safe-area-inset-top,0px));right:16px;z-index:3400;display:flex;align-items:center;gap:6px;background:var(--surface,#fff);color:var(--text2);border:1px solid var(--border);border-radius:999px;padding:4px 10px 4px 8px;font-size:11.5px;font-weight:600;box-shadow:0 2px 8px rgba(0,0,0,.08);opacity:0;pointer-events:none;transition:opacity .15s;}
+#mini-loading-pill.show{opacity:1;}
+#mini-loading-pill .btn-spin{width:11px;height:11px;border-width:2px;border-color:var(--border2);border-top-color:var(--accent);margin:0;}
+body:has(#data-loading-pill.show) #mini-loading-pill{opacity:0;}

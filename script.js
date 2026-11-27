@@ -2364,6 +2364,7 @@ function goScreen(name, skipPush) {
   if (name === 'usage')  { usageSwitchTab('menu'); }
   if (name === 'tax' || name === 'settlement') _taxEnsureLoaded(); // 세금계산서는 쓰는 화면에서만 불러옴(읽기 절감)
   if (name === 'aiquery' && typeof _aiqRenderScreen === 'function') { _aiqRenderScreen(); }
+  _loadApply();
   if (name === 'payment') {
     const yEl = document.getElementById('pay-year');
     const mEl = document.getElementById('pay-month');
@@ -6347,13 +6348,15 @@ function _hideDataLoading(containerEl) {
   containerEl.querySelector(':scope > .data-loading-overlay')?.remove();
 }
 // 새 구독을 걸 때 로딩 UI를 씌우고, 첫 스냅샷이 도착하면(그 구독이 요청한 데이터가 실제로 들어온 시점) 벗긴다.
-function _campSubscribeWithLoading(query, containerId) {
-  const el = containerId ? document.getElementById(containerId) : null;
+// soft=true: 화면에 이미 보여 줄 데이터가 있음 → 흐림 없이 오른쪽 위 '업데이트 중'만(2026-11-27)
+function _campSubscribeWithLoading(query, containerId, soft) {
+  const el = !soft && containerId ? document.getElementById(containerId) : null;
   if (el) _showDataLoading(el);
+  if (soft) { _miniN++; _loadApply(); }
   let first = true;
   query.onSnapshot(snap => {
     _campApplySnapshot(snap);
-    if (first) { first = false; if (el) _hideDataLoading(el); }
+    if (first) { first = false; if (el) _hideDataLoading(el); if (soft) { _miniN = Math.max(0, _miniN - 1); _loadApply(); } }
   }, e => {
     console.error('[FB] 캠페인 추가 구독 실패:', e);
     if (first) { first = false; if (el) _hideDataLoading(el); }
@@ -14381,9 +14384,10 @@ function _campEnsureYearLoaded(year, containerId) {
   if (!year || _campFullyWatching || _campWatchedYears.has(year) || !window._db) return;
   _campWatchedYears.add(year);
   if (`${year}-01-01` >= _campRecentCutoff()) return; // 이미 기본(최근) 구독 범위 안 — 중복 구독 불필요
+  const _have = DATA.some(c => (c.date || '').startsWith(year + '-'));
   _campSubscribeWithLoading(
     window._db.collection('campaigns').where('date', '>=', `${year}-01-01`).where('date', '<', `${year + 1}-01-01`),
-    containerId
+    containerId, _have
   );
 }
 // 광고주 상세(report.js)는 그 회사의 전체 이력이 필요 — seller/adv 필드가 혼용돼있어(예전 캠페인은
@@ -14398,7 +14402,7 @@ function _campEnsureCompanyLoaded(company, containerId) {
 function _campEnsureFullyLoaded(containerId) {
   if (_campFullyWatching || !window._db) return;
   _campFullyWatching = true;
-  _campSubscribeWithLoading(window._db.collection('campaigns'), containerId);
+  _campSubscribeWithLoading(window._db.collection('campaigns'), containerId, DATA.length > 0); // 최근 데이터가 있으면 목록 먼저, 예전 연도는 뒤에서
 }
 
 // ── 매출처 Firebase CRUD ──
@@ -14927,36 +14931,62 @@ function _loadSwapEmpty(root) {
     el.innerHTML = _LOADING_HTML;
   }
 }
+// 2026-11-27 속도 개선: 예전엔 무엇을 불러오든 본문 전체를 흐리게 막았다(메뉴마다 막혀 무겁게 느껴짐).
+// 이제는 '지금 화면이 그 데이터를 기다리는 경우'만 가운데 알약+흐림, 그 외엔 오른쪽 위 작은 '업데이트 중'만.
+// 키 → 그 데이터가 없으면 비어 보이는 화면들(null = 모든 화면: 첫 캠페인 데이터)
+const _LOAD_SCREENS = { campaigns: null, users: ['users', 'usage'], tax: ['tax', 'settlement'], taxFull: ['tax', 'settlement'], kpi: ['kpi'], projectLogs: ['projectlog', 'detail'] };
+function _loadActiveScreen() { return (document.querySelector('.screen.active')?.id || '').replace('screen-', ''); }
+function _loadBlocks(key, scr) {
+  if (key.startsWith('usage-')) return scr === 'usage';
+  const list = _LOAD_SCREENS[key];
+  return list === null || list === undefined || list.includes(scr);
+}
+let _miniN = 0; // 화면을 막지 않는 추가 불러오기(_campSubscribeWithLoading soft) 개수
+function _miniPill() {
+  let el = document.getElementById('mini-loading-pill');
+  if (!el) { el = document.createElement('div'); el.id = 'mini-loading-pill'; el.innerHTML = '<span class="btn-spin"></span>업데이트 중'; document.body.appendChild(el); }
+  return el;
+}
+function _loadUnblock() {
+  document.getElementById('data-loading-pill')?.classList.remove('show');
+  document.querySelector('.content')?.classList.remove('data-loading-blur', 'data-loading-global');
+  if (_loadObserver) { _loadObserver.disconnect(); _loadObserver = null; }
+  // 다시 안 그려진 빈 자리는 원래 문구로(진짜로 데이터가 없는 경우)
+  document.querySelectorAll('[data-loading-ph]').forEach(el => { const t = el.getAttribute('data-loading-ph'); el.removeAttribute('data-loading-ph'); el.textContent = t || '데이터가 없습니다.'; });
+}
+// 지금 상태로 표시를 맞춤 — 시작·끝·화면 이동 때 호출
+function _loadApply() {
+  if (!document.body) return;
+  const scr = _loadActiveScreen();
+  const blocking = [..._dataLoading].some(k => _loadBlocks(k, scr));
+  if (blocking) {
+    _loadPill().classList.add('show');
+    const _ct = document.querySelector('.content');
+    if (_ct) _ct.classList.add('data-loading-blur', 'data-loading-global');
+    if (!_loadObserver && typeof MutationObserver !== 'undefined') {
+      _loadObserver = new MutationObserver(muts => { for (const m of muts) m.addedNodes.forEach(n => { if (n.nodeType === 1) _loadSwapEmpty(n); else if (n.parentElement) _loadSwapEmpty(n.parentElement); }); });
+      _loadObserver.observe(document.body, { childList: true, subtree: true });
+    }
+    _loadSwapEmpty(document.querySelector('.content') || document.body);
+  } else {
+    _loadUnblock();
+  }
+  _miniPill().classList.toggle('show', !blocking && (_dataLoading.size > 0 || _miniN > 0));
+}
 function _loadStart(key) {
   _dataLoading.add(key);
   clearTimeout(_loadFinishT);
   setTimeout(() => _loadDone(key), 30000); // 오류 등으로 끝 신호가 안 와도 30초 뒤엔 표시를 거둠
-  if (!document.body) return;
-  _loadPill().classList.add('show');
-  // 본문을 흐리게 + 가운데 알약(위쪽 끝에 두니 눈에 안 띈다는 의견, 2026-11-27)
-  const _ct = document.querySelector('.content');
-  if (_ct) _ct.classList.add('data-loading-blur', 'data-loading-global');
-  if (!_loadObserver && typeof MutationObserver !== 'undefined') {
-    _loadObserver = new MutationObserver(muts => { for (const m of muts) m.addedNodes.forEach(n => { if (n.nodeType === 1) _loadSwapEmpty(n); else if (n.parentElement) _loadSwapEmpty(n.parentElement); }); });
-    _loadObserver.observe(document.body, { childList: true, subtree: true });
-  }
-  _loadSwapEmpty(document.querySelector('.content') || document.body);
+  _loadApply();
 }
 let _loadFinishT = null;
 function _loadDone(key) {
   if (!_dataLoading.delete(key)) return;
-  if (_dataLoading.size) return;
   clearTimeout(_loadFinishT);
-  _loadFinishT = setTimeout(_loadFinish, 600);
+  // 데이터 도착 직후 화면이 다시 그려질 틈(두 프레임)만 주고 바로 거둠 — 예전 0.6초 대기 없앰
+  _loadFinishT = setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(_loadApply)), 0);
 }
-function _loadFinish() {
-  if (_dataLoading.size) return;   // 그 사이 다른 불러오기가 시작됨
-  document.getElementById('data-loading-pill')?.classList.remove('show');
-  document.querySelector('.content')?.classList.remove('data-loading-blur', 'data-loading-global');
-  if (_loadObserver) { _loadObserver.disconnect(); _loadObserver = null; }
-  // 그래도 다시 안 그려진 자리는 원래 문구로(진짜로 데이터가 없는 경우)
-  document.querySelectorAll('[data-loading-ph]').forEach(el => { const t = el.getAttribute('data-loading-ph'); el.removeAttribute('data-loading-ph'); el.textContent = t || '데이터가 없습니다.'; });
-}
+function _loadFinish() { _loadApply(); }
 window._loadStart = _loadStart; window._loadDone = _loadDone;
 let _fbDataStarted = false;
 const _fbDataQueue = [];
@@ -16902,11 +16932,10 @@ function perfSwitchTab(tab, fromPop, initial) {
     const _el = document.getElementById('perf-view-history');
     if (_el) {
       _showDataLoading(_el);
-      const _t0 = performance.now();
-      // 더블 rAF로 흐림 프레임이 실제로 한 번 그려진 뒤 렌더, 최소 250ms는 흐림 유지(렌더가 빨라도 보이게)
+      // 더블 rAF로 흐림 프레임이 실제로 한 번 그려진 뒤 렌더
       requestAnimationFrame(() => requestAnimationFrame(() => {
         renderPerfHistory();
-        setTimeout(() => _hideDataLoading(_el), Math.max(0, 250 - (performance.now() - _t0)));
+        _hideDataLoading(_el); // 예전 최소 0.25초 흐림 유지 없앰(2026-11-27)
       }));
     } else renderPerfHistory();
   }
