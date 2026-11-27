@@ -6336,10 +6336,10 @@ function _showDataLoading(containerEl) {
 }
 let _areaPillN = 0;
 function _areaPill(d) {
+  // 2026-11-27: 파란 큰 알약 대신 오른쪽 위 작은 '업데이트 중'(화면에 이미 뭔가 보이는데 파란 알약이 떠서 불편하다는 의견)
   _areaPillN = Math.max(0, _areaPillN + d);
-  let el = document.getElementById('area-loading-pill');
-  if (!el) { el = document.createElement('div'); el.id = 'area-loading-pill'; el.className = 'data-loading-label'; el.innerHTML = '<span class="btn-spin" style="border-color:rgba(255,255,255,.4);border-top-color:#fff;"></span>데이터를 불러오는 중…'; document.body.appendChild(el); }
-  el.style.display = _areaPillN ? '' : 'none';
+  _miniN = Math.max(0, _miniN + d);
+  _loadApply();
 }
 function _hideDataLoading(containerEl) {
   if (!containerEl) return;
@@ -8033,7 +8033,7 @@ function renderMonthly() {
   if (year) _campEnsureYearLoaded(year, 'screen-monthly');
   const prevYear = String(+year - 1);
   // 작년 데이터가 있는 해만 추이 비교용으로 불러옴(없으면 그래프에 올해만)
-  if (Array.isArray(_campKnownYears) && _campKnownYears.map(String).includes(prevYear)) _campEnsureYearLoaded(prevYear, 'screen-monthly');
+  if (Array.isArray(_campKnownYears) && _campKnownYears.map(String).includes(prevYear)) _campEnsureYearLoaded(prevYear, 'screen-monthly', true);
   const src = _mlySrc(year, month);
   const fmt = n => n ? n.toLocaleString() : '—';
   const today = _todayStr ? _todayStr() : new Date().toISOString().slice(0, 10);
@@ -14379,12 +14379,13 @@ function _fbWatchCampaigns() {
     .onSnapshot(_FB_META, _campApplySnapshot, e => console.error('[FB] 캠페인 구독 실패:', e));
 }
 // 특정 연도가 기본 범위 밖이면(오래된 KPI/정산/월별/캘린더 조회) 그 연도만 추가 구독
-function _campEnsureYearLoaded(year, containerId) {
+// forceSoft: 비교용 작년 데이터처럼 지금 화면 본문이 아닌 불러오기 — 화면을 막지 않음
+function _campEnsureYearLoaded(year, containerId, forceSoft) {
   year = parseInt(year, 10);
   if (!year || _campFullyWatching || _campWatchedYears.has(year) || !window._db) return;
   _campWatchedYears.add(year);
   if (`${year}-01-01` >= _campRecentCutoff()) return; // 이미 기본(최근) 구독 범위 안 — 중복 구독 불필요
-  const _have = DATA.some(c => (c.date || '').startsWith(year + '-'));
+  const _have = forceSoft || DATA.some(c => (c.date || '').startsWith(year + '-'));
   _campSubscribeWithLoading(
     window._db.collection('campaigns').where('date', '>=', `${year}-01-01`).where('date', '<', `${year + 1}-01-01`),
     containerId, _have
@@ -14912,7 +14913,7 @@ _renderCalLegend();
 //     (데이터가 도착하면 각 화면이 다시 그려지면서 진짜 결과로 바뀜)
 const _dataLoading = new Set();
 const _EMPTY_RE = /^(해당 조건의 )?(데이터가 없습니다|데이터 없음|캠페인이 없습니다|세금계산서가 없습니다|조건에 맞는 (일지|캠페인)가 없습니다|기록이 없습니다|대상 캠페인이 없습니다|정산 완료된 캠페인이 없습니다|CTR 데이터가 없습니다|검색 결과가 없습니다|발송 시각이 있는 CTR 데이터가 없습니다|해당 조건의 캠페인이 없습니다)\.?$/;
-const _LOADING_HTML = '&nbsp;'; const _LOADING_HTML_OLD = '<span class="data-loading-inline"><span class="btn-spin" style="border-color:var(--border2);border-top-color:var(--accent);"></span>불러오는 중…</span>';
+const _LOADING_HTML = '&nbsp;'; // 빈 결과 자리는 잠깐 비움 const _LOADING_HTML_OLD = '<span class="data-loading-inline"><span class="btn-spin" style="border-color:var(--border2);border-top-color:var(--accent);"></span>불러오는 중…</span>';
 let _loadObserver = null;
 function _loadPill() {
   let el = document.getElementById('data-loading-pill');
@@ -14934,12 +14935,23 @@ function _loadSwapEmpty(root) {
 // 2026-11-27 속도 개선: 예전엔 무엇을 불러오든 본문 전체를 흐리게 막았다(메뉴마다 막혀 무겁게 느껴짐).
 // 이제는 '지금 화면이 그 데이터를 기다리는 경우'만 가운데 알약+흐림, 그 외엔 오른쪽 위 작은 '업데이트 중'만.
 // 키 → 그 데이터가 없으면 비어 보이는 화면들(null = 모든 화면: 첫 캠페인 데이터)
-const _LOAD_SCREENS = { campaigns: null, users: ['users', 'usage'], tax: ['tax', 'settlement'], taxFull: ['tax', 'settlement'], kpi: ['kpi'], projectLogs: ['projectlog', 'detail'] };
+const _LOAD_SCREENS = { campaigns: null, users: ['users', 'usage'], tax: ['tax'], taxFull: ['tax'] };
+// 조용히 불러오는 키: 그 화면은 막지 않고, 빈 결과 문구('없습니다')만 잠깐 비워 깜빡임을 막음(2026-11-27)
+const _LOAD_QUIET = { kpi: ['kpi'], projectLogs: ['projectlog', 'detail'], tax: ['settlement'], taxFull: ['settlement'] };
 function _loadActiveScreen() { return (document.querySelector('.screen.active')?.id || '').replace('screen-', ''); }
 function _loadBlocks(key, scr) {
   if (key.startsWith('usage-')) return scr === 'usage';
+  if (!(key in _LOAD_SCREENS)) return false;
   const list = _LOAD_SCREENS[key];
-  return list === null || list === undefined || list.includes(scr);
+  return list === null || list.includes(scr);
+}
+function _loadQuietHere(key, scr) { return !!(_LOAD_QUIET[key] && _LOAD_QUIET[key].includes(scr)); }
+function _loadObserve() {
+  if (!_loadObserver && typeof MutationObserver !== 'undefined') {
+    _loadObserver = new MutationObserver(muts => { for (const m of muts) m.addedNodes.forEach(n => { if (n.nodeType === 1) _loadSwapEmpty(n); else if (n.parentElement) _loadSwapEmpty(n.parentElement); }); });
+    _loadObserver.observe(document.body, { childList: true, subtree: true });
+  }
+  _loadSwapEmpty(document.querySelector('.content') || document.body);
 }
 let _miniN = 0; // 화면을 막지 않는 추가 불러오기(_campSubscribeWithLoading soft) 개수
 function _miniPill() {
@@ -14958,16 +14970,19 @@ function _loadUnblock() {
 function _loadApply() {
   if (!document.body) return;
   const scr = _loadActiveScreen();
-  const blocking = [..._dataLoading].some(k => _loadBlocks(k, scr));
+  const keys = [..._dataLoading];
+  const blocking = keys.some(k => _loadBlocks(k, scr));
+  const quiet = !blocking && keys.some(k => _loadQuietHere(k, scr));
   if (blocking) {
     _loadPill().classList.add('show');
     const _ct = document.querySelector('.content');
     if (_ct) _ct.classList.add('data-loading-blur', 'data-loading-global');
-    if (!_loadObserver && typeof MutationObserver !== 'undefined') {
-      _loadObserver = new MutationObserver(muts => { for (const m of muts) m.addedNodes.forEach(n => { if (n.nodeType === 1) _loadSwapEmpty(n); else if (n.parentElement) _loadSwapEmpty(n.parentElement); }); });
-      _loadObserver.observe(document.body, { childList: true, subtree: true });
-    }
-    _loadSwapEmpty(document.querySelector('.content') || document.body);
+    _loadObserve();
+  } else if (quiet) {
+    // 화면은 그대로 두고 빈 결과 문구만 비워 둠(데이터 오면 다시 그려짐)
+    document.getElementById('data-loading-pill')?.classList.remove('show');
+    document.querySelector('.content')?.classList.remove('data-loading-blur', 'data-loading-global');
+    _loadObserve();
   } else {
     _loadUnblock();
   }
@@ -15491,13 +15506,13 @@ function kpiSwitchTab(tab) {
 function _kpiOrgSalesRenderWithLoading(fn) {
   const sec = document.getElementById('kpi-orgsales-section');
   if (!sec) { (fn || renderKpiOrgSales)(); return; }
-  if (!sec.style.minHeight) sec.style.minHeight = '240px'; // 처음 열 때 빈 영역이라도 스피너가 보이게
-  sec.classList.add('data-loading-instant');
-  _showDataLoading(sec);
-  // rAF 두 번: 첫 프레임에 흐림·스피너가 실제로 칠해진 걸 보장한 뒤 무거운 렌더 시작
+  if (!sec.style.minHeight) sec.style.minHeight = '240px';
+  // 2026-11-27: 위 표가 먼저 보이므로 흐림·파란 알약 없이 오른쪽 위 '업데이트 중'만
+  _miniN++; _loadApply();
+  // rAF 두 번: '업데이트 중'이 칠해진 뒤 무거운 렌더 시작
   requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => {
     try { (fn || renderKpiOrgSales)(); }
-    finally { _hideDataLoading(sec); sec.classList.remove('data-loading-instant'); }
+    finally { _miniN = Math.max(0, _miniN - 1); _loadApply(); }
   }, 0)));
 }
 
@@ -15748,7 +15763,7 @@ function kpiYearChange() {
   _fbWatchKpiTargets(_kpiYear);
   // 전년 실적 비교가 있어서 선택 연도뿐 아니라 그 전년도도 같이 로드
   _campEnsureYearLoaded(_kpiYear, 'screen-kpi');
-  _campEnsureYearLoaded(+_kpiYear - 1, 'screen-kpi');
+  _campEnsureYearLoaded(+_kpiYear - 1, 'screen-kpi', true);
   // 연도가 KPI/매출현황 전체(전사·본부별·BEP) 공통이라, BEP 월별 데이터도 새 연도로 다시 구독.
   if (_bepInited && _bepCanView()) { _bepMonthlyEdit = false; _fbWatchBepMonthly(_kpiYear); }
   // 본부별 매출 현황 탭을 보고 있으면 그 탭도 새 연도로 다시 그린다.
@@ -16929,15 +16944,8 @@ function perfSwitchTab(tab, fromPop, initial) {
   else {
     // 히스토리는 브랜드 카드까지 그려 무거울 수 있어, 스피너+블러를 먼저 띄우고 다음 프레임에 렌더.
     // 블러는 '표'가 아니라 바깥 뷰(perf-view-history)에 걸어야, 표 교체 중에도 흐림이 유지된다(2026-10-27)
-    const _el = document.getElementById('perf-view-history');
-    if (_el) {
-      _showDataLoading(_el);
-      // 더블 rAF로 흐림 프레임이 실제로 한 번 그려진 뒤 렌더
-      requestAnimationFrame(() => requestAnimationFrame(() => {
-        renderPerfHistory();
-        _hideDataLoading(_el); // 예전 최소 0.25초 흐림 유지 없앰(2026-11-27)
-      }));
-    } else renderPerfHistory();
+    // 2026-11-27: 흐림·알약 없이 바로 그림(그리는 시간이 짧아 표시가 오히려 막는 느낌)
+    renderPerfHistory();
   }
 }
 
