@@ -14871,6 +14871,9 @@ function _loadStart(key) {
   setTimeout(() => _loadDone(key), 30000); // 오류 등으로 끝 신호가 안 와도 30초 뒤엔 표시를 거둠
   if (!document.body) return;
   _loadPill().classList.add('show');
+  // 본문을 흐리게 + 가운데 알약(위쪽 끝에 두니 눈에 안 띈다는 의견, 2026-11-27)
+  const _ct = document.querySelector('.content');
+  if (_ct) _ct.classList.add('data-loading-blur', 'data-loading-global');
   if (!_loadObserver && typeof MutationObserver !== 'undefined') {
     _loadObserver = new MutationObserver(muts => { for (const m of muts) m.addedNodes.forEach(n => { if (n.nodeType === 1) _loadSwapEmpty(n); else if (n.parentElement) _loadSwapEmpty(n.parentElement); }); });
     _loadObserver.observe(document.body, { childList: true, subtree: true });
@@ -14881,6 +14884,7 @@ function _loadDone(key) {
   if (!_dataLoading.delete(key)) return;
   if (_dataLoading.size) return;
   document.getElementById('data-loading-pill')?.classList.remove('show');
+  document.querySelector('.content')?.classList.remove('data-loading-blur', 'data-loading-global');
   if (_loadObserver) { _loadObserver.disconnect(); _loadObserver = null; }
   // 남아 있는 '불러오는 중…' 자리 — 화면이 다시 안 그려졌다면 원래 빈 결과 문구로 되돌림
   document.querySelectorAll('[data-loading-ph]').forEach(el => { el.removeAttribute('data-loading-ph'); el.textContent = '데이터가 없습니다.'; });
