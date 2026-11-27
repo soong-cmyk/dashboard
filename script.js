@@ -2285,7 +2285,7 @@ function goScreen(name, skipPush) {
   _navNewSeen(name);
 
   // breadcrumb
-  const labels = {dashboard:'대시보드',calendar:'캘린더',campaigns:'캠페인 목록',perf:'성과분석',settlement:'정산',monthly:'월별 발송량',tax:'세금계산서',kpi:'KPI/매출현황',projectlog:'프로젝트일지',pipeline:'영업 리포트',adreport:'광고주 리포트',media:'매체사 관리','media-detail':'매체사 상세',seller:'매출처 관리',users:'사용자 관리',usage:'사용현황',aiquery:'질의 로그',payment:'월별 지급내역','payment-detail':'월별 지급내역 상세'};
+  const labels = {dashboard:'대시보드',calendar:'캘린더',campaigns:'캠페인 목록',perf:'성과분석',settlement:'정산',monthly:'월별 발송량',tax:'세금계산서',kpi:'KPI/매출현황',projectlog:'프로젝트일지',pipeline:'영업 리포트',adreport:'광고주 리포트',media:'매체사 관리','media-detail':'매체사 상세',seller:'매출처 관리',users:'사용자 관리',usage:'사용현황',aiquery:'질의 로그','report-3bonbu':'3본부 조직개편 전후 비교',payment:'월별 지급내역','payment-detail':'월별 지급내역 상세'};
   if (labels[name]) {
     document.getElementById('breadcrumb').innerHTML = `<span class="cur">${labels[name]}</span>`;
   }
@@ -2364,6 +2364,7 @@ function goScreen(name, skipPush) {
   if (name === 'usage')  { usageSwitchTab('menu'); }
   if (name === 'tax' || name === 'settlement') _taxEnsureLoaded(); // 세금계산서는 쓰는 화면에서만 불러옴(읽기 절감)
   if (name === 'aiquery' && typeof _aiqRenderScreen === 'function') { _aiqRenderScreen(); }
+  if (name === 'report-3bonbu' && typeof window.r3Enter === 'function') window.r3Enter();
   _loadApply();
   if (name === 'payment') {
     const yEl = document.getElementById('pay-year');
