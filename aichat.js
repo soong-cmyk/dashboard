@@ -1062,3 +1062,6 @@ function _aiqOpenDetail(id) {
   ov.style.display = 'flex';
 }
 function _aiqCloseDetail() { const ov = document.getElementById('aiq-detail-modal'); if (ov) ov.style.display = 'none'; }
+
+// 새로고침하면 화면(질의 로그)이 이 파일보다 먼저 열려 goScreen의 _aiqRenderScreen 호출이 건너뛰어졌다 — 로드 끝에 한 번 더(2026-11-27)
+if (document.getElementById('screen-aiquery')?.classList.contains('active')) _aiqRenderScreen();

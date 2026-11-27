@@ -1088,4 +1088,4 @@ td.grp-confirm{border-left:2px solid var(--orange-bg);}
 /* 화면별 추가 불러오기 표시도 처음 불러오기와 같은 가운데 알약으로(2026-11-27) */
 .data-loading-label{position:fixed;top:45%;left:calc(50% + 114px);transform:translate(-50%,-50%);z-index:60;background:var(--accent);color:#fff;font-size:14px;font-weight:700;padding:12px 22px;border-radius:999px;box-shadow:0 8px 24px rgba(59,91,219,.35);display:flex;align-items:center;white-space:nowrap;}
 @media (max-width:768px){.data-loading-label{left:50%;}}
-body:has(#data-loading-pill.show) .data-loading-label{display:none;}
+body:has(#data-loading-pill.show) #area-loading-pill{display:none !important;}

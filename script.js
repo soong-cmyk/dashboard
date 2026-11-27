@@ -6325,12 +6325,21 @@ function _showDataLoading(containerEl) {
   containerEl.classList.add('data-loading-blur');
   const ov = document.createElement('div');
   ov.className = 'data-loading-overlay';
-  ov.innerHTML = '<div class="data-loading-label"><span class="btn-spin" style="border-color:rgba(255,255,255,.4);border-top-color:#fff;"></span>데이터를 불러오는 중…</div>';
   containerEl.appendChild(ov);
+  // 알약은 body에 하나만 — 흐림(filter)이 걸린 요소 안에 fixed로 두면 그 요소 기준으로 밀려 엉뚱한 곳에 떴음(2026-11-27)
+  _areaPill(+1);
+}
+let _areaPillN = 0;
+function _areaPill(d) {
+  _areaPillN = Math.max(0, _areaPillN + d);
+  let el = document.getElementById('area-loading-pill');
+  if (!el) { el = document.createElement('div'); el.id = 'area-loading-pill'; el.className = 'data-loading-label'; el.innerHTML = '<span class="btn-spin" style="border-color:rgba(255,255,255,.4);border-top-color:#fff;"></span>데이터를 불러오는 중…'; document.body.appendChild(el); }
+  el.style.display = _areaPillN ? '' : 'none';
 }
 function _hideDataLoading(containerEl) {
   if (!containerEl) return;
   containerEl.classList.remove('data-loading-blur');
+  if (containerEl.querySelector(':scope > .data-loading-overlay')) _areaPill(-1);
   containerEl.querySelector(':scope > .data-loading-overlay')?.remove();
 }
 // 새 구독을 걸 때 로딩 UI를 씌우고, 첫 스냅샷이 도착하면(그 구독이 요청한 데이터가 실제로 들어온 시점) 벗긴다.
