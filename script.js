@@ -14627,7 +14627,7 @@ function _fbLoadPipelineTargets() {
 
 // ── 사용자 Firebase CRUD ──
 async function _fbSaveUser(u) {
-  if (!window._db) return;
+  if (!window._db || !u || !u.id) return; // 아이디 없이 저장하면 doc(undefined)가 새 무작위 문서를 만든다
   try {
     await window._db.collection('users').doc(u.id).set(u);
   } catch(e) { console.error('[FB] 사용자 저장 실패:', e); }
@@ -14641,9 +14641,14 @@ function _fbWatchUsers() {
     USERS.length = 0;
     snap.forEach(d => {
       const u = d.data();
+      // 2026-11-27 버그 수정: 로그인 직후 캐시엔 내 문서가 '마지막 로그인 시각만 있는 반쪽'(저장 대기)으로 보이는데,
+      // 이걸 정식 사용자로 보고 권한을 채워 저장하다 아이디가 없어 이름 없는 가짜 문서를 계속 만들었다(123개).
+      // → 문서 아이디를 채우고, 이름 없는 문서(반쪽·가짜)는 목록에서 빼고, 저장 대기 중인 문서는 고쳐 저장하지 않는다.
+      if (!u.id) u.id = d.id;
+      if (!u.name) return;
       if (!u.rank) u.rank = '일반';
       if (!u.perms) u.perms = {};
-      if (u.perms.ops !== true) { u.perms.ops = true; _fbSaveUser(u); }
+      if (u.perms.ops !== true && !d.metadata.hasPendingWrites && !snap.metadata.fromCache) { u.perms.ops = true; _fbSaveUser(u); }
       USERS.push(u);
     });
     // 로그인된 경우 currentUser 최신 데이터로 갱신
