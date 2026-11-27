@@ -8926,7 +8926,38 @@ function addSellerBrand() {
   _sellerSyncSaveBtn();
 }
 
-function removeSellerBrand(i) {
+// 브랜드 삭제 — 그 브랜드로 등록된 캠페인·일지·파이프라인이 있으면 막는다(2026-11-27).
+// 지우면 캠페인 카테고리가 브랜드 기준에서 빠지고 등록 화면 선택지에서도 사라져 분류가 어긋나기 때문.
+// DATA는 최근 기간만 들고 있어서 캠페인은 서버에서 브랜드명으로 직접 센다(옛 캠페인 누락 방지).
+async function removeSellerBrand(i) {
+  const b = sellerBrands[i];
+  if (!b) return;
+  const brand = b._origName; // 저장돼 있던 이름(이번에 새로 추가한 브랜드는 null → 참조 없음)
+  const company = sellerEditIdx != null ? SELLER_DATA[sellerEditIdx]?.company : null;
+  if (brand && company) {
+    let camps = [];
+    try {
+      const snap = await window._db.collection('campaigns').where('content', '==', brand).get();
+      snap.forEach(d => { const c = d.data(); if (c.status !== '삭제' && (c.seller === company || c.adv === company)) camps.push(c); });
+    } catch (e) {
+      console.error('[FB] 브랜드 참조 확인 실패:', e);
+      toast('⚠ 연결된 캠페인을 확인하지 못해 삭제를 멈췄어요. 잠시 후 다시 시도해주세요', 'warn');
+      return;
+    }
+    const refs = [
+      { label: '캠페인', count: camps.length },
+      { label: '프로젝트일지', count: typeof PL_LOGS !== 'undefined' ? PL_LOGS.filter(l => l.seller === company && l.content === brand).length : 0 },
+      { label: '영업파이프라인', count: PIPELINE_DATA.filter(p => p.seller === company && p.brand === brand).length },
+    ].filter(r => r.count > 0);
+    if (refs.length) {
+      const summary = refs.map(r => `${r.label} ${r.count}건`).join(', ');
+      const recent = camps.sort((a, b2) => (b2.date || '').localeCompare(a.date || '')).slice(0, 3)
+        .map(c => `  · ${(c.date || '').slice(0, 10)} ${c.id || ''}`).join('\n');
+      alert(`'${brand}' 브랜드는 삭제할 수 없습니다.\n연결된 데이터: ${summary}` + (recent ? `\n\n최근 캠페인:\n${recent}` : '') +
+        `\n\n캠페인을 다른 브랜드로 옮긴 뒤 삭제해주세요.`);
+      return;
+    }
+  }
   sellerBrands.splice(i, 1);
   renderSellerBrands();
 }
