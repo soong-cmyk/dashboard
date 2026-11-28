@@ -550,7 +550,7 @@ function _plRenderShell() {
         </div>
         <button class="btn btn-outline btn-sm" style="margin-left:auto;" onclick="_plOpenOnboarding()">❓도움말</button>
         <button class="btn btn-outline btn-sm" onclick="_plOpenProgressGuide()">📊 진척률 기준 확인</button>
-        <a class="btn btn-outline btn-sm" style="text-decoration:none;" href="help.html#projectlog" target="_blank" rel="noopener">📖 기능 안내</a>
+        <a class="btn btn-outline btn-sm" style="text-decoration:none;" href="help.html#log" target="_blank" rel="noopener">📖 기능 안내</a>
         <button class="btn btn-outline btn-sm" id="pl-btn-xlsx" style="display:none;" onclick="plOpenXlsxImport()">📥 엑셀 업로드</button>
         <!-- 빠른 작성(베타) 버튼 — 11/23 숨겼다가 2026-11-24 다시 표시(서버 정상 동작 확인) -->
         <button class="btn btn-sm pl-qw-open" onclick="plOpenQuickWrite()" title="메모하듯 쓰면 AI가 일지 형식으로 정리해요">✨ 빠른 작성 <span class="pl-qw-beta">베타</span></button>
@@ -1599,7 +1599,7 @@ function _plBuildOnboardingModalShell() {
   document.body.appendChild(overlay);
 }
 
-// ── 진척률 기준 확인 모달 — 작성가이드(help.html#progress, 2026-11-28 도움말 합본) "04 진척률 기준"
+// ── 진척률 기준 확인 모달 — 작성가이드(help.html#progress, 2026-11-28 새 도움말) "04 진척률 기준"
 // 섹션과 같은 내용을 앱 안에서도 바로 볼 수 있게 모달로 제공한다(2026-09-17, 사용자 요청).
 // 가이드 문서를 고치면 이쪽 데이터도 같이 맞춰줘야 두 곳이 어긋나지 않는다.
 const PL_PROGRESS_GUIDE = {
