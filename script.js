@@ -4471,8 +4471,8 @@ function submitReg() {
     return;
   }
 
-  // 시간 검증 (LMS/MMS/push/카톡msg는 00:00 불가)
-  const TIME_REQUIRED = ['LMS','MMS','push','카톡msg'];
+  // 시간 검증 — LMS·MMS만 00:00 불가(PUSH·카톡MSG는 허용, 2026-11-28 확인)
+  const TIME_REQUIRED = ['LMS','MMS'];
   if (TIME_REQUIRED.includes(prod)) {
     const _dt = _getDateTime('r');
     if (!_dt || _dt.endsWith('00:00')) {
