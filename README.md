@@ -26,9 +26,7 @@ dashboard/
 ├── style.css             # 전체 스타일
 ├── report.js             # 광고주 리포트 전용 로직
 ├── report.css            # 광고주 리포트 전용 스타일
-├── guide.html            # 서비스 안내 페이지
-├── manual.html           # 실무자용 사용 설명서
-├── manager_manual.html   # 관리자(대표·이사·본부장)용 사용 설명서
+├── help.html             # 도움말(사용 설명서, ? 버튼·일지 안내 버튼에서 열림)
 └── README.md
 ```
 
