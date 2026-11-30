@@ -4447,7 +4447,7 @@ function _daRangeInvalid(p, useDay) {
   return `${v('eyear')}-${v('emonth')}-${v('eday')}` < start;
 }
 
-function submitReg() {
+async function submitReg() {
   // 필수 항목 검증
   const prod  = document.getElementById('r_product').value;
   const isDA  = ['DA','IPTV'].includes(prod);
@@ -4533,7 +4533,7 @@ function submitReg() {
     }
   }
 
-  if (!_fbIdGuard(['campaigns'])) return; // 캐시만 받은 직후엔 번호 겹침 방지
+  if (!(await _fbIdGuard(['campaigns']))) return; // 캐시만 받은 직후엔 서버 데이터를 잠깐 기다림(번호 겹침 방지)
   const newId = _campNewId();
   const _rYear  = document.getElementById('r_da_year').value;
   const _rMonth = document.getElementById('r_da_month').value;
@@ -6398,13 +6398,13 @@ function _campSubscribeWithLoading(query, containerId, soft) {
   });
 }
 
-function toast(msg, type='ok'){
+function toast(msg, type='ok', ms=3000){
   clearTimeout(_tt);
   const t=document.getElementById('toast');
   t.className=`toast ${type}`;
   document.getElementById('toastMsg').textContent=msg;
   t.style.display='flex';
-  _tt=setTimeout(()=>t.style.display='none',3000);
+  _tt=setTimeout(()=>t.style.display='none',ms);
 }
 
 // ══════════════════════════════════════════
@@ -7284,7 +7284,7 @@ function campXlsxRenderPreview() {
 async function campXlsxImport() {
   const validRows = _campXlsxRows.filter(r => r.valid);
   if (!validRows.length) return;
-  if (!_fbIdGuard(['campaigns'])) return; // 캐시만 받은 직후엔 번호 겹침 방지
+  if (!(await _fbIdGuard(['campaigns']))) return; // 캐시만 받은 직후엔 서버 데이터를 잠깐 기다림(번호 겹침 방지)
   const btn = document.getElementById('camp-xlsx-import-btn');
   if (btn) { btn.disabled = true; btn.textContent = '등록하는 중…'; }
   try {
@@ -12829,7 +12829,7 @@ async function saveTaxReg() {
     );
     if (!ok) return;
   }
-  if (!_fbIdGuard(['taxInvoices'])) return; // 등록·수정 모두 새 번호를 만들므로, 캐시만 받은 직후엔 번호 겹침 방지
+  if (!(await _fbIdGuard(['taxInvoices']))) return; // 등록·수정 모두 새 번호를 만들므로, 캐시만 받은 직후엔 번호 겹침 방지
   if (_saveBtn) { _saveBtn.disabled = true; _saveBtn.textContent = '저장 중…'; }
   try {
   const groupId   = isNew ? _taxNextGroupId() : editGid;
@@ -14367,22 +14367,58 @@ function _campRecentCutoff() {
 //   데이터 변화 없는 알림(_fbMetaOnly)은 표시만 하고 다시 그리지 않는다.
 const _fbSynced = { campaigns: false, taxInvoices: false, projectLogs: false };
 const _FB_META = { includeMetadataChanges: true };
+const _fbSyncWaiters = [];
 function _fbMarkSynced(key, snap) {
-  if (snap && snap.metadata && !snap.metadata.fromCache) _fbSynced[key] = true;
+  if (snap && snap.metadata && !snap.metadata.fromCache && !_fbSynced[key]) {
+    _fbSynced[key] = true;
+    _fbSyncWaiters.splice(0).forEach(fn => fn());
+    if (key === 'campaigns') _regBtnSync();
+  }
 }
 // 문서 내용 변화 없이 메타데이터(캐시→서버 확인, 저장 대기→완료)만 바뀐 알림인지
 function _fbMetaOnly(snap) {
   return !!(snap && snap.docChanges && snap.docChanges().length === 0 && !snap.empty);
 }
-function _fbIdGuard(keys) {
-  if (!window._fbPersistOn) return true;
-  if (keys.every(k => _fbSynced[k])) return true;
-  toast('서버의 최신 데이터를 받는 중이에요. 1~2초 뒤 다시 저장해 주세요.', 'warn');
+// 저장 직전 확인 — 아직이면 '다시 누르세요' 대신 최대 6초 알아서 기다렸다가 저장을 이어간다(2026-11-30).
+// 그래도 안 오면 그 브라우저가 서버 연결을 못 잡은 것(탭 여러 개·회사망 등) → 해결 방법 안내.
+// 기다리는 동안 저장 버튼을 또 누르면 두 번 저장되지 않게 그냥 무시한다.
+let _fbGuardBusy = false;
+async function _fbIdGuard(keys) {
+  const ok = () => !window._fbPersistOn || keys.every(k => _fbSynced[k]);
+  if (ok()) return true;
+  if (_fbGuardBusy) return false;
+  _fbGuardBusy = true;
+  toast('서버의 최신 데이터를 확인하는 중이에요. 잠시만 기다려 주세요…', 'warn', 6500);
+  const deadline = Date.now() + 6000;
+  while (!ok() && Date.now() < deadline) await new Promise(r => { _fbSyncWaiters.push(r); setTimeout(r, 500); });
+  _fbGuardBusy = false;
+  if (ok()) return true;
+  toast('서버에 연결이 안 돼서 저장하지 않았어요. 다른 대시보드 탭을 닫고 다시 저장해 보세요. 계속되면 쓴 내용을 복사해 두고 새로고침(F5)해 주세요.', 'err', 9000);
   return false;
+}
+
+// ── 캠페인 등록 버튼: 서버 데이터를 받기 전엔 '불러오는 중'으로 잠금(2026-11-30) ──
+// 8초가 지나도 안 되면 눌렀을 때 해결 방법을 안내한다(영영 못 누르는 버튼이 되지 않게).
+let _campGotData = false, _regWaitLong = false;
+const _REG_LABEL = '+ 캠페인 등록';
+function _regReady() { return window._fbPersistOn ? _fbSynced.campaigns : _campGotData; }
+function _regBtnSync() {
+  const b = document.getElementById('btn-reg');
+  if (!b) return;
+  const ready = _regReady();
+  b.classList.toggle('btn-loading', !ready);
+  b.disabled = !ready && !_regWaitLong;
+  b.textContent = ready ? _REG_LABEL : (_regWaitLong ? '⚠ 서버 연결 대기 중' : '⏳ 데이터 불러오는 중');
+  b.title = ready ? '' : (_regWaitLong ? '서버에서 최신 데이터를 아직 못 받았어요 — 눌러서 해결 방법 보기' : '최신 캠페인 목록을 받으면 바로 눌러져요(보통 1~2초)');
+}
+function _regBtnClick() {
+  if (_regReady()) return openRegModal();
+  toast('서버에서 최신 데이터를 아직 못 받았어요. 다른 대시보드 탭을 닫고 잠시 기다려 보세요. 계속되면 새로고침(F5)해 주세요.', 'err', 9000);
 }
 
 function _campApplySnapshot(snap) {
   _loadDone('campaigns'); // 첫 데이터(캐시든 서버든) 도착
+  if (!_campGotData) { _campGotData = true; _regBtnSync(); }
   _fbMarkSynced('campaigns', snap);
   if (_fbMetaOnly(snap)) return;
   snap.docChanges().forEach(ch => {
@@ -15083,6 +15119,8 @@ function _fbStartData() {
   if (_fbDataStarted) return;
   _fbDataStarted = true;
   _loadStart('campaigns');
+  _regBtnSync();
+  setTimeout(() => { _regWaitLong = true; _regBtnSync(); }, 8000);
   _fbWatchCampaignYears();
   _fbWatchCampaigns();
   _fbWatchPipeline();

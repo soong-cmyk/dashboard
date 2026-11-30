@@ -1153,3 +1153,7 @@ body:has(#data-loading-pill.show) #mini-loading-pill{opacity:0;}
   #pl-modal-issueview .modal-body { max-height: calc(90vh - 130px) !important; }
   #pl-modal-issueview .pl-detbox { padding-right: 4px; }
 }
+
+/* 캠페인 등록 버튼 — 서버 데이터 받기 전 '불러오는 중' (2026-11-30) */
+#btn-reg.btn-loading { opacity: .6; cursor: progress; }
+#btn-reg.btn-loading:not(:disabled) { cursor: pointer; opacity: .85; }
