@@ -2479,7 +2479,15 @@ async function openHistory() {
   container.innerHTML = '<div style="color:var(--text3);font-size:13px;text-align:center;padding:32px 0;">불러오는 중...</div>';
   openModal('modalHistory');
 
-  const fbEntries = await _fbLoadHistory(c.id);
+  let fbEntries;
+  try {
+    fbEntries = await _fbWithTimeout(_fbLoadHistory(c.id), 10000, '수정이력 조회');
+  } catch (e) {
+    if (!e?.fbTimeout) throw e;
+    _fbStuckReport('수정이력 조회', 10000);
+    container.innerHTML = `<div style="color:var(--red);font-size:13px;text-align:center;padding:32px 12px;line-height:1.7;">10초 동안 서버에서 이력을 받지 못했어요.<br>${_FB_STUCK_MSG}</div>`;
+    return;
+  }
   if (fbEntries.length > 0) {
     HISTORY[c.id] = fbEntries;
   }
@@ -14843,9 +14851,33 @@ function _fbMarkSynced(key, snap) {
   if (snap && snap.metadata && !snap.metadata.fromCache && !_fbSynced[key]) {
     _fbSynced[key] = true;
     _fbSyncWaiters.splice(0).forEach(fn => fn());
-    if (key === 'campaigns') _regBtnSync();
+    if (key === 'campaigns') { _regBtnSync(); _fbFlushStuck(); }   // 서버와 연결됨 → 지난번 막힘 기록 보내기
   }
 }
+
+// ── Firestore 응답 제한 시간 (2026-11-30) ──
+// 서버 연결이 막힌 브라우저에서는 저장·조회가 실패가 아니라 '끝없이 기다림'이라 에러로도 안 잡혔다.
+// 제한 시간이 지나면 기다림을 끊고 안내하고, 막힘 기록은 같은 연결로 못 보내니 이 브라우저(localStorage)에
+// 보관했다가 다음에 서버와 연결되면 errorEvents('Firestore 응답 없음')로 보낸다.
+function _fbWithTimeout(promise, ms, what) {
+  let t;
+  const timer = new Promise((_, rej) => { t = setTimeout(() => rej(Object.assign(new Error('Firestore 응답 없음: ' + what), { fbTimeout: true, what })), ms); });
+  return Promise.race([promise, timer]).finally(() => clearTimeout(t));
+}
+function _fbStuckReport(what, ms) {
+  try {
+    const q = JSON.parse(localStorage.getItem('_fbStuckQ') || '[]');
+    q.push({ what, sec: Math.round(ms / 1000), at: new Date().toISOString(), screen: (location.hash || '').replace('#', '').split('/')[0] || '',
+      cache: !!window._fbPersistOn, online: navigator.onLine, visible: document.visibilityState });
+    localStorage.setItem('_fbStuckQ', JSON.stringify(q.slice(-20)));
+  } catch (e) {}
+}
+function _fbFlushStuck() {
+  let q = [];
+  try { q = JSON.parse(localStorage.getItem('_fbStuckQ') || '[]'); localStorage.removeItem('_fbStuckQ'); } catch (e) { return; }
+  q.forEach(x => _usageLogError('Firestore 응답 없음', `${x.what} ${x.sec}초 무응답 — ${x.at.slice(0, 16).replace('T', ' ')}(UTC) · 캐시 ${x.cache ? '사용' : '안 씀'} · 온라인 ${x.online ? 'O' : 'X'} · 화면 ${x.visible}`, { source: x.screen }));
+}
+const _FB_STUCK_MSG = '서버 응답이 없어요. 다른 대시보드 탭을 모두 닫고 새로고침(F5)해 주세요.';
 // 문서 내용 변화 없이 메타데이터(캐시→서버 확인, 저장 대기→완료)만 바뀐 알림인지
 function _fbMetaOnly(snap) {
   return !!(snap && snap.docChanges && snap.docChanges().length === 0 && !snap.empty);

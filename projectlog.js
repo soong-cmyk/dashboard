@@ -5274,7 +5274,8 @@ async function plSaveLog() {
     if (!savedDocs.length) { alert('저장할 내용이 없습니다.'); return; }
 
     for (const { doc, images } of savedDocs) {
-      await _plDb('projectLogs').doc(doc.id).set(doc);
+      // 12초 안에 서버가 받았다는 답이 없으면 기다림을 끊는다(2026-11-30) — 예전엔 '저장 중…'에서 끝없이 멈춤
+      await (typeof _fbWithTimeout === 'function' ? _fbWithTimeout(_plDb('projectLogs').doc(doc.id).set(doc), 12000, '일지 저장') : _plDb('projectLogs').doc(doc.id).set(doc));
       await _plLogHistoryCreate(doc.id);
       if (images.length) await _plSaveLogImages(doc.id, images);
     }
@@ -5322,6 +5323,12 @@ async function plSaveLog() {
     // 탭이 바뀌지 않으니 탭 버튼 활성화 표시도 손댈 필요가 없다.
     plRenderActiveTab();
   } catch (e) {
+    if (e?.fbTimeout) {
+      // 창은 닫지 않아 쓴 내용이 남는다. 저장 요청은 이 브라우저에 대기 중일 수 있어, 새로고침 뒤 연결되면 들어갈 수 있음
+      if (typeof _fbStuckReport === 'function') _fbStuckReport('일지 저장', 12000);
+      toast('12초 동안 서버가 응답하지 않았어요. 다른 대시보드 탭을 모두 닫고 새로고침(F5)한 뒤, 일지가 저장됐는지 먼저 확인해 주세요(다시 저장하면 두 번 들어갈 수 있어요). 쓴 내용은 창에 남아 있어요.', 'err', 12000);
+      return;
+    }
     console.error('[projectlog] 저장 실패', e);
     toast('저장 중 오류가 발생했습니다', 'err');
   } finally {
