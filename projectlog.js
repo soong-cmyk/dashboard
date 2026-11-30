@@ -247,9 +247,17 @@ function _plEnsureLogLoaded(id) {
     _plRebuildLogs();
   }, err => console.error('[projectlog] 이전 기록 구독 오류', err));
 }
+// 처음 열 때 구독이 30개 넘게(최근 2개월 + 진행중 + 옛 진행중의 이어쓰기 10개씩 29개 …) 각자 따로 도착해서,
+// 도착할 때마다 화면 전체를 다시 그리느라 로딩이 오래 걸렸다(2026-11-30). 목록(PL_LOGS)은 바로 갱신하고
+// 화면 다시 그리기만 짧게 모아서 한 번에 한다.
+let _plRenderTimer = null;
 function _plRebuildLogs() {
   PL_LOGS = [..._plLogsMap.values()].sort((a, b) => (b.logDate || '').localeCompare(a.logDate || '')
                                                   || (b.createdAt || '').localeCompare(a.createdAt || ''));
+  if (_plRenderTimer) return;
+  _plRenderTimer = setTimeout(() => { _plRenderTimer = null; _plRenderAfterLogs(); }, 80);
+}
+function _plRenderAfterLogs() {
   if (document.getElementById('screen-projectlog')?.classList.contains('active')) {
     if (typeof plRenderActiveTab === 'function') plRenderActiveTab();
   }
