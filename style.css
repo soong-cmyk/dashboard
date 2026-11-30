@@ -1094,3 +1094,60 @@ body:has(#data-loading-pill.show) #area-loading-pill{display:none !important;}
 #mini-loading-pill.show{opacity:1;}
 #mini-loading-pill .btn-spin{width:11px;height:11px;border-width:2px;border-color:var(--border2);border-top-color:var(--accent);margin:0;}
 body:has(#data-loading-pill.show) #mini-loading-pill{opacity:0;}
+
+/* ══ 세금계산서 — 휴대폰 (2026-11-30) ══
+   슬랙 알림 [바로가기](#taxjump)로 휴대폰에서 열고 상태 확인·입금 체크를 하는 일이 많아 이 화면만 먼저 대응.
+   카드 머리(번호·업체·금액·세발/입금)는 세로로 쌓고, 캠페인 표는 행마다 카드처럼 접어 보여준다.
+   인라인 스타일을 덮어야 해서 !important가 많다. */
+@media (max-width: 768px) {
+  #tax-filter-bar { gap: 6px !important; }
+  #tax-filter-bar > select.form-sel { flex: 1 1 28%; width: auto !important; min-width: 0; }
+  #tax-filter-bar > .combo-wrap { flex: 1 1 100%; width: auto !important; order: -1; }
+  #tax-filter-bar > .combo-wrap input { width: 100% !important; }
+  #tax-filter-bar > div[style*="flex:1"] { display: none; }
+
+  .tax-stat-grid { grid-template-columns: repeat(2, 1fr) !important; gap: 8px !important; }
+  .tax-stat-grid > .stat-card:first-child { grid-column: span 2; }
+  .tax-stat-grid .stat-card { padding: 10px 12px; min-width: 0; }
+  .tax-stat-grid .stat-val { font-size: 16px !important; }
+  .tax-tip { font-size: 11.5px !important; padding: 8px 10px !important; }
+
+  /* 카드 머리: 번호 → 업체명 → 금액·버튼 → 세발/입금·날짜 순서로 세로 배치 */
+  .tax-card-toggle { align-self: flex-start; padding-top: 12px; }
+  .tx-h-grid { display: flex !important; flex-direction: column; align-items: stretch !important; gap: 6px !important; padding: 10px 10px 10px 0 !important; min-width: 0; }
+  .tx-h-grid > div { padding: 0 !important; min-width: 0; white-space: normal !important; }
+  .tx-h-sep { display: none !important; }
+  .tx-h-num { order: 1; }
+  .tx-h-company { order: 2; }
+  .tx-h-amt { order: 3; flex-wrap: wrap; gap: 6px 10px !important; }
+  .tx-h-status { order: 4; gap: 6px 10px !important; }
+  .tax-card-company { width: auto; min-width: 0; white-space: normal; font-size: 15px; }
+  /* 세발/입금 체크는 손가락으로 누르기 쉽게 키움 */
+  .tx-h-status .chk { width: 22px; height: 22px; }
+
+  /* 캠페인 표 → 행마다 카드 */
+  .tax-camp-table thead { display: none; }
+  .tax-camp-table, .tax-camp-table tbody, .tax-camp-table tfoot { display: block; width: 100%; }
+  .tax-camp-table tr { display: block; position: relative; padding: 9px 40px 9px 12px; border-bottom: 1px solid var(--border); }
+  .tax-camp-table tbody tr:last-child { border-bottom: none; }
+  .tax-camp-table td { display: inline; padding: 0 !important; border: none !important; white-space: normal !important;
+    width: auto !important; min-width: 0 !important; max-width: none !important; overflow: visible !important; }
+  .tax-camp-table td[data-l]::before { content: attr(data-l); color: var(--text3); font-size: 11px; font-weight: 400; }
+  .tax-camp-table td.tx-c-item { display: block; font-size: 13px; margin-bottom: 3px; }
+  .tax-camp-table td.tx-c-biz { display: block; font-size: 11.5px; color: var(--text2); margin-bottom: 4px; }
+  .tax-camp-table td.tx-c-date, .tax-camp-table td.tx-c-mgr, .tax-camp-table td.tx-c-amt { margin-right: 10px; font-size: 12px; }
+  .tax-camp-table td.tx-c-mail { display: block; font-size: 11.5px; margin-top: 3px; word-break: break-all; }
+  .tax-camp-table td.tax-memo-cell { display: block; font-size: 11.5px; margin-top: 3px; text-overflow: clip !important; }
+  .tax-camp-table td.tx-c-nomemo { display: none; }
+  .tax-camp-table td.tx-c-del { position: absolute; top: 6px; right: 4px; }
+  .tax-camp-table tfoot td.tx-c-sumlbl, .tax-camp-table tfoot td.tx-c-sumpad { display: none; }
+  .tax-camp-sum td { background: none !important; }
+  .tax-camp-sum { background: #f0f4f8; }
+}
+
+/* ══ 프로젝트일지 '확인' 창 — 휴대폰 (2026-11-30): 대상 줄(광고주|프로젝트|캠페인|매체)이 한 줄 고정이라 넘침 → 줄바꿈 ══ */
+@media (max-width: 768px) {
+  #pl-modal-issueview .pl-lgnew-mi { white-space: normal; }
+  #pl-modal-issueview .modal-body { max-height: calc(90vh - 130px) !important; }
+  #pl-modal-issueview .pl-detbox { padding-right: 4px; }
+}

@@ -12023,20 +12023,20 @@ function renderTaxList() {
       const monthShort = (t.month || '').replace(/\d+년/, '');
       const liveSupply = _taxRefSupplyAmt(t);
       return `<tr>
-        <td style="padding:7px 10px 7px 10px;white-space:nowrap;">${t.issueDate||'—'}</td>
-        <td style="width:150px;min-width:150px;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${_escHtml(t.bizName||'—')}</td>
-        <td style="font-weight:500;">${_escHtml(campName)}</td>
-        <td style="color:var(--text2);">${_escHtml(mgr)}</td>
-        <td class="td-r">${liveSupply ? liveSupply.toLocaleString() : '—'}</td>
-        <td class="td-r" style="font-weight:600;">${t.vatAmt ? t.vatAmt.toLocaleString() : '—'}</td>
-        <td style="color:var(--text2);">${_escHtml(t.contactEmail||'—')}</td>
-        <td class="tax-memo-cell" data-memo="${_escHtml(t.memo||'')}"
+        <td class="tx-c-date" data-l="발행 " style="padding:7px 10px 7px 10px;white-space:nowrap;">${t.issueDate||'—'}</td>
+        <td class="tx-c-biz" style="width:150px;min-width:150px;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${_escHtml(t.bizName||'—')}</td>
+        <td class="tx-c-item" style="font-weight:500;">${_escHtml(campName)}</td>
+        <td class="tx-c-mgr" data-l="담당 " style="color:var(--text2);">${_escHtml(mgr)}</td>
+        <td class="td-r tx-c-amt" data-l="공급 ">${liveSupply ? liveSupply.toLocaleString() : '—'}</td>
+        <td class="td-r tx-c-amt" data-l="VAT포함 " style="font-weight:600;">${t.vatAmt ? t.vatAmt.toLocaleString() : '—'}</td>
+        <td class="tx-c-mail" style="color:var(--text2);">${_escHtml(t.contactEmail||'—')}</td>
+        <td class="tax-memo-cell${t.memo ? '' : ' tx-c-nomemo'}" data-memo="${_escHtml(t.memo||'')}"
           style="width:150px;min-width:150px;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:${t.memo?'pointer':'default'};color:var(--text2);"
           onmouseenter="if(this.dataset.memo)showMemoBubble(this,this.dataset.memo)"
           onmouseleave="if(document.getElementById('tax-memo-bubble')?.dataset.sticky!=='1')hideMemoBubble()"
           onclick="event.stopPropagation();if(this.dataset.memo)showMemoBubbleSticky(this,this.dataset.memo)"
         >${_escHtml(t.memo||'')}</td>
-        <td style="text-align:right;padding:4px 8px;">
+        <td class="tx-c-del" style="text-align:right;padding:4px 8px;">
           ${canDel ? `<button class="btn btn-ghost btn-sm" style="color:var(--red);border-color:transparent;font-size:11px;" onclick="deleteTax(${t.id})">×</button>` : ''}
         </td>
       </tr>`;
@@ -12047,10 +12047,10 @@ function renderTaxList() {
 
     const sumRow = dispItems.length > 1 ? `
       <tr class="tax-camp-sum">
-        <td colspan="4" style="text-align:right;color:var(--text3);font-size:11px;">합계</td>
-        <td class="td-r">${supplySum.toLocaleString()}</td>
-        <td class="td-r">${vatSum.toLocaleString()}</td>
-        <td colspan="2"></td>
+        <td colspan="4" class="tx-c-sumlbl" style="text-align:right;color:var(--text3);font-size:11px;">합계</td>
+        <td class="td-r tx-c-amt" data-l="합계 공급 ">${supplySum.toLocaleString()}</td>
+        <td class="td-r tx-c-amt" data-l="VAT포함 ">${vatSum.toLocaleString()}</td>
+        <td colspan="2" class="tx-c-sumpad"></td>
       </tr>` : '';
 
     const bodyHtml = isCollapsed ? '' : `
@@ -12090,17 +12090,17 @@ function renderTaxList() {
       <div class="tax-card" data-gid="${gid}"${isSuperseded ? ' style="opacity:0.55;"' : ''}>
         <div class="tax-card-head">
           <div class="tax-card-toggle" onclick="taxToggleCollapse(${gid})">${isCollapsed ? '▶' : '▼'}</div>
-          <div class="tax-card-head-main" style="display:grid;grid-template-columns:170px 1px 1fr;grid-template-rows:auto auto;gap:0;">
+          <div class="tax-card-head-main tx-h-grid" style="display:grid;grid-template-columns:170px 1px 1fr;grid-template-rows:auto auto;gap:0;">
             <!-- [1,1]: 번호 + 원본 표시(수정발행인 경우) -->
-            <div style="grid-column:1;grid-row:1;padding-right:40px;padding-bottom:4px;white-space:nowrap;display:flex;align-items:center;gap:6px;">
+            <div class="tx-h-num" style="grid-column:1;grid-row:1;padding-right:40px;padding-bottom:4px;white-space:nowrap;display:flex;align-items:center;gap:6px;">
               <span style="font-size:11px;font-weight:700;color:var(--primary);background:var(--primary-light);padding:2px 0px;border-radius:10px;white-space:nowrap;">${_taxGroupLabel(gid)}</span>
               <span style="font-size:11px;color:${rep.taxType === 'adv' ? 'var(--primary,#1a73e8)' : '#7c3aed'};background:${rep.taxType === 'adv' ? 'rgba(26,115,232,.1)' : 'rgba(124,58,237,.1)'};padding:2px 8px;border-radius:20px;font-weight:600;">${rep.taxType === 'adv' ? '광고주' : '매체'}</span>
               ${backwardBadge}
             </div>
             <!-- 세로선: 두 행 전체 -->
-            <div style="grid-column:2;grid-row:1/span 2;background:black;margin:0 16px;"></div>
+            <div class="tx-h-sep" style="grid-column:2;grid-row:1/span 2;background:black;margin:0 16px;"></div>
             <!-- [1,2]: 수정발행 바로가기·세발·입금·요청자·날짜들 (좌측 정렬) -->
-            <div style="grid-column:3;grid-row:1;display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--text2);padding-bottom:4px;">
+            <div class="tx-h-status" style="grid-column:3;grid-row:1;display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--text2);padding-bottom:4px;">
               ${forwardBadge}
               <div style="display:flex;align-items:center;gap:6px;">
                 <span style="font-size:11px;color:var(--text3);">세발</span>
@@ -12127,11 +12127,11 @@ function renderTaxList() {
                 : (isDone ? `<button class="btn btn-ghost btn-sm${(rep.noteCampaignIds||[]).length ? '' : ' tax-ref-empty'}" onclick="taxOpenNoteCampModal(${gid})">참조 캠페인 ${(rep.noteCampaignIds||[]).length}건 ▾</button>` : '')}
             </div>
             <!-- [2,1]: 업체명 -->
-            <div style="grid-column:1;grid-row:2;padding-right:40px;white-space:nowrap;display:flex;align-items:center;">
+            <div class="tx-h-company" style="grid-column:1;grid-row:2;padding-right:40px;white-space:nowrap;display:flex;align-items:center;">
               <span class="tax-card-company">${_escHtml(rep.company||'(업체명 없음)')}</span>
             </div>
             <!-- [2,2]: 공급가·부가세포함·수정/삭제 -->
-            <div style="grid-column:3;grid-row:2;display:flex;align-items:center;gap:10px;">
+            <div class="tx-h-amt" style="grid-column:3;grid-row:2;display:flex;align-items:center;gap:10px;">
               <span style="font-size:12px;color:var(--text2);${isSuperseded ? 'text-decoration:line-through;' : ''}">공급가 <b style="color:var(--text1);">${supplySum.toLocaleString()}</b></span>
               <span style="font-size:12px;color:var(--text2);${isSuperseded ? 'text-decoration:line-through;' : ''}">부가세포함 <b style="color:var(--text1);">${vatSum.toLocaleString()}</b></span>
               ${isSuperseded ? `<span style="font-size:11px;font-weight:600;color:var(--red);">취소됨(집계 제외)</span>` : ''}

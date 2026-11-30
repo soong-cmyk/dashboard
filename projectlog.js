@@ -2627,8 +2627,14 @@ async function plJumpToLog(logId) {
   _plEnsureFullyLoaded();
   const searchEl = document.getElementById('pl-mine-search');
   if (searchEl) searchEl.value = '';
-  let tries = 0;
+  let tries = 0, viewOpened = false;
   const tryScroll = () => {
+    // 휴대폰에선 목록 표가 좁아 펼친 행을 읽기 어렵다 — 슬랙/🔔 바로가기로 오면 읽기 전용 '확인' 창을
+    // 바로 띄운다(모바일에선 아래에서 올라오는 시트). 목록 이동·강조는 뒤에서 그대로 진행(2026-11-30).
+    if (!viewOpened && window.matchMedia?.('(max-width: 768px)').matches && PL_LOGS.some(l => l.id === logId)) {
+      viewOpened = true;
+      _plOpenIssueView(logId);
+    }
     // 서브탭 하나만 렌더되므로, 로그가 로딩된 뒤에는 그게 속한 쪽(작성/관련·멘션)으로 미리 전환해둬야
     // 엉뚱한 탭을 보고 있다가 못 찾는 일이 없다.
     const log = PL_LOGS.find(l => l.id === logId);
@@ -2644,7 +2650,7 @@ async function plJumpToLog(logId) {
     const rowEl = document.getElementById(`pl-row-${_plMineFocusRep || logId}`);
     if (!rowEl) {
       if (++tries < 15) { setTimeout(tryScroll, 300); }
-      else toast('일지를 찾을 수 없습니다(삭제되었을 수 있습니다)', 'err');
+      else if (!viewOpened) toast('일지를 찾을 수 없습니다(삭제되었을 수 있습니다)', 'err');
       return;
     }
     setTimeout(() => {
