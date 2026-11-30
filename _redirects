@@ -1,0 +1,10 @@
+# Netlify 설정 — 사이트 폴더에 같이 올라가지만 웹에 공개할 필요 없는 파일은 404로 막는다(2026-11-30).
+# 개발 문서(데이터 구조 설명 등)·개발용 스크립트·로컬 도구 설정. 파일은 git에서 계속 관리한다.
+# 새 문서·도구 파일을 사이트 폴더에 추가하면 여기에도 한 줄 넣을 것.
+/README.md            /404.html  404!
+/DB_SCHEMA.md         /404.html  404!
+/AI_QUERY_CHATBOT.md  /404.html  404!
+/check-refs.js        /404.html  404!
+/.gitignore           /404.html  404!
+/.claude/*            /404.html  404!
+/_redirects           /404.html  404!
