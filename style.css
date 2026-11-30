@@ -1110,7 +1110,7 @@ body:has(#data-loading-pill.show) #mini-loading-pill{opacity:0;}
   .tax-stat-grid > .stat-card:first-child { grid-column: span 2; }
   .tax-stat-grid .stat-card { padding: 10px 12px; min-width: 0; }
   .tax-stat-grid .stat-val { font-size: 16px !important; }
-  .tax-tip { font-size: 11.5px !important; padding: 8px 10px !important; }
+  .tax-tip { display: block !important; font-size: 11.5px !important; padding: 8px 10px !important; line-height: 1.5; }
 
   /* 카드 머리: 번호 → 업체명 → 금액·버튼 → 세발/입금·날짜 순서로 세로 배치 */
   .tax-card-toggle { align-self: flex-start; padding-top: 12px; }
@@ -1121,6 +1121,8 @@ body:has(#data-loading-pill.show) #mini-loading-pill{opacity:0;}
   .tx-h-company { order: 2; }
   .tx-h-amt { order: 3; flex-wrap: wrap; gap: 6px 10px !important; }
   .tx-h-status { order: 4; gap: 6px 10px !important; }
+  /* 줄바꿈되면 어색한 '|' 구분선은 숨김 */
+  .tx-h-amt > span[style*="color:var(--border)"], .tx-h-status > span[style*="color:var(--border)"] { display: none; }
   .tax-card-company { width: auto; min-width: 0; white-space: normal; font-size: 15px; }
   /* 세발/입금 체크는 손가락으로 누르기 쉽게 키움 */
   .tx-h-status .chk { width: 22px; height: 22px; }
