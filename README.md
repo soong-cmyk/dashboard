@@ -215,9 +215,8 @@ MMS·LMS·PUSH·카톡MSG 기준 CTR 성과를 다각도로 분석하는 화면 
 ---
 
 ### 사용 설명서
-- `manual.html`: 실무자용 (캠페인 등록·성과입력·세금계산서 요청 등)
-- `manager_manual.html`: 관리자용 (정산 확인·지급요청서·세금계산서 발행 처리 등)
-- 로그인 직급(본부장·이사·대표이사)에 따라 자동으로 해당 설명서 오픈
+- `help.html` 한 장(직급 구분 없음, 왼쪽 목차·검색). 상단 ? 버튼은 `help.html`, 프로젝트일지 안내 버튼은 `help.html#log`로 열림
+- 예전 manual.html·manager_manual.html·프로젝트일지_작성가이드_v2.html은 2026-11-28 삭제(help.html로 대체)
 
 ---
 
