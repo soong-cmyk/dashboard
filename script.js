@@ -882,19 +882,29 @@ function _usagePopulateUserSel() {
   sel.dataset.init = '1';
 }
 
+// 기기 칸: 휴대폰+태블릿 비율과 건수. 기기 기록이 없는 기간(2026-11-30 이전)만 있으면 '—'
+function _usageDevCell(dev) {
+  const d = dev || {}, pc = d.pc || 0, mob = d.mob || 0, tab = d.tab || 0, n = pc + mob + tab;
+  if (!n) return '<span style="color:var(--text3);">—</span>';
+  const pct = Math.round((mob + tab) / n * 100);
+  const tip = `PC ${pc} · 휴대폰 ${mob} · 태블릿 ${tab} (기기 기록된 방문 ${n}회)`;
+  return `<span title="${tip}"${pct ? ' style="font-weight:600;"' : ' style="color:var(--text3);"'}>${pct}%</span> <span style="font-size:11px;color:var(--text3);">(${mob + tab}/${n})</span>`;
+}
+
 async function renderUsageMenuStats() {
   const tbody = document.getElementById('usage-menu-tbody');
   const userSel = document.getElementById('usage-menu-user-sel');
   if (!tbody || !window._db) return;
-  tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;color:var(--text3);padding:24px;">&nbsp;</td></tr>';
+  tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--text3);padding:24px;">&nbsp;</td></tr>';
   const selectedUserId = userSel?.value || '';
   try {
     const statsByScreen = {};
     const _bump = (screen, add) => {
-      if (!statsByScreen[screen]) statsByScreen[screen] = { visitCount:0, totalDurationSec:0, totalLoadMs:0, loadSampleCount:0 };
+      if (!statsByScreen[screen]) statsByScreen[screen] = { visitCount:0, totalDurationSec:0, totalLoadMs:0, loadSampleCount:0, dev:{} };
       const s = statsByScreen[screen];
       s.visitCount += add.visitCount||0; s.totalDurationSec += add.totalDurationSec||0;
       s.totalLoadMs += add.totalLoadMs||0; s.loadSampleCount += add.loadSampleCount||0;
+      Object.keys(add.dev || {}).forEach(k => { s.dev[k] = (s.dev[k] || 0) + (add.dev[k] || 0); });
     };
     if (!selectedUserId) {
       const snap = await window._db.collection('screenStatsDaily').get();
@@ -907,11 +917,11 @@ async function renderUsageMenuStats() {
       const snap = await window._db.collection('userStatsDaily').get();
       snap.forEach(d => {
         const scr = d.data()[selectedUserId]?.screens || {};
-        Object.keys(scr).forEach(screen => _bump(screen, { visitCount: scr[screen].v || 0, totalDurationSec: scr[screen].d || 0 }));
+        Object.keys(scr).forEach(screen => _bump(screen, { visitCount: scr[screen].v || 0, totalDurationSec: scr[screen].d || 0, dev: scr[screen].dev }));
       });
     }
     const screens = Object.keys(statsByScreen).sort((a,b) => statsByScreen[b].visitCount - statsByScreen[a].visitCount);
-    if (!screens.length) { tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;color:var(--text3);padding:24px;">데이터가 없습니다.</td></tr>'; return; }
+    if (!screens.length) { tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--text3);padding:24px;">데이터가 없습니다.</td></tr>'; return; }
     tbody.innerHTML = screens.map(screen => {
       const s = statsByScreen[screen];
       const avgDur = s.visitCount ? Math.round(s.totalDurationSec / s.visitCount) : 0;
@@ -921,10 +931,11 @@ async function renderUsageMenuStats() {
         <td style="text-align:right;">${s.visitCount.toLocaleString()}회</td>
         <td style="text-align:right;">${avgDur.toLocaleString()}초</td>
         <td style="text-align:right;">${avgLoad != null ? avgLoad.toLocaleString() + 'ms' : '—'}</td>
+        <td style="text-align:right;">${_usageDevCell(s.dev)}</td>
       </tr>`;
     }).join('');
   } catch(e) {
-    tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;color:var(--red);padding:24px;">불러오기 실패</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--red);padding:24px;">불러오기 실패</td></tr>';
     console.error('[사용현황] 메뉴 이용 통계 로드 실패:', e);
   }
 }
@@ -961,8 +972,9 @@ async function renderUsagePeople() {
         if (excluded(uid)) return;
         const v = day[uid] || {};
         if (!v.visits && !v.dur) return;
-        const p = perUser[uid] || (perUser[uid] = { visits: 0, dur: 0, days: new Set(), last: null, screens: {} });
+        const p = perUser[uid] || (perUser[uid] = { visits: 0, dur: 0, days: new Set(), last: null, screens: {}, dev: {} });
         p.visits += v.visits || 0; p.dur += v.dur || 0; p.days.add(date);
+        Object.keys(v.dev || {}).forEach(k => { p.dev[k] = (p.dev[k] || 0) + (v.dev[k] || 0); });
         const at = v.last?.toDate ? v.last.toDate() : (v.last ? new Date(v.last) : null);
         if (at && (!p.last || at > p.last)) p.last = at;
         Object.keys(v.screens || {}).forEach(s => {
@@ -986,20 +998,21 @@ async function renderUsagePeople() {
     const people = userIds.map(uid => {
       const p = perUser[uid], u = uMap[uid] || {};
       const dormant = p.last ? (nowT - p.last.getTime()) > 7 * 86400000 : true;
-      return { name: u.name || uid, org: [u.bonbu, u.dept].filter(Boolean).join(' ') || '—', visits: p.visits, dur: p.dur, activeDays: p.days.size, last: p.last, top: top3(p.screens), dormant };
+      return { name: u.name || uid, org: [u.bonbu, u.dept].filter(Boolean).join(' ') || '—', visits: p.visits, dur: p.dur, activeDays: p.days.size, last: p.last, top: top3(p.screens), dev: p.dev, dormant };
     }).sort((a, b) => b.visits - a.visits);
     const peopleTable = `<div class="table-card">
       <div class="table-header"><span class="card-title" style="font-size:15px;font-weight:600;">사람별 사용량</span>
         <span style="font-size:11px;color:var(--text3);margin-left:8px;">활동 사용자 ${activeCount}명 · 최근 7일+ 미접속=휴면</span></div>
       <div class="table-wrap"><table class="data-table" style="font-size:12.5px;"><thead><tr>
         <th>사용자</th><th>소속</th><th style="text-align:right;">방문</th><th style="text-align:right;">체류</th>
-        <th style="text-align:right;">활동일</th><th style="white-space:nowrap;">마지막 접속</th><th>최다 이용 화면 TOP3</th>
+        <th style="text-align:right;">활동일</th><th style="text-align:right;white-space:nowrap;" title="휴대폰·태블릿 방문 비율 (2026-11-30부터 기록)">휴대폰</th><th style="white-space:nowrap;">마지막 접속</th><th>최다 이용 화면 TOP3</th>
       </tr></thead><tbody>${people.map(r => `<tr${r.dormant ? ' style="opacity:.55;"' : ''}>
         <td>${_escHtml(r.name)}${r.dormant ? ' <span style="font-size:10px;color:var(--warn);">휴면</span>' : ''}</td>
         <td>${_escHtml(r.org)}</td>
         <td style="text-align:right;font-weight:600;">${r.visits.toLocaleString()}</td>
         <td style="text-align:right;">${fmtDur(r.dur)}</td>
         <td style="text-align:right;">${r.activeDays}일</td>
+        <td style="text-align:right;white-space:nowrap;">${_usageDevCell(r.dev)}</td>
         <td style="white-space:nowrap;color:var(--text2);">${fmtDate(r.last)}</td>
         <td style="color:var(--text2);">${_escHtml(r.top)}</td></tr>`).join('')}</tbody></table></div></div>`;
 
@@ -1130,6 +1143,23 @@ function _usageDateStr(d) {
   return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 }
 
+// 접속 기기 종류 — 'pc' | 'mob'(휴대폰) | 'tab'(태블릿). 모델명 등 자세한 정보는 남기지 않는다(2026-11-30~ 기록).
+// 휴대폰의 'PC 버전 보기'는 UA가 PC처럼 바뀌므로 터치+좁은 화면이면 휴대폰으로 본다.
+let _usageDevKind = null;
+function _usageDevice() {
+  if (_usageDevKind) return _usageDevKind;
+  const ua = navigator.userAgent || '';
+  const touch = (navigator.maxTouchPoints || 0) > 1;
+  const short = Math.min(screen.width || 0, screen.height || 0);
+  let k = 'pc';
+  if (/iPad|Tablet|PlayBook|Silk/i.test(ua) || (/Android/i.test(ua) && !/Mobile/i.test(ua))) k = 'tab';
+  else if (/Macintosh/i.test(ua) && touch) k = 'tab';                 // iPadOS는 Mac으로 보고함
+  else if (navigator.userAgentData?.mobile || /Mobi|iPhone|iPod|Android/i.test(ua)) k = 'mob';
+  else if (touch && short && short < 600) k = 'mob';
+  return (_usageDevKind = k);
+}
+const USAGE_DEV_LABELS = { pc: 'PC', mob: '휴대폰', tab: '태블릿' };
+
 // 화면 전환 시 호출 — 이전 화면 정리 후 새 화면 타이머 시작
 function _usageBeginVisit(screen, loadMs) {
   _usageEndVisit();
@@ -1173,17 +1203,19 @@ async function _usageWriteVisit(screen, durationSec) {
   const ref = _usageVisitRef, enter = _usageVisitEnter || new Date();
   const date = _usageDateStr(enter), uid = currentUser.id, hour = String(enter.getHours());
   const inc = firebase.firestore.FieldValue.increment;
+  const dev = _usageDevice();
   const results = await Promise.allSettled([
-    ref.set({ screen, userId: uid, enterAt: enter, date, durationSec: inc(durationSec) }, { merge: true }),
+    ref.set({ screen, userId: uid, enterAt: enter, date, dev, durationSec: inc(durationSec) }, { merge: true }),
     window._db.collection('screenStatsDaily').doc(date).set({
-      [screen]: Object.assign({ totalDurationSec: inc(durationSec) }, first ? { visitCount: inc(1) } : {})
+      [screen]: Object.assign({ totalDurationSec: inc(durationSec) }, first ? { visitCount: inc(1), dev: { [dev]: inc(1) } } : {})
     }, { merge: true }),
     // 사람별 일별 집계 — 사용현황 '사람·팀' 탭과 메뉴 탭 사람 필터가 이 문서(하루 1개)만 읽는다
+    // dev: 기기별 방문 수(방문 1번 = 1). 2026-11-30 이전 기록엔 없음
     window._db.collection('userStatsDaily').doc(date).set({
       [uid]: Object.assign(
         { dur: inc(durationSec), last: new Date(),
-          screens: { [screen]: Object.assign({ d: inc(durationSec) }, first ? { v: inc(1) } : {}) } },
-        first ? { visits: inc(1), hours: { [hour]: inc(1) } } : {})
+          screens: { [screen]: Object.assign({ d: inc(durationSec) }, first ? { v: inc(1), dev: { [dev]: inc(1) } } : {}) } },
+        first ? { visits: inc(1), hours: { [hour]: inc(1) }, dev: { [dev]: inc(1) } } : {})
     }, { merge: true }),
   ]);
   results.forEach(r => { if (r.status === 'rejected') console.error('[사용현황] 방문기록 저장 실패:', r.reason); });
