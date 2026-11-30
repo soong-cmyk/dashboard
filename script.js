@@ -6834,8 +6834,9 @@ function _renderMiniList(campaigns, listElId) {
     listEl.innerHTML = '<div style="text-align:center;padding:16px;color:var(--text3);font-size:13px;">해당 조건의 캠페인이 없습니다.</div>';
     return;
   }
+  const pos = new Map(DATA.map((x, i) => [x, i]));   // 줄마다 DATA.indexOf 하던 것(건수² 비교) 대신
   listEl.innerHTML = campaigns.map(c => {
-    const idx = DATA.indexOf(c);
+    const idx = pos.get(c);
     const color = _categoryColor(_getCat(c));
     const dateStr = _formatDate(c.date);
     // 모바일용 짧은 날짜: MM-DD HH:mm
@@ -6853,6 +6854,16 @@ function _renderMiniList(campaigns, listElId) {
   }).join('');
 }
 
+// ── 대시보드 기간: 위쪽 '통계' 월 선택이 대시보드 전체(통계·단계별 현황·나의 캠페인)에 적용(2026-11-30) ──
+// 월을 고르면 올해 그 달, '전체'면 올해 — 집행일(c.date) 기준. 예전엔 통계 카드에만 걸리고 아래 단계별 현황은 불러온 전체(2,000건+)였음
+function _dashPrefix() {
+  const m = document.getElementById('dash-stat-month')?.value || '';
+  const y = String(new Date().getFullYear());
+  return m ? `${y}-${m}` : y;
+}
+function _dashScope(list) { const p = _dashPrefix(); return list.filter(c => (c.date || '').startsWith(p)); }
+function _dashScopeLabel() { const m = document.getElementById('dash-stat-month')?.value || ''; return m ? `${+m}월 캠페인` : `${new Date().getFullYear()}년 캠페인`; }
+
 // ── 브레인큐브: 전체 캠페인 단계별 리스트 ──
 let activeAllFilter = '부킹확정';
 
@@ -6862,7 +6873,7 @@ function filterAllList(type) {
   const activeRow = document.getElementById('stage-' + type);
   if (activeRow) activeRow.classList.add('active-stage');
 
-  _renderMiniList(DATA.filter(c => c.status === type), 'allMiniList');
+  _renderMiniList(_dashScope(DATA).filter(c => c.status === type), 'allMiniList');
 }
 
 // ── 나의 캠페인: 내 캠페인만 단계별 필터 ──
@@ -6875,7 +6886,7 @@ function filterMyList(type) {
   const activeBoard = document.getElementById(boardMap[type]);
   if (activeBoard) activeBoard.classList.add('active-board');
 
-  const myCampaigns = currentUser?.isAdmin ? DATA : DATA.filter(c => c.ops === (currentUser?.name || ''));
+  const myCampaigns = _dashScope(currentUser?.isAdmin ? DATA : DATA.filter(c => c.ops === (currentUser?.name || '')));
   _renderMiniList(myCampaigns.filter(c => c.status === type), 'myMiniList');
 }
 
@@ -6924,17 +6935,19 @@ function renderDashboard() {
     ? (statAdc >= 100000000 ? (statAdc/100000000).toFixed(2).replace(/\.?0+$/,'')+'억원' : (statAdc/10000).toFixed(2).replace(/\.?0+$/,'')+'만원')
     : '—';
 
-  // 단계별 현황 (전체 캠페인 기준) - 건수
+  // 단계별 현황 — 고른 월(없으면 올해) 기준 건수
+  const scoped = _dashScope(DATA), myScoped = _dashScope(myCampaigns);
+  document.querySelectorAll('.dash-scope-lbl').forEach(el => el.textContent = _dashScopeLabel());
   ['부킹확정', '성과입력대기', '성과입력완료'].forEach(s => {
-    const cnt = DATA.filter(c => c.status === s).length;
+    const cnt = scoped.filter(c => c.status === s).length;
     const cntEl = document.getElementById('stage-cnt-' + s);
     if (cntEl) cntEl.textContent = cnt + '건';
   });
 
   // 나의 캠페인 보드 (내 캠페인 기준)
-  document.getElementById('mb-booking-cnt').textContent  = myCampaigns.filter(c => c.status === '부킹확정').length + '건';
-  document.getElementById('mb-sent-cnt').textContent     = myCampaigns.filter(c => c.status === '성과입력대기').length + '건';
-  document.getElementById('mb-settle-cnt').textContent   = myCampaigns.filter(c => c.status === '성과입력완료').length + '건';
+  document.getElementById('mb-booking-cnt').textContent  = myScoped.filter(c => c.status === '부킹확정').length + '건';
+  document.getElementById('mb-sent-cnt').textContent     = myScoped.filter(c => c.status === '성과입력대기').length + '건';
+  document.getElementById('mb-settle-cnt').textContent   = myScoped.filter(c => c.status === '성과입력완료').length + '건';
 
   filterAllList(activeAllFilter);
   filterMyList(activeMyCampaignFilter);
