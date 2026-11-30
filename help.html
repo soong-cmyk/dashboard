@@ -85,17 +85,84 @@
   .todo-box { color: var(--text3); font-size: 14px; }
   mark { background: #fff3bf; padding: 0 1px; border-radius: 2px; }
 
+  mark.hit { background: #ffe066; box-shadow: 0 0 0 2px #ffe066; }
+
+  /* 역할별 시작 카드 */
+  .roles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 22px; }
+  .role { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 18px; }
+  .role h3 { margin: 0 0 2px; font-size: 14.5px; }
+  .role p { font-size: 12.5px; color: var(--text2); margin-bottom: 8px; }
+  .role ol { list-style: none; padding: 0; gap: 2px; margin: 0; counter-reset: r; }
+  .role li { font-size: 13px; counter-increment: r; }
+  .role li::before { content: counter(r) '. '; color: var(--text3); font-weight: 700; }
+
+  /* 화면 구조도 (실제 화면을 단순화한 그림) */
+  .fig { margin: 14px 0 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface2); padding: 14px; }
+  .fig-title { font-size: 11.5px; font-weight: 800; color: var(--text3); letter-spacing: .04em; margin-bottom: 8px; }
+  .ui { background: var(--surface); border: 1px solid var(--border2); border-radius: 8px; padding: 10px; font-size: 12px; line-height: 1.4; overflow-x: auto; }
+  .ui-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .ui-row + .ui-row { margin-top: 8px; }
+  .ui-btn { border: 1px solid var(--border2); border-radius: 6px; padding: 2px 8px; background: var(--surface); font-size: 11.5px; white-space: nowrap; color: var(--text2); }
+  .ui-btn.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .ui-title { font-weight: 800; font-size: 13px; padding: 0 4px; }
+  .ui-sp { flex: 1; }
+  .ui-muted { color: var(--text3); font-size: 11.5px; }
+  .ui-card { flex: 1 1 90px; border: 1px solid var(--border); border-radius: 7px; padding: 6px 8px; background: var(--surface); min-width: 90px; }
+  .ui-card b { display: block; font-size: 13px; }
+  .ui-card small { color: var(--text3); font-size: 10.5px; }
+  .up { color: var(--green); font-size: 10.5px; font-weight: 700; } .dn { color: var(--red); font-size: 10.5px; font-weight: 700; }
+  .cal { display: grid; grid-template-columns: repeat(7, minmax(56px, 1fr)); border-top: 1px solid var(--border); border-left: 1px solid var(--border); min-width: 420px; }
+  .cal > div { border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); min-height: 52px; padding: 3px; font-size: 10.5px; position: relative; }
+  .cal .dn-h { min-height: 0; text-align: center; color: var(--text3); font-weight: 700; background: var(--surface2); }
+  .cal .d { color: var(--text3); font-size: 10px; }
+  .ev { display: block; border-radius: 4px; padding: 1px 4px; margin-top: 2px; font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #333; }
+  .c1 { background: #a5d8ff; } .c2 { background: #ffd8a8; } .c3 { background: #b2f2bb; } .c4 { background: #eebefa; }
+  .row-adv { display: flex; align-items: center; gap: 10px; border: 1px solid var(--border); border-radius: 7px; padding: 6px 8px; background: var(--surface); }
+  .row-adv + .row-adv { margin-top: 5px; }
+  .spark { display: flex; align-items: flex-end; gap: 2px; height: 18px; }
+  .spark i { display: block; width: 4px; background: #91a7ff; border-radius: 1px; }
+  .bars { display: flex; align-items: flex-end; gap: 5px; height: 56px; padding-top: 4px; }
+  .bars i { flex: 1; background: var(--accent); border-radius: 3px 3px 0 0; opacity: .8; position: relative; }
+  .bars i.prev { background: var(--border2); opacity: 1; }
+  .bars i.sel { opacity: 1; outline: 2px solid #1a1d2e33; }
+  .alert-line { border: 1px solid #ffd591; background: #fff7e6; color: #ad6800; border-radius: 7px; padding: 5px 8px; font-size: 11.5px; }
+  .chk { display: grid; grid-template-columns: 1.6fr repeat(4, 1fr); border: 1px solid var(--border); border-radius: 7px; overflow: hidden; min-width: 440px; }
+  .chk > div { padding: 5px 7px; border-bottom: 1px solid var(--border); font-size: 11.5px; text-align: center; background: var(--surface); }
+  .chk > div:nth-child(5n+1) { text-align: left; }
+  .chk .h { background: var(--surface2); font-weight: 700; color: var(--text2); }
+  .chk .who { background: var(--accent-light); color: var(--accent); font-size: 10.5px; font-weight: 700; border-bottom: 0; }
+  .fl { display: flex; align-items: stretch; gap: 6px; flex-wrap: wrap; }
+  .fl-step { flex: 1 1 130px; border: 1px solid var(--border2); background: var(--surface); border-radius: 8px; padding: 8px 10px; font-size: 12px; }
+  .fl-step b { display: block; font-size: 12.5px; margin-bottom: 2px; }
+  .fl-step small { color: var(--text3); font-size: 10.5px; display: block; }
+  .fl-arr { align-self: center; color: var(--text3); font-weight: 700; }
+  .fl-branch { margin-top: 8px; border: 1px dashed var(--yellow); background: var(--yellow-bg); border-radius: 8px; padding: 8px 10px; font-size: 12px; }
+  /* 그림 속 번호 ↔ 설명 */
+  .co { display: inline-flex; align-items: center; justify-content: center; width: 17px; height: 17px; border-radius: 50%; background: var(--red); color: #fff; font-size: 10.5px; font-weight: 800; flex: none; vertical-align: 1px; font-style: normal; }
+  .co-list { list-style: none; padding: 0; margin: 10px 0 0; gap: 3px; }
+  .co-list li { font-size: 12.5px; display: flex; gap: 6px; align-items: baseline; }
+
+  .toc-toggle { display: none; }
+
   @media (max-width: 860px) {
-    .side { position: static; width: auto; border-right: 0; border-bottom: 1px solid var(--border); }
+    html { scroll-padding-top: 130px; }
+    .side { position: sticky; top: 0; z-index: 30; width: auto; border-right: 0; border-bottom: 1px solid var(--border); padding: 12px 14px; max-height: 100vh; }
+    .side-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .side-title span { display: inline; margin: 0 0 0 6px; }
+    .toc-toggle { display: inline-block; font: inherit; font-size: 12.5px; font-weight: 700; padding: 5px 12px; border: 1px solid var(--border2); border-radius: 8px; background: var(--surface); color: var(--text); cursor: pointer; }
+    .side .search { margin: 10px 0 0; }
+    .side:not(.open) .toc { display: none; }
+    .side.open { overflow-y: auto; }
     .main { margin-left: 0; padding: 20px 16px 80px; }
     .chap { padding: 22px 18px; }
+    .roles { grid-template-columns: 1fr; }
   }
 </style>
 </head>
 <body>
 
 <aside class="side">
-  <div class="side-title">도움말<span>캠페인 대시보드 · 2026.11 기준</span></div>
+  <div class="side-title"><div>도움말<span>캠페인 대시보드 · 2026.11 기준</span></div><button type="button" class="toc-toggle" id="toc-toggle" aria-expanded="false" aria-controls="toc">목차 ☰</button></div>
   <div class="search">
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
     <input id="q" type="search" placeholder="검색 (예: 이어쓰기, 정산월)" autocomplete="off" aria-label="도움말 검색">
@@ -151,6 +218,38 @@
 </aside>
 
 <main class="main"><div class="wrap">
+
+<!-- 역할별 시작점 -->
+<div class="roles">
+  <div class="role">
+    <h3>처음 쓰는 실무자</h3>
+    <p>캠페인을 등록하고 성과를 넣는 순서대로</p>
+    <ol>
+      <li><a href="#start">시작하기</a></li>
+      <li><a href="#c-reg">캠페인 등록</a></li>
+      <li><a href="#perf">성과 입력</a></li>
+      <li><a href="#log">프로젝트일지</a></li>
+    </ol>
+  </div>
+  <div class="role">
+    <h3>정산 · 세금계산서</h3>
+    <p>금액 확인과 발행 요청·처리</p>
+    <ol>
+      <li><a href="#s-stl">정산 화면</a></li>
+      <li><a href="#s-tax">세금계산서 요청</a></li>
+      <li><a href="#f-diff">메뉴마다 금액이 다를 때</a></li>
+    </ol>
+  </div>
+  <div class="role">
+    <h3>팀장 · 본부장</h3>
+    <p>실적과 효율, 팀 관리</p>
+    <ol>
+      <li><a href="#kpi">KPI/매출현황</a></li>
+      <li><a href="#perfa">성과분석</a></li>
+      <li><a href="#x-users">사용자 관리</a></li>
+    </ol>
+  </div>
+</div>
 
 <!-- ═════════════ 1. 시작하기 ═════════════ -->
 <section class="chap" id="start">
@@ -468,6 +567,38 @@
   </ul>
 
   <h2 id="d-cal">캘린더</h2>
+  <div class="fig" role="img" aria-label="캘린더 화면 구조도">
+    <div class="fig-title">화면 구조 (단순화한 그림)</div>
+    <div class="ui">
+      <div class="ui-row">
+        <span class="ui-btn on">문자</span><span class="ui-btn">DA·IPTV·CPA</span><i class="co">1</i>
+        <span class="ui-sp"></span>
+        <span class="ui-btn">일</span><span class="ui-btn">주</span><span class="ui-btn on">월</span><i class="co">2</i>
+        <span class="ui-btn">‹</span><span class="ui-title">2026년 11월</span><i class="co">3</i><span class="ui-btn">›</span><span class="ui-btn">오늘</span><span class="ui-btn">🔍 필터</span>
+      </div>
+      <div class="ui-row"><span class="ui-muted">총발송 312만건 | 캠페인 148건 | 광고비 2.4억원</span><i class="co">6</i></div>
+      <div class="ui-row">
+        <div class="cal">
+          <div class="dn-h">일</div><div class="dn-h">월</div><div class="dn-h">화</div><div class="dn-h">수</div><div class="dn-h">목</div><div class="dn-h">금</div><div class="dn-h">토</div>
+          <div><span class="d">1</span><span class="ev c4">CPS 모음</span></div>
+          <div><span class="d">2</span><span class="ev c1">[10:00] 브랜드A_매체</span><span class="ev c2">[14:30] 브랜드B_매체</span></div>
+          <div><span class="d">3</span><span class="ev c3">[11:00] 브랜드C_매체</span> <i class="co">4</i></div>
+          <div><span class="d">4</span></div>
+          <div><span class="d">5</span><span class="ui-muted">빈 칸</span> <i class="co">5</i></div>
+          <div><span class="d">6</span><span class="ev c1">[09:00] 브랜드D_매체</span></div>
+          <div><span class="d">7</span></div>
+        </div>
+      </div>
+    </div>
+    <ul class="co-list">
+      <li><i class="co">1</i>탭: 문자는 발송일에, DA·IPTV·CPA는 기간 막대로. CPS·퍼미션콜은 매달 1일에 모아서</li>
+      <li><i class="co">2</i>일 · 주 · 월 보기</li>
+      <li><i class="co">3</i>제목을 누르면 연·월을 바로 고름</li>
+      <li><i class="co">4</i>캠페인: 색 = 광고 카테고리. 누르면 요약 창 → 상세보기</li>
+      <li><i class="co">5</i>빈 날짜 칸을 누르면 그 날짜로 캠페인 등록 창</li>
+      <li><i class="co">6</i>필터에 걸린 이번 달 합계</li>
+    </ul>
+  </div>
   <h3>탭과 보기</h3>
   <div class="tbl-wrap"><table>
     <tr><th>탭</th><th>보이는 것</th></tr>
@@ -510,6 +641,28 @@
 
   <h2 id="a-history">광고주 히스토리</h2>
   <p>처음 열리는 기본 탭입니다. 광고주별로 지금까지 집행한 캠페인과 성과를 봅니다.</p>
+  <div class="fig" role="img" aria-label="광고주 히스토리 화면 구조도">
+    <div class="fig-title">화면 구조 (단순화한 그림)</div>
+    <div class="ui">
+      <div class="ui-row"><span class="ui-btn">광고주 선택 ▾</span><span class="ui-btn">브랜드 전체 ▾</span><span class="ui-btn">🔍 직접 검색</span><i class="co">1</i><span class="ui-sp"></span><span class="ui-btn">DB등록 건만</span><span class="ui-btn">월별 소계 포함</span><span class="ui-btn">⬇ 엑셀</span></div>
+      <div class="ui-row">
+        <div class="ui-card"><small>광고주</small><b>최근 3개월 42곳 / 118</b></div>
+        <div class="ui-card"><small>평균 CTR (문자)</small><b>1.9%</b></div>
+        <div class="ui-card"><small>캠페인</small><b>1,204건</b></div><i class="co">2</i>
+      </div>
+      <div class="ui-row"><span class="ui-muted">광고주 118곳</span><span class="ui-sp"></span><span class="ui-btn on">최근 집행순</span><span class="ui-btn">캠페인 많은 순</span><span class="ui-btn">가나다순</span><i class="co">3</i></div>
+      <div class="ui-row" style="display:block">
+        <div class="row-adv"><b style="flex:1">광고주 A</b><span class="ui-muted">34건 · 11-24</span><span>CTR 2.4% <span class="up">▲</span></span><span class="spark"><i style="height:6px"></i><i style="height:12px"></i><i style="height:9px"></i><i style="height:16px"></i><i style="height:14px"></i><i style="height:18px"></i></span><span class="ui-muted">매체X 외</span><i class="co">4</i></div>
+        <div class="row-adv"><b style="flex:1">광고주 B</b><span class="ui-muted">12건 · 10-02</span><span>CTR 1.1% <span class="dn">▼</span></span><span class="spark"><i style="height:10px"></i><i style="height:4px"></i><i style="height:8px"></i><i style="height:3px"></i><i style="height:0"></i><i style="height:0"></i></span><span class="ui-muted">매체Y</span></div>
+      </div>
+    </div>
+    <ul class="co-list">
+      <li><i class="co">1</i>광고주 → 브랜드로 좁히거나 직접 검색. 고르면 표 위에 캠페인 인사이트 카드가 나옴</li>
+      <li><i class="co">2</i>요약 카드 (카드 옆 ?에 계산 방식)</li>
+      <li><i class="co">3</i>정렬</li>
+      <li><i class="co">4</i>광고주 줄: 캠페인 수 · 최근 집행일 · 평균 CTR(전체 대비 ▲▼) · 월별 캠페인 수 막대 · 주요 매체. 누르면 캠페인 표가 펼쳐짐</li>
+    </ul>
+  </div>
   <ul>
     <li>위쪽 <b>요약 카드</b>: 광고주 수(최근 3개월 집행한 곳 / 전체), 평균 CTR 등. 카드 옆 <span class="k">?</span>에 계산 방식이 있습니다.</li>
     <li>광고주 줄마다 캠페인 수, 최근 집행일, 평균 CTR(전체 평균 대비 ▲▼), 월별 캠페인 수 막대, 주요 매체가 보입니다. 줄을 누르면 캠페인 표가 펼쳐집니다.</li>
@@ -570,6 +723,28 @@
   <div class="box warn"><b>문자 발송 상품만</b> 셉니다. DA·IPTV·CPA·CPS·퍼미션콜은 빠집니다(CPA의 '노출수' 같은 다른 단위가 발송량에 섞이지 않게).</div>
 
   <h2 id="m-top">위쪽 영역</h2>
+  <div class="fig" role="img" aria-label="월별 발송량 위쪽 영역 구조도">
+    <div class="fig-title">화면 구조 (단순화한 그림)</div>
+    <div class="ui">
+      <div class="ui-row"><div class="alert-line" style="flex:1">⚠ 확인 필요 — 실발송 미입력 9건 · 발송률 90% 미만 4건 · 부킹−실발송 차이 38만건 ▾</div><i class="co">1</i></div>
+      <div class="ui-row">
+        <div class="ui-card"><small>캠페인</small><b>148</b><span class="up">▲ 12</span></div>
+        <div class="ui-card"><small>부킹 수량</small><b>350만</b></div>
+        <div class="ui-card"><small>실발송 (발송률)</small><b>312만 (89%)</b><span class="dn">▼ 3%</span></div>
+        <div class="ui-card"><small>광고비</small><b>2.4억</b></div><i class="co">2</i>
+      </div>
+      <div class="ui-row"><span class="ui-btn on">실발송</span><span class="ui-btn">광고비</span><span class="ui-btn">캠페인 수</span><i class="co">3</i></div>
+      <div class="ui-row" style="display:block">
+        <div class="bars"><i class="prev" style="height:40%"></i><i style="height:45%"></i><i class="prev" style="height:50%"></i><i style="height:55%"></i><i class="prev" style="height:48%"></i><i style="height:62%"></i><i class="prev" style="height:60%"></i><i style="height:70%"></i><i class="prev" style="height:66%"></i><i class="sel" style="height:88%"></i></div>
+        <div class="ui-muted" style="margin-top:4px">회색 = 작년 같은 달 · 파랑 = 올해 (막대를 누르면 그 달로)</div>
+      </div>
+    </div>
+    <ul class="co-list">
+      <li><i class="co">1</i>확인 필요: 펼치면 미입력·발송률 미달 목록, 줄을 누르면 캠페인이 열림</li>
+      <li><i class="co">2</i>요약 카드: 월을 고르면 지난달 대비 ▲▼</li>
+      <li><i class="co">3</i>올해 1~12월 추이 (실발송 / 광고비 / 캠페인 수)</li>
+    </ul>
+  </div>
   <ul>
     <li><b>⚠ 확인 필요</b>: 발송일이 지났는데 실발송이 비어 있는 건, 발송률(실발송 ÷ 부킹)이 90% 미만인 건의 수와 부킹−실발송 차이. 펼치면 두 목록을 오가며 볼 수 있고, 줄을 누르면 캠페인이 열립니다. 차이는 "아직 안 넣은 부킹"과 "넣었지만 부족한 몫"으로 나눠 보여 줍니다.</li>
     <li><b>요약 카드</b>: 캠페인 수 · 부킹 수량 · 실발송(발송률) · 광고비. 월을 고르면 지난달 대비 ▲▼가 붙습니다.</li>
@@ -606,6 +781,19 @@
   </ul>
   <div class="box tip"><b>월 기준</b>: 문자류는 집행월, <b>DA·IPTV·CPA·CPS는 정산월</b>로 거릅니다. 정산월은 캠페인 등록·수정에서 넣고, 비어 있으면 집행(시작)월을 씁니다.</div>
   <h3>처리 체크 (계산서 · 입금 · 지급)</h3>
+  <p>캠페인마다 돈의 흐름 네 단계를 체크합니다. 광고주 쪽(매출계산서 → 입금)과 매체 쪽(매입계산서 → 지급)으로 나뉩니다.</p>
+  <div class="fig" role="img" aria-label="정산 처리 체크 구조도">
+    <div class="fig-title">화면 구조 (단순화한 그림)</div>
+    <div class="ui">
+      <div class="chk">
+        <div class="h">캠페인</div><div class="h">매출계산서</div><div class="h">입금</div><div class="h">매입계산서</div><div class="h">지급</div>
+        <div>브랜드A_매체X</div><div>✓</div><div>✓ 11-20</div><div>✓</div><div>☐</div>
+        <div>브랜드B_매체Y</div><div>✓</div><div>☐</div><div>☐</div><div>☐</div>
+        <div class="who">누가 체크하나</div><div class="who">정산 담당자</div><div class="who">누구나</div><div class="who">정산 담당자</div><div class="who">정산 담당자</div>
+      </div>
+      <div class="ui-row" style="margin-top:10px"><span class="ui-muted">필터 결과 32건</span><span class="ui-btn">매출계산서 ▾</span><span class="ui-btn">입금 ▾</span><span class="ui-btn">매입계산서 ▾</span><span class="ui-btn">지급 ▾</span><span class="ui-muted">→ ✓ 전체완료 / ✕ 전체취소</span></div>
+    </div>
+  </div>
   <div class="tbl-wrap"><table>
     <tr><th>항목</th><th>누가 바꿀 수 있나</th></tr>
     <tr><td>매출계산서 · 매입계산서</td><td>지정된 정산 담당자</td></tr>
@@ -622,6 +810,17 @@
 
   <h2 id="s-tax">세금계산서 요청</h2>
   <p>담당자가 발행을 <b>요청</b>하고, 정산 담당자가 발행한 뒤 <b>완료</b>로 바꾸는 흐름입니다. 상태가 바뀌면 요청자에게 알림이 갑니다.</p>
+  <div class="fig" role="img" aria-label="세금계산서 요청 흐름도">
+    <div class="fig-title">흐름</div>
+    <div class="fl">
+      <div class="fl-step"><b>① 요청</b>캠페인에서 가져오기 또는 수동 등록<small>캠페인 담당자</small></div>
+      <div class="fl-arr">→</div>
+      <div class="fl-step"><b>② 발행 · 세발 ✓ 완료</b>실제 세금계산서 발행 후 표시<small>지정된 정산 담당자 · 요청자에게 알림</small></div>
+      <div class="fl-arr">→</div>
+      <div class="fl-step"><b>③ 입금 ✓ 완료</b>입금 확인 후 표시<small>누구나</small></div>
+    </div>
+    <div class="fl-branch"><b>발행 뒤 금액이 틀렸다면</b> → <span class="k">수정발행 등록</span>으로 최종 금액의 새 건 요청 → 원본은 '취소됨(집계 제외)', 새 건이 ②부터 다시 진행<br><span class="ui-muted">발행 전이면 그냥 <span class="k">수정</span>으로 고칩니다(요청자 · 관리자).</span></div>
+  </div>
   <h3>요청하는 두 가지 방법</h3>
   <div class="tbl-wrap"><table>
     <tr><th>버튼</th><th>쓰는 경우</th></tr>
@@ -799,9 +998,12 @@
 </div></main>
 
 <script>
-  // ── 왼쪽 목차: 지금 보는 위치 강조 ──
+  // ── 왼쪽 목차: 지금 보는 위치 강조 + 지금 장의 하위 항목만 펼침 ──
   const tocLinks = [...document.querySelectorAll('#toc a')];
   const targets = tocLinks.map(a => document.getElementById(a.getAttribute('href').slice(1))).filter(Boolean);
+  // 하위 항목이 어느 장에 속하는지: 바로 앞의 장 링크
+  let lastChap = null;
+  tocLinks.forEach(a => { if (!a.classList.contains('sub')) lastChap = a.getAttribute('href').slice(1); a.dataset.chap = lastChap; });
   function markToc() {
     const y = window.scrollY + 90;
     let cur = targets[0];
@@ -809,11 +1011,44 @@
     const chap = cur && cur.closest('.chap');
     tocLinks.forEach(a => {
       const id = a.getAttribute('href').slice(1);
-      a.classList.toggle('on', id === cur?.id || (!a.classList.contains('sub') && id === chap?.id));
+      const isSub = a.classList.contains('sub');
+      a.classList.toggle('on', id === cur?.id || (!isSub && id === chap?.id));
+      if (isSub) a.hidden = a.dataset.chap !== chap?.id;
     });
   }
   window.addEventListener('scroll', markToc, { passive: true });
   markToc();
+
+  // ── 휴대폰: 목차 버튼으로 열고 닫기, 항목을 누르면 닫힘 ──
+  const side = document.querySelector('.side'), tocBtn = document.getElementById('toc-toggle');
+  function setToc(open) { side.classList.toggle('open', open); tocBtn.setAttribute('aria-expanded', String(open)); tocBtn.textContent = open ? '닫기 ✕' : '목차 ☰'; }
+  tocBtn.addEventListener('click', () => setToc(!side.classList.contains('open')));
+  document.getElementById('toc').addEventListener('click', e => { if (e.target.closest('a')) setToc(false); });
+
+  // ── 검색어 강조: 결과를 누르면 그 소제목 아래 본문에서 찾은 단어를 노랗게 ──
+  function clearHits() {
+    document.querySelectorAll('mark.hit').forEach(m => { const t = document.createTextNode(m.textContent); m.replaceWith(t); t.parentNode.normalize(); });
+  }
+  function highlight(h2, term) {
+    clearHits();
+    const lower = term.toLowerCase(), nodes = [];
+    for (let n = h2; n && (n === h2 || n.tagName !== 'H2'); n = n.nextElementSibling) {
+      const w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT);
+      while (w.nextNode()) if (w.currentNode.nodeValue.toLowerCase().includes(lower)) nodes.push(w.currentNode);
+    }
+    nodes.forEach(node => {
+      const frag = document.createDocumentFragment(), s = node.nodeValue;
+      let i = 0, j;
+      while ((j = s.toLowerCase().indexOf(lower, i)) >= 0) {
+        frag.append(s.slice(i, j));
+        const m = document.createElement('mark'); m.className = 'hit'; m.textContent = s.slice(j, j + term.length); frag.append(m);
+        i = j + term.length;
+      }
+      frag.append(s.slice(i));
+      node.replaceWith(frag);
+    });
+    setTimeout(clearHits, 6000);
+  }
 
   // ── 검색: 제목(h1·h2)과 그 아래 글을 찾아 목록으로 ──
   const index = [];
@@ -838,7 +1073,12 @@
       const a = document.createElement('a'); a.href = '#' + r.id;
       a.textContent = r.title;
       const sm = document.createElement('small'); sm.textContent = r.chap; a.append(sm);
-      a.addEventListener('click', () => { q.value = ''; res.replaceChildren(); toc.hidden = false; });
+      a.addEventListener('click', () => {
+        const term = q.value.trim();
+        q.value = ''; res.replaceChildren(); toc.hidden = false; setToc(false);
+        const h2 = document.getElementById(r.id);
+        if (h2 && term) setTimeout(() => highlight(h2, term), 50);
+      });
       res.append(a);
     });
   });
