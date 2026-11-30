@@ -8489,6 +8489,12 @@ function mlyGoPerfHistory(adv) {
   goScreen('perf');
 }
 function mlyToggleMedia(name) { _mlyOpenMedia = _mlyOpenMedia === name ? null : name; renderMonthly(); }
+// 매체사별 표 정렬 — 머리글을 누르면 그 칸 기준(같은 칸 다시 누르면 반대로). 기본은 부킹 수량 많은 순(2026-11-30)
+let _mlyMediaSort = { k: 'qty', dir: -1 };
+function mlyMediaSort(k) {
+  _mlyMediaSort = _mlyMediaSort.k === k ? { k, dir: -_mlyMediaSort.dir } : { k, dir: k === 'name' ? 1 : -1 };
+  renderMonthly();
+}
 function _mlyOpenCamp(id) { const idx = DATA.findIndex(d => d.id === id); if (idx !== -1) openCalPreview(idx); }
 
 function renderMonthly() {
@@ -8627,7 +8633,18 @@ function renderMonthly() {
     m.n++; m.qty += c.qty||0; m.actual += +c.actual||0; m.adc += _campAdcost(c);
     if (_mlyHasAct(c) && (c.qty||0) > 0) { m.rQty += c.qty; m.rAct += +c.actual; }
   });
-  const mEntries = Object.entries(mediaMap).sort((a,b) => b[1].qty - a[1].qty);
+  const _ms = _mlyMediaSort;
+  const _mv = ([name, m]) => _ms.k === 'name' ? name : _ms.k === 'rate' ? (m.rQty ? m.rAct / m.rQty : null) : (m[_ms.k] || 0);
+  const mEntries = Object.entries(mediaMap).sort((a, b) => {
+    const x = _mv(a), y = _mv(b);
+    if (x == null || y == null) return (x == null) - (y == null);          // 발송률 없는 매체는 항상 맨 아래
+    const d = _ms.k === 'name' ? String(x).localeCompare(String(y), 'ko') : x - y;
+    return d * _ms.dir || b[1].qty - a[1].qty;                             // 같으면 부킹 수량 많은 순
+  });
+  const _mth = (k, label, r, extra = '') => {
+    const on = _ms.k === k;
+    return `<th class="mly-sortable${r ? ' r' : ''}${on ? ' on' : ''}" onclick="mlyMediaSort('${k}')" title="눌러서 정렬">${label}${extra}<span class="pf-sort">${on ? (_ms.dir < 0 ? '▼' : '▲') : '↕'}</span></th>`;
+  };
   if (_mlyOpenMedia && !mediaMap[_mlyOpenMedia]) _mlyOpenMedia = null;
   const maxAct = Math.max(1, ...mEntries.map(([,m]) => m.actual));
   const rateCell = m => {
@@ -8641,7 +8658,7 @@ function renderMonthly() {
   document.getElementById('mly-media-title').textContent = `${month ? year+'년 '+(+month)+'월' : year+'년 전체'} · ${mEntries.length}곳`;
   document.getElementById('mly-media-list').innerHTML = mEntries.length ? `
     <div style="overflow-x:auto;"><table class="mly-tbl mly-media">
-      <thead><tr><th>매체사</th><th class="r">캠페인</th><th class="r">부킹 수량</th><th class="r">실발송</th><th class="r">발송률 <span class="pf-help" data-pftip="실발송 ÷ 부킹 수량(실발송 입력된 캠페인끼리). 90% 미만은 빨강, 100% 초과(서비스 물량 등)는 회색으로만 표시해요">?</span></th><th class="r">광고비</th></tr></thead>
+      <thead><tr>${_mth('name', '매체사')}${_mth('n', '캠페인', 1)}${_mth('qty', '부킹 수량', 1)}${_mth('actual', '실발송', 1)}${_mth('rate', '발송률', 1, ' <span class="pf-help" onclick="event.stopPropagation()" data-pftip="실발송 ÷ 부킹 수량(실발송 입력된 캠페인끼리). 90% 미만은 빨강, 100% 초과(서비스 물량 등)는 회색으로만 표시해요">?</span>')}${_mth('adc', '광고비', 1)}</tr></thead>
       <tbody>${mEntries.map(([name, m]) => {
         const open = _mlyOpenMedia === name;
         return `<tr class="mly-mrow${open ? ' open' : ''}" tabindex="0" aria-expanded="${open}" onclick="mlyToggleMedia('${jsq(name)}')" onkeydown="if(event.key==='Enter')mlyToggleMedia('${jsq(name)}')">
