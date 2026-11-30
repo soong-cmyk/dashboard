@@ -457,7 +457,7 @@
           </select>
            <div class="f-div"></div>
           <div class="combo-wrap">
-            <input type="text" class="f-search" id="fQ" placeholder="🔍  광고주/대행사·매체사·캠페인명·ID 검색" oninput="applyFilter()" style="padding-right:22px;">
+            <input type="text" class="f-search" id="fQ" placeholder="🔍  캠페인명·브랜드·광고주·매체·ID (초성 OK)" oninput="applyFilter()" style="padding-right:22px;">
             <span class="combo-clear" onmousedown="event.preventDefault();_clearSearchInput('fQ', applyFilter)">✕</span>
           </div>
           <div class="f-div"></div>
@@ -470,7 +470,7 @@
           <div class="f-div"></div>
           <div class="filter-break"></div>
           <div class="combo-wrap" id="fAdv_wrap" style="width:140px;flex-shrink:0;">
-            <input type="text" class="f-sel" id="fAdv_text" placeholder="광고주/대행사" autocomplete="off" style="width:100%;padding-right:22px;"
+            <input type="text" class="f-sel" id="fAdv_text" placeholder="광고주·브랜드" autocomplete="off" style="width:100%;padding-right:22px;"
               oninput="fcRender('fAdv')" onfocus="fcOpen('fAdv')" onkeydown="_comboKeyNav(event,'combo-fAdv-list')" onblur="fcClose('fAdv')">
             <input type="hidden" id="fAdv">
             <span class="combo-clear" onmousedown="event.preventDefault();fcClearFilter('fAdv')">✕</span>
@@ -1468,7 +1468,7 @@
           <div class="f-div"></div>
           <div class="filter-break"></div>
           <div class="combo-wrap" id="stl-fAdv_wrap" style="width:140px;flex-shrink:0;">
-            <input type="text" class="f-sel" id="stl-fAdv_text" placeholder="광고주/대행사" autocomplete="off" style="width:100%;padding-right:22px;"
+            <input type="text" class="f-sel" id="stl-fAdv_text" placeholder="광고주·브랜드" autocomplete="off" style="width:100%;padding-right:22px;"
               oninput="fcRender('stl-fAdv')" onfocus="fcOpen('stl-fAdv')" onkeydown="_comboKeyNav(event,'combo-stl-fAdv-list')" onblur="fcClose('stl-fAdv')">
             <input type="hidden" id="stl-fAdv">
             <span class="combo-clear" onmousedown="event.preventDefault();fcClearFilter('stl-fAdv')">✕</span>
@@ -2619,15 +2619,21 @@
         <!-- 히스토리 뷰 -->
         <div id="perf-view-history" style="display:none;">
           <div style="display:flex;align-items:center;gap:8px;margin-bottom:14px;">
-            <select class="form-sel" id="perf-h-adv-sel" onchange="perfHistorySelChange()" style="width:160px;">
+            <!-- 광고주 셀렉트는 상태 보관용으로 숨김 — 아래 '광고주·브랜드' 칸(perfHAdv)이 대신함(2026-11-30) -->
+            <select class="form-sel" id="perf-h-adv-sel" onchange="perfHistorySelChange()" style="width:160px;display:none;">
               <option value="">광고주 선택</option>
             </select>
             <select class="form-sel" id="perf-h-brand-sel" onchange="perfHistoryBrandChange()" style="width:160px;" disabled>
               <option value="">브랜드 전체</option>
             </select>
-            <input type="text" class="form-input" id="perf-h-search"
-              placeholder="직접 검색…" oninput="perfHistoryInputChange()"
-              style="width:150px;">
+            <div class="combo-wrap" style="width:200px;order:-1;">
+              <input type="text" class="form-input" id="perf-h-search" autocomplete="off"
+                placeholder="광고주·브랜드 (고르거나 치기)" oninput="perfHistoryInputChange();fcRender('perfHAdv')"
+                onfocus="fcOpen('perfHAdv')" onblur="fcClose('perfHAdv')" onkeydown="_comboKeyNav(event,'combo-perfHAdv-list')"
+                style="width:200px;">
+              <input type="hidden" id="perf-h-advq">
+              <div class="combo-list" id="combo-perfHAdv-list"></div>
+            </div>
             <button class="btn btn-ghost btn-sm" onclick="perfHistoryClear()">✕</button>
             <button class="btn btn-ghost btn-sm" id="perf-h-db-toggle" onclick="perfHistoryDbToggle()">DB등록 건만</button>
             <div style="flex:1"></div>

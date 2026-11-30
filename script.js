@@ -1506,7 +1506,37 @@ const USAGE_FILTER_MAP = {
 
   'tax-fManager': { screen: 'tax', field: '담당자' },
   'tax-fCompany': { screen: 'tax', isSearch: true },
+  // 2026-11-30 확장 — 기간 칸과 나머지 화면
+  'stl-year': { screen: 'settlement', field: '연도' }, 'stl-month': { screen: 'settlement', field: '월' },
+  'tax-year': { screen: 'tax', field: '연도' },        'tax-month': { screen: 'tax', field: '월' },
+  calFilterCat: { screen: 'calendar', field: '카테고리' }, calFilterOrg: { screen: 'calendar', field: '본부팀' }, calFilterMgr: { screen: 'calendar', field: '담당자' },
+  'mly-year': { screen: 'monthly', field: '연도' }, 'mly-month': { screen: 'monthly', field: '월' },
+  'perf-f-year': { screen: 'perf', field: '연도' }, 'perf-f-cat': { screen: 'perf', field: '카테고리' }, 'perf-f-media': { screen: 'perf', field: '매체' },
+  'perf-f-org': { screen: 'perf', field: '본부팀' }, 'perf-f-owner': { screen: 'perf', field: '담당자' },
+  'perf-h-brand-sel': { screen: 'perf', field: '히스토리 브랜드' },
+  'perf-h-search': { screen: 'perf', isSearch: true, label: '히스토리 광고주·브랜드' },
+  'kpi-year': { screen: 'kpi', field: '연도' }, 'kpi-org-filter': { screen: 'kpi', field: '조직' },
+  'kpi-clientlist-search': { screen: 'kpi', isSearch: true, label: '광고주 검색(색칠만)' },
+  mediaQ: { screen: 'media', isSearch: true }, sellerQ: { screen: 'seller', isSearch: true },
+  'pl-search': { screen: 'projectlog', isSearch: true }, 'pl-mine-search': { screen: 'projectlog', isSearch: true, label: '나의 일지 검색' },
+  'pl-f-seller': { screen: 'projectlog', isSearch: true, label: '광고주 칸' }, 'pl-f-project': { screen: 'projectlog', isSearch: true, label: '브랜드 칸' },
+  'pl-f-media': { screen: 'projectlog', isSearch: true, label: '매체 칸' }, 'pl-f-type': { screen: 'projectlog', field: '유형' },
+  'pl-adv-search': { screen: 'projectlog', isSearch: true, label: '광고주 탭 검색' }, 'pl-camp-search': { screen: 'projectlog', isSearch: true, label: '캠페인 탭 검색' },
+  'pl-med-search': { screen: 'projectlog', isSearch: true, label: '매체 탭 검색' },
 };
+// 타이핑해서 고르는 칸(콤보) — 숨은 칸이라 change 이벤트가 없어 fcSelect에서 직접 기록
+const USAGE_FC_MAP = {
+  fAdv: { screen: 'campaigns', field: '광고주/브랜드' }, fMedia: { screen: 'campaigns', field: '매체사' },
+  'stl-fAdv': { screen: 'settlement', field: '광고주/브랜드' }, 'stl-fMedia': { screen: 'settlement', field: '매체사' },
+  calFilterMedia: { screen: 'calendar', field: '매체사' }, calFilterCBQ: { screen: 'calendar', field: '광고주/브랜드' },
+  perfHAdv: { screen: 'perf', field: '히스토리 광고주/브랜드' },
+};
+function _usageLogFc(name, val) {
+  const cfg = USAGE_FC_MAP[name];
+  if (!cfg || !currentUser || currentUser.isAdmin) return;
+  const p = _fcConfig(name)?.adv ? _advParse(val) : null;
+  _usageLogFilter(cfg.screen, cfg.field, !val ? '(전체)' : p ? `[${p.kind === 'co' ? '광고주' : '브랜드'}] ${p.name}` : val, false);
+}
 const _usageDebounceTimers = {};
 function _usageDebounce(key, fn, delay) {
   clearTimeout(_usageDebounceTimers[key]);
@@ -1517,11 +1547,29 @@ function _usageFilterListener(e) {
   if (!cfg || currentUser?.isAdmin) return;
   if (cfg.isSearch) {
     if (e.type !== 'input' || !e.target.value) return;
-    _usageDebounce('search_' + e.target.id, () => _usageLogFilter(cfg.screen, null, null, true), 800);
+    _usageDebounce('search_' + e.target.id, () => _usageLogFilter(cfg.screen, cfg.label || '검색창', null, true), 800);
   } else {
-    if (e.type !== 'change' || !e.target.value) return;
-    _usageLogFilter(cfg.screen, cfg.field, e.target.value, false);
+    if (e.type !== 'change') return;
+    // 빈 값 = '전체'로 되돌린 것도 쓰임새라 '(전체)'로 남긴다(2026-11-30, 그 전엔 안 셈)
+    _usageLogFilter(cfg.screen, cfg.field, e.target.value || '(전체)', false);
   }
+}
+// 검색 결과 0건 기록(2026-11-30) — 화면이 결과를 그린 뒤 _usageNoteResult(화면, 칸, 건수, 검색어)를 부른다.
+// 다 치고 1.2초 동안 계속 0건이면 한 번 기록(타이핑 도중 잠깐 0건은 안 셈). 검색어는 30자까지, 관리자만 보는 사용현황에 남는다.
+const _usageZeroTimers = {};
+function _usageNoteResult(screen, label, count, q) {
+  const key = screen + '|' + label;
+  clearTimeout(_usageZeroTimers[key]);
+  q = String(q || '').trim();
+  if (!q || count > 0 || !currentUser || currentUser.isAdmin || !window._db) return;
+  _usageZeroTimers[key] = setTimeout(() => {
+    const term = q.slice(0, 30).trim();
+    if (!term) return;
+    const inc = firebase.firestore.FieldValue.increment;
+    window._db.collection('filterStatsDaily').doc(_usageDateStr(new Date())).set({
+      [screen]: { zero: { [label]: inc(1) }, zeroTerms: { [term]: inc(1) } }
+    }, { merge: true }).catch(() => {});
+  }, 1200);
 }
 document.addEventListener('change', _usageFilterListener);
 document.addEventListener('input', _usageFilterListener);
@@ -1531,57 +1579,99 @@ async function _usageLogFilter(screen, field, value, isSearch) {
   const date = _usageDateStr(new Date());
   try {
     const inc = firebase.firestore.FieldValue.increment;
+    // 검색창: searches[칸] (예전 기록은 searchTextUsedCount = '검색창'), 선택 칸: filters[칸][값]. users[칸][아이디] = 사람 수 계산용(11/30~)
+    const uid = currentUser?.id;
+    const label = isSearch ? (field || '검색창') : field;
     const payload = isSearch
-      ? { [screen]: { searchTextUsedCount: inc(1) } }
-      : { [screen]: { filters: { [field]: { [value]: inc(1) } } } };
+      ? { [screen]: Object.assign({ searches: { [label]: inc(1) } }, label === '검색창' ? { searchTextUsedCount: inc(1) } : {}) }
+      : { [screen]: { filters: { [field]: { [String(value).slice(0, 60)]: inc(1) } } } };
+    if (uid) payload[screen].users = { [label]: { [uid]: inc(1) } };
     await window._db.collection('filterStatsDaily').doc(date).set(payload, { merge: true });
   } catch(e) { /* 조용히 무시 */ }
 }
 
+// ── 필터 이용 탭 (2026-11-30 개편) — 화면별로 '칸 · 입력 방식 · 사용 횟수 · 사람 수 · 많이 고른 값', 검색 0건 비율·0건 검색어 ──
+// filterStatsDaily/{날짜}.{화면}: filters[칸][값] · searches[칸] (예전: searchTextUsedCount=검색창) · users[칸][아이디](11/30~) · zero[칸] · zeroTerms[검색어](11/30~)
+const USAGE_FILTER_KIND = {
+  '검색창': '검색창', '광고주/브랜드': '타이핑해서 고르기', '매체사': '타이핑해서 고르기', '히스토리 광고주/브랜드': '타이핑해서 고르기',
+  '기간': '날짜 달력', '월': '드롭다운', '연도': '드롭다운',
+};
+const USAGE_FILTER_SCREEN_ORDER = ['campaigns', 'calendar', 'settlement', 'tax', 'perf', 'kpi', 'monthly', 'projectlog', 'media', 'seller'];
+let _usageFilterDays = 30;
+function usageSetFilterDays(n) { _usageFilterDays = n; renderUsageFilterStats(); }
 async function renderUsageFilterStats() {
   const container = document.getElementById('usage-filter-content');
   if (!container || !window._db) return;
   container.innerHTML = '<div class="table-card"><div style="padding:40px;text-align:center;color:var(--text3);font-size:13px;">&nbsp;</div></div>';
   try {
     const snap = await window._db.collection('filterStatsDaily').get();
+    const days = _usageFilterDays;
+    const since = days ? (() => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - (days - 1)); return _usageDateStr(d); })() : '';
+    const uMap = {}; USERS.forEach(u => uMap[u.id] = u);
     const agg = {};
     snap.forEach(d => {
+      if (since && d.id < since) return;
       const data = d.data();
       Object.keys(data).forEach(screen => {
-        if (!agg[screen]) agg[screen] = { searchTextUsedCount: 0, filters: {} };
-        agg[screen].searchTextUsedCount += data[screen].searchTextUsedCount || 0;
-        const filters = data[screen].filters || {};
-        Object.keys(filters).forEach(field => {
-          if (!agg[screen].filters[field]) agg[screen].filters[field] = {};
-          Object.keys(filters[field]).forEach(val => {
-            agg[screen].filters[field][val] = (agg[screen].filters[field][val] || 0) + filters[field][val];
-          });
+        const src = data[screen] || {};
+        const a = agg[screen] || (agg[screen] = { fields: {}, searches: {}, users: {}, zero: {}, zeroTerms: {} });
+        Object.entries(src.filters || {}).forEach(([f, vals]) => {
+          const x = a.fields[f] || (a.fields[f] = {});
+          Object.entries(vals || {}).forEach(([v, c]) => { x[v] = (x[v] || 0) + (c || 0); });
         });
+        // 검색: 11/30부터 searches[칸], 그 전엔 searchTextUsedCount(=검색창). 둘 다 있는 날은 searches만 씀(중복 방지)
+        if (src.searches) Object.entries(src.searches).forEach(([k, c]) => { a.searches[k] = (a.searches[k] || 0) + (c || 0); });
+        else if (src.searchTextUsedCount) a.searches['검색창'] = (a.searches['검색창'] || 0) + src.searchTextUsedCount;
+        Object.entries(src.users || {}).forEach(([k, m]) => {
+          const s = a.users[k] || (a.users[k] = new Set());
+          Object.keys(m || {}).forEach(uid => { if (!uMap[uid]?.isAdmin) s.add(uid); });
+        });
+        Object.entries(src.zero || {}).forEach(([k, c]) => { a.zero[k] = (a.zero[k] || 0) + (c || 0); });
+        Object.entries(src.zeroTerms || {}).forEach(([k, c]) => { a.zeroTerms[k] = (a.zeroTerms[k] || 0) + (c || 0); });
       });
     });
-    const screens = Object.keys(agg);
-    if (!screens.length) { container.innerHTML = '<div class="table-card"><div style="padding:40px;text-align:center;color:var(--text3);font-size:13px;">데이터가 없습니다.</div></div>'; return; }
-    container.innerHTML = screens.map(screen => {
+    const screens = Object.keys(agg).sort((x, y) => {
+      const ix = USAGE_FILTER_SCREEN_ORDER.indexOf(x), iy = USAGE_FILTER_SCREEN_ORDER.indexOf(y);
+      return (ix < 0 ? 99 : ix) - (iy < 0 ? 99 : iy);
+    });
+    const periodBtns = `<div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;flex-wrap:wrap;">
+      <div class="view-tabs" style="margin:0;">${[[7, '최근 7일'], [30, '최근 30일'], [0, '전체']].map(([n, t]) => `<button class="view-tab${n === days ? ' active' : ''}" onclick="usageSetFilterDays(${n})">${t}</button>`).join('')}</div>
+      <span style="font-size:11px;color:var(--text3);">캠페인 목록·정산·세금계산서는 7/10부터, 나머지 화면·기간 칸·사람 수·검색 0건은 11/30부터 기록 · 관리자 계정 제외</span></div>`;
+    if (!screens.length) { container.innerHTML = periodBtns + '<div class="table-card"><div style="padding:40px;text-align:center;color:var(--text3);font-size:13px;">이 기간 기록이 없어요.</div></div>'; return; }
+    const sum = o => Object.values(o).reduce((s, c) => s + c, 0);
+    container.innerHTML = periodBtns + screens.map(screen => {
       const s = agg[screen];
-      const fieldsHtml = Object.keys(s.filters).map(field => {
-        const top = Object.entries(s.filters[field]).sort((a,b) => b[1]-a[1]).slice(0,5);
-        return `<div style="margin-bottom:10px;">
-          <div style="font-size:12px;font-weight:600;color:var(--text2);margin-bottom:4px;">${_escHtml(field)}</div>
-          <div style="display:flex;flex-wrap:wrap;gap:6px;">
-            ${top.map(([v,c]) => `<span style="font-size:11px;background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:3px 10px;">${_escHtml(v)} <b>${c}</b></span>`).join('')}
-          </div>
-        </div>`;
+      const rows = [
+        ...Object.keys(s.searches).map(k => ({ k, kind: USAGE_FILTER_KIND[k] || (k.includes('칸') ? '글자 입력' : '검색창'), n: s.searches[k], search: true })),
+        ...Object.keys(s.fields).map(k => ({ k, kind: USAGE_FILTER_KIND[k] || '드롭다운', n: sum(s.fields[k]), vals: s.fields[k] })),
+      ].sort((a, b) => b.n - a.n);
+      const body = rows.map(r => {
+        const ppl = s.users[r.k]?.size;
+        const z = r.search ? (s.zero[r.k] || 0) : null;
+        const top = r.vals ? Object.entries(r.vals).sort((a, b) => b[1] - a[1]).slice(0, 4)
+          .map(([v, c]) => `<span style="font-size:11px;background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:2px 8px;white-space:nowrap;">${_escHtml(v)} <b>${c}</b></span>`).join(' ') : '';
+        return `<tr>
+          <td><b>${_escHtml(r.k)}</b></td>
+          <td style="color:var(--text2);white-space:nowrap;">${_escHtml(r.kind)}</td>
+          <td style="text-align:right;font-weight:600;">${r.n.toLocaleString()}</td>
+          <td style="text-align:right;">${ppl ? ppl + '명' : '<span style="color:var(--text3);">—</span>'}</td>
+          <td style="text-align:right;white-space:nowrap;">${z == null ? '' : z ? `<span style="color:var(--red);font-weight:600;">${z}회</span> <span style="font-size:10.5px;color:var(--text3);">(${Math.round(z / r.n * 100)}%)</span>` : '<span style="color:var(--text3);">0</span>'}</td>
+          <td style="line-height:1.9;">${top}</td>
+        </tr>`;
       }).join('');
+      const terms = Object.entries(s.zeroTerms).sort((a, b) => b[1] - a[1]).slice(0, 15);
       return `<div class="table-card" style="margin-bottom:16px;">
         <div class="table-header"><span class="card-title" style="font-size:15px;font-weight:600;">${_escHtml(USAGE_SCREEN_LABELS[screen] || screen)}</span></div>
-        <div style="padding:16px 20px;">
-          <div style="font-size:12px;color:var(--text3);margin-bottom:12px;">자유텍스트 검색 사용: <b style="color:var(--text);">${s.searchTextUsedCount.toLocaleString()}회</b></div>
-          ${fieldsHtml || '<div style="color:var(--text3);font-size:12px;">필터 사용 기록 없음</div>'}
-        </div>
+        <div class="table-wrap"><table class="data-table" style="font-size:12.5px;"><thead><tr>
+          <th>칸</th><th>입력 방식</th><th style="text-align:right;">사용</th><th style="text-align:right;">사람 수</th><th style="text-align:right;">검색 0건</th><th>많이 고른 값</th>
+        </tr></thead><tbody>${body}</tbody></table></div>
+        ${terms.length ? `<div style="padding:10px 16px 14px;font-size:12px;"><span style="color:var(--text3);">결과 0건이었던 검색어:</span> ${terms.map(([t, c]) => `<span style="display:inline-block;font-size:11px;background:var(--red-bg);color:var(--red);border-radius:12px;padding:2px 8px;margin:2px 2px;">${_escHtml(t)} ${c > 1 ? '<b>' + c + '</b>' : ''}</span>`).join('')}</div>` : ''}
       </div>`;
-    }).join('');
-  } catch(e) {
+    }).join('') + `<div style="font-size:11.5px;color:var(--text3);line-height:1.6;padding:0 4px 8px;">
+      검색 0건 = 다 치고 1.2초 동안 결과가 0건이었던 횟수(다른 필터 때문에 0건인 경우도 포함). '사용'은 검색창이면 검색한 횟수, 선택 칸이면 값을 바꾼 횟수예요. '(전체)'는 전체로 되돌린 횟수(11/30부터).</div>`;
+  } catch (e) {
     container.innerHTML = '<div class="table-card"><div style="padding:40px;text-align:center;color:var(--red);font-size:13px;">불러오기 실패</div></div>';
+    console.error('[사용현황] 필터 이용 로드 실패:', e);
   }
 }
 
@@ -3224,7 +3314,8 @@ function _populateAdvFilter() {
   if (btnDel) btnDel.style.display = (currentUser?.isAdmin || currentUser?.id === 'wonjoon') ? '' : 'none';
   const hidden = document.getElementById('fAdv');
   if (!hidden) return;
-  if (!_fAdvItems().includes(hidden.value)) _fcClear('fAdv');
+  _fcNormalize('fAdv');
+  if (hidden.value && !_fAdvItems().includes(hidden.value)) _fcClear('fAdv');
 }
 function _campOrgFilterChange() { _populateAdvFilter(); applyFilter(); }
 
@@ -3245,14 +3336,13 @@ function applyFilter(keepSel) {
     if (prod   && c.product !== prod)   return false;
     if (media  && c.media   !== media)  return false;
     if (mgr    && c.ops     !== mgr)    return false;
-    if (adv && (c.seller || c.adv) !== adv) return false;
+    if (adv && !_advMatch(c, adv)) return false;
     if (bonbu || team) {
       const u = USERS.find(u => u.name === c.ops);
       if (bonbu && (!u || u.bonbu !== bonbu)) return false;
       if (team  && (!u || u.dept  !== team))  return false;
     }
-    if (q && !_cName(c).toLowerCase().includes(q) && !(c.id||'').toString().toLowerCase().includes(q)
-        && !(c.seller||c.adv||'').toLowerCase().includes(q) && !(c.media||'').toLowerCase().includes(q)) return false;
+    if (q && !_campSearchMatch(c, q)) return false;
     const dateStr = (c.date || '').slice(0, 10);
     if (from && dateStr < from) return false;
     if (to   && dateStr > to)   return false;
@@ -3266,6 +3356,7 @@ function applyFilter(keepSel) {
   }
   currentPage = 1;
   renderTable(filtered);
+  _usageNoteResult('campaigns', '검색창', filtered.length, q);
 }
 
 function filterStatus(s) {
@@ -3320,7 +3411,7 @@ function _restoreFilterState(screen) {
       const el = document.getElementById(id);
       if (el) el.value = s[id] || '';
     });
-    const fAdvText = document.getElementById('fAdv_text');     if (fAdvText)   fAdvText.value   = s.fAdv   || '';
+    const fAdvText = document.getElementById('fAdv_text');     if (fAdvText)   fAdvText.value   = _fcDisp('fAdv', s.fAdv);
     const fMediaText = document.getElementById('fMedia_text'); if (fMediaText) fMediaText.value = s.fMedia || '';
     activeStatus = s.activeStatus || 'all';
     document.querySelectorAll('#screen-campaigns .board').forEach(b => b.classList.remove('active-board'));
@@ -3353,7 +3444,7 @@ function _restoreFilterState(screen) {
     _set('stl-fOps',    s.fOps);
     _set('stl-fOrg',    s.fOrg);
     _set('stl-fMedia_text', s.fMedia);
-    _set('stl-fAdv_text',   s.fAdv);
+    _set('stl-fAdv_text',   _fcDisp('stl-fAdv', s.fAdv));
     stlView = s.stlView || 'media';
     ['campaign','adv','agency','media','pc','cps'].forEach(t => {
       const el = document.getElementById('stl-vt-' + t);
@@ -3404,7 +3495,7 @@ function campOpenWithFilter(f) {
   const q = document.getElementById('fQ'); if (q) q.value = '';
   const setCombo = (id, v) => {
     const h = document.getElementById(id), t = document.getElementById(id + '_text');
-    if (h) h.value = v || ''; if (t) t.value = v || '';
+    if (h) h.value = v || ''; if (t) t.value = _fcDisp(id, v);
   };
   setCombo('fAdv',   f.adv);
   setCombo('fMedia', f.media);
@@ -3792,11 +3883,11 @@ function _koMatch(text, raw) {
 
 // 목록 필터 — 일반 검색으로 걸린 항목 → 변환 매칭(이름 맨 앞부터) → 변환 매칭(중간)·추가 조건 순으로 둔다.
 // matchFn(it, raw)은 항목 이름 외 다른 문자열(브랜드명 등)로도 찾게 할 때 쓰는 추가 조건.
-function _koFilter(items, raw, matchFn) {
+function _koFilter(items, raw, matchFn, nameOf) {
   if (!String(raw || '').trim()) return items;
   const exact = [], head = [], rest = [];
   items.forEach(it => {
-    const r = _koMatch(it, raw);
+    const r = _koMatch(nameOf ? nameOf(it) : it, raw);
     if (r === 0) exact.push(it);
     else if (r === 1) head.push(it);
     else if (r === 2 || (matchFn && matchFn(it, raw))) rest.push(it);
@@ -3904,42 +3995,80 @@ function _fAdvItems() {
   const { bonbu, team } = _parseOrgFilter(document.getElementById('fOrg')?.value || '');
   const mgr = document.getElementById('fMgr')?.value || '';
   if (bonbu || team || mgr) {
-    return [...new Set(
-      DATA.filter(c => {
-        if (mgr && c.ops !== mgr) return false;
-        if (bonbu || team) {
-          const u = USERS.find(u => u.name === c.ops);
-          if (bonbu && (!u || u.bonbu !== bonbu)) return false;
-          if (team  && (!u || u.dept  !== team))  return false;
-        }
-        return true;
-      }).map(c => c.seller || c.adv || '').filter(Boolean)
-    )].sort((a, b) => a.localeCompare(b, 'ko'));
+    return _advItems(DATA.filter(c => {
+      if (mgr && c.ops !== mgr) return false;
+      if (bonbu || team) {
+        const u = USERS.find(u => u.name === c.ops);
+        if (bonbu && (!u || u.bonbu !== bonbu)) return false;
+        if (team  && (!u || u.dept  !== team))  return false;
+      }
+      return true;
+    }), false);
   }
-  return SELLER_DATA.map(s => s.company);
+  return _advItems(DATA, true);
 }
 
 function _stlAdvItems() {
   const { bonbu, team } = _parseOrgFilter(document.getElementById('stl-fOrg')?.value || '');
   const ops = document.getElementById('stl-fOps')?.value || '';
   if (bonbu || team || ops) {
-    return [...new Set(
-      DATA.filter(c => {
-        if (ops && c.ops !== ops) return false;
-        if (bonbu || team) {
-          const u = USERS.find(u => u.name === c.ops);
-          if (bonbu && (!u || u.bonbu !== bonbu)) return false;
-          if (team  && (!u || u.dept  !== team))  return false;
-        }
-        return true;
-      }).map(c => c.seller || c.adv || '').filter(Boolean)
-    )].sort((a, b) => a.localeCompare(b, 'ko'));
+    return _advItems(DATA.filter(c => {
+      if (ops && c.ops !== ops) return false;
+      if (bonbu || team) {
+        const u = USERS.find(u => u.name === c.ops);
+        if (bonbu && (!u || u.bonbu !== bonbu)) return false;
+        if (team  && (!u || u.dept  !== team))  return false;
+      }
+      return true;
+    }), false);
   }
-  return [...new Set(DATA.map(c => c.seller || c.adv || '').filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ko'));
+  return _advItems(DATA, false);
 }
 
 function _calCompanyItems() {
   return [...new Set(DATA.map(c => _cCompany(c)).filter(Boolean))].sort();
+}
+
+// ── 광고주 칸 공통 (2026-11-30) — 회사와 브랜드를 한 목록에 [광고주]/[브랜드]로, 값은 'co:회사' / 'br:브랜드' ──
+// 브랜드를 고르면 그 브랜드 캠페인만, 회사를 고르면 그 회사 캠페인 전체. 예전 값(접두어 없음)은 회사로 있으면 회사로 본다.
+function _advParse(raw) {
+  raw = String(raw || '');
+  if (!raw) return null;
+  if (raw.startsWith('co:')) return { kind: 'co', name: raw.slice(3) };
+  if (raw.startsWith('br:')) return { kind: 'br', name: raw.slice(3) };
+  const isCo = SELLER_DATA.some(s => s.company === raw) || DATA.some(c => (c.seller || c.adv) === raw);
+  return { kind: isCo ? 'co' : 'br', name: raw };
+}
+function _advNorm(raw) { const p = _advParse(raw); return p ? p.kind + ':' + p.name : ''; }
+function _advMatch(c, raw) {
+  const p = _advParse(raw);
+  if (!p) return true;
+  return p.kind === 'co' ? (c.seller || c.adv || '') === p.name : (c.content || '') === p.name;
+}
+// camps: 목록에 넣을 캠페인 범위, withSellers: 캠페인이 없어도 매출처 관리에 있는 회사까지
+function _advItems(camps, withSellers) {
+  const cos = new Set(), brs = new Set();
+  camps.forEach(c => { const co = c.seller || c.adv; if (co) cos.add(co); if (c.content) brs.add(c.content); });
+  if (withSellers) SELLER_DATA.forEach(s => { if (s.company) cos.add(s.company); });
+  const srt = set => [...set].sort((a, b) => a.localeCompare(b, 'ko'));
+  return [...srt(cos).map(n => 'co:' + n), ...srt(brs).map(n => 'br:' + n)];
+}
+// 브랜드 줄 옆에 보여줄 회사(그 브랜드 캠페인이 가장 많은 매출처)
+function _advBrandCoMap() {
+  const cnt = {};
+  DATA.forEach(c => { if (!c.content) return; const co = c.seller || c.adv || ''; const m = cnt[c.content] || (cnt[c.content] = {}); m[co] = (m[co] || 0) + 1; });
+  const out = {};
+  Object.entries(cnt).forEach(([b, m]) => { out[b] = Object.entries(m).sort((x, y) => y[1] - x[1])[0][0]; });
+  return out;
+}
+function _fcDisp(name, v) { return _fcConfig(name)?.adv ? (_advParse(v)?.name || '') : (v || ''); }
+// 숨은 칸 값을 새 형식으로 맞추고 보이는 글자도 이름으로(복원·다른 화면에서 넘어올 때)
+function _fcNormalize(name) {
+  const cfg = _fcConfig(name); if (!cfg?.adv) return;
+  const h = document.getElementById(cfg.hiddenId), t = document.getElementById(cfg.textId);
+  if (!h) return;
+  h.value = _advNorm(h.value);
+  if (t && document.activeElement !== t && !cfg.freeText) t.value = _fcDisp(name, h.value);
 }
 
 function _fcConfig(name) {
@@ -3947,34 +4076,26 @@ function _fcConfig(name) {
     // 회사명뿐 아니라 그 회사의 브랜드명으로도 찾을 수 있게 — 브랜드는 기억나는데 광고주/대행사
     // 회사명이 기억 안 날 때를 위함. 매칭되면 그 회사(브랜드가 아니라)가 목록에 뜨고, 골라도
     // 지금처럼 회사 단위로 필터링된다(브랜드 단위 필터는 아님).
-    fAdv:   { textId:'fAdv_text',   hiddenId:'fAdv',   listId:'combo-fAdv-list',   getItems:_fAdvItems, onSelect:() => applyFilter(),
-      matchFn: (company, q) => {
-        const s = SELLER_DATA.find(s => s.company === company);
-        return !!(s && (s.brands || []).some(b => _koMatch(String(b.name || b || ''), q) >= 0));
-      } },
+    fAdv:   { textId:'fAdv_text',   hiddenId:'fAdv',   listId:'combo-fAdv-list',   getItems:_fAdvItems, onSelect:() => applyFilter(), adv:true },
     // 매체명뿐 아니라 그 매체로 캠페인을 진행했던 매출처(광고주/대행사) 이름으로도 찾을 수 있게 —
     // 매체명은 기억 안 나는데 어느 매출처 캠페인이었는지는 기억날 때를 위함.
     fMedia: { textId:'fMedia_text', hiddenId:'fMedia', listId:'combo-fMedia-list', getItems:() => MEDIA_DATA.map(m => m.company), onSelect:() => applyFilter(),
       matchFn: (media, q) => DATA.some(c => c.media === media && _koMatch(c.seller || c.adv || '', q) >= 0) },
-    'stl-fAdv':   { textId:'stl-fAdv_text',   hiddenId:'stl-fAdv',   listId:'combo-stl-fAdv-list',   getItems:_stlAdvItems, onSelect:() => renderSettlement() },
+    'stl-fAdv':   { textId:'stl-fAdv_text',   hiddenId:'stl-fAdv',   listId:'combo-stl-fAdv-list',   getItems:_stlAdvItems, onSelect:() => renderSettlement(), adv:true },
     'stl-fMedia': { textId:'stl-fMedia_text', hiddenId:'stl-fMedia', listId:'combo-stl-fMedia-list', getItems:() => MEDIA_DATA.map(m => m.company), onSelect:() => renderSettlement() },
     calFilterMedia:   { textId:'calFilterMedia_text',   hiddenId:'calFilterMedia',   listId:'combo-calFilterMedia-list',   getItems:() => MEDIA_DATA.map(m => m.company), onSelect:() => renderCalendar() },
     // 광고주/대행사 + 브랜드를 한 목록에 담은 통합 콤보 — 둘 중 뭘 쳐도 리스트에서 찾아 고를 수 있음
-    calFilterCBQ:     { textId:'calFilterCBQ_text',     hiddenId:'calFilterCBQ',     listId:'combo-calFilterCBQ-list',     getItems:_calCBItems, onSelect:() => renderCalendar() },
+    calFilterCBQ:     { textId:'calFilterCBQ_text',     hiddenId:'calFilterCBQ',     listId:'combo-calFilterCBQ-list',     getItems:_calCBItems, onSelect:() => renderCalendar(), adv:true },
+    // 성과분석 광고주 히스토리 — 예전 '광고주 드롭다운 + 직접 검색' 두 칸을 이 칸 하나로. 고르지 않고 치기만 하면 지금처럼 글자 검색(freeText)
+    perfHAdv: { textId:'perf-h-search', hiddenId:'perf-h-advq', listId:'combo-perfHAdv-list', getItems:() => _advItems(DATA.filter(c => c.status !== '삭제'), false), onSelect:() => _perfHAdvPicked(), adv:true, freeText:true },
   }[name];
 }
 // 캘린더 통합 콤보 후보 — 광고주/대행사 회사명 + 브랜드명을 한 목록에
-function _calCBItems() {
-  const set = new Set();
-  DATA.forEach(c => { const co = _cCompany(c); if (co) set.add(co); if (c.content) set.add(c.content); });
-  return [...set].sort((a, b) => a.localeCompare(b, 'ko'));
-}
-// 선택된 값(회사명 또는 브랜드명)으로 캠페인 매칭 — 어느 쪽이든 정확히 일치하면 통과
-function _calCBMatch(c, val) {
-  return (_cCompany(c) || '') === val || (c.content || '') === val;
-}
+function _calCBItems() { return _advItems(DATA, false); }
+// 광고주/브랜드 칸 매칭 — 다른 화면과 같은 규칙(_advMatch). 예전엔 회사명·브랜드명 어느 쪽이든 같으면 통과였음
+function _calCBMatch(c, val) { return _advMatch(c, val); }
 
-const FC_NAMES = ['fAdv','fMedia','stl-fAdv','stl-fMedia','calFilterMedia','calFilterCBQ'];
+const FC_NAMES = ['fAdv','fMedia','stl-fAdv','stl-fMedia','calFilterMedia','calFilterCBQ','perfHAdv'];
 const FC_ALL_LABEL = '전체';
 
 function fcCloseAll() {
@@ -4010,7 +4131,8 @@ function _fcRenderList(name, q) {
   if (!textEl || !listEl) return;
   delete _comboNavIdx[cfg.listId];
   const items = cfg.getItems();
-  const filtered = _koFilter(items, q, cfg.matchFn);
+  const filtered = _koFilter(items, q, cfg.matchFn, cfg.adv ? (v => v.slice(3)) : null);
+  const brandCo = cfg.adv ? _advBrandCoMap() : null;
 
   listEl.innerHTML = '';
   const allDiv = document.createElement('div');
@@ -4020,10 +4142,19 @@ function _fcRenderList(name, q) {
   listEl.appendChild(allDiv);
 
   if (filtered.length) {
-    filtered.forEach(val => {
+    filtered.slice(0, cfg.adv ? 300 : filtered.length).forEach(val => {
       const div = document.createElement('div');
       div.className = 'combo-item';
-      div.textContent = val;
+      if (cfg.adv) {
+        // [광고주] 회사  /  [브랜드] 브랜드 · 회사 — 같은 이름이 회사·브랜드 둘 다 있으면 두 줄로 나온다
+        const isCo = val.startsWith('co:'), nm = val.slice(3);
+        const tag = document.createElement('span');
+        tag.className = 'fc-tag ' + (isCo ? 'fc-tag-co' : 'fc-tag-br');
+        tag.textContent = isCo ? '광고주' : '브랜드';
+        div.appendChild(tag);
+        div.appendChild(document.createTextNode(nm));
+        if (!isCo && brandCo[nm]) { const s = document.createElement('span'); s.className = 'fc-sub'; s.textContent = ' · ' + brandCo[nm]; div.appendChild(s); }
+      } else div.textContent = val;
       div.addEventListener('mousedown', e => { e.preventDefault(); fcSelect(name, val); });
       listEl.appendChild(div);
     });
@@ -4046,9 +4177,10 @@ function _fcRenderList(name, q) {
 
 function fcSelect(name, val) {
   const cfg = _fcConfig(name);
-  document.getElementById(cfg.textId).value = val;
+  document.getElementById(cfg.textId).value = _fcDisp(name, val);
   document.getElementById(cfg.hiddenId).value = val;
   document.getElementById(cfg.listId).style.display = 'none';
+  _usageLogFc(name, val);
   cfg.onSelect();
 }
 
@@ -4059,7 +4191,7 @@ function fcClose(name) {
     if (listEl) listEl.style.display = 'none';
     const textEl = document.getElementById(cfg.textId);
     const hiddenEl = document.getElementById(cfg.hiddenId);
-    if (textEl && hiddenEl) textEl.value = hiddenEl.value;
+    if (textEl && hiddenEl && !cfg.freeText) textEl.value = _fcDisp(name, hiddenEl.value);   // freeText 칸은 친 글자 그대로(글자 검색)
   }, 150);
 }
 
@@ -6131,6 +6263,7 @@ function openCalPreview(idx) {
 function _populateCalFilters() {
   // 선택된 통합검색 값이 더 이상 유효하지 않으면 비움
   const cbqHidden = document.getElementById('calFilterCBQ');
+  _fcNormalize('calFilterCBQ');
   if (cbqHidden && cbqHidden.value && !_calCBItems().includes(cbqHidden.value)) _fcClear('calFilterCBQ');
   // 본부/팀 통합 드롭다운 초기화 (최초 1회)
   const orgSel = document.getElementById('calFilterOrg');
@@ -7701,7 +7834,7 @@ function _getStlFilteredData() {
     if (prod  && c.product !== prod) return false;
     if (cat   && _getCat(c) !== cat) return false; // 브랜드 기준 카테고리(다른 화면과 동일)
     if (media && c.media !== media)  return false;
-    if (adv   && (c.seller || c.adv || '') !== adv) return false;
+    if (adv   && !_advMatch(c, adv)) return false;
     if (ops   && c.ops   !== ops)    return false;
     if (team || bonbu) {
       const u = USERS.find(u => u.name === c.ops);
@@ -8659,9 +8792,10 @@ function renderMediaList() {
   if (thActive) thActive.style.display = isAdmin ? '' : 'none';
 
   let list = MEDIA_DATA.map((m, realIdx) => ({m, realIdx})).filter(({m}) => {
-    if (q && ![(m.company||''),(m.contact||''),(m.tel||''),(m.invoiceTo||'')].some(s => s.toLowerCase().includes(q))) return false;
+    if (q && !_hayMatch([m.company, m.contact, m.tel, m.invoiceTo].filter(Boolean).join(' '), _searchTokens(q))) return false;   // 초성·여러 단어(11/30)
     return true;
   });
+  _usageNoteResult('media', '검색창', list.length, q);
   const colspan = isAdmin ? 21 : 20;
   document.getElementById('media-tbody').innerHTML = list.map(({m, realIdx}, i) => {
     const isOn = m.active !== false;
@@ -8950,10 +9084,11 @@ function renderSellerList() {
     if (tabWrap)      tabWrap.style.display = 'none';
 
     const matched = SELLER_DATA.map((s, i) => ({s, i})).filter(({s}) => {
-      const matchCompany = (s.company || '').toLowerCase().includes(q);
-      const matchBrand   = (s.brands || []).some(b => (b.name || b).toLowerCase().includes(q));
+      const matchCompany = _koMatch(s.company || '', q) >= 0;   // 초성·한영 오타(11/30)
+      const matchBrand   = (s.brands || []).some(b => _koMatch(b.name || b || '', q) >= 0);
       return matchCompany || matchBrand;
     });
+    _usageNoteResult('seller', '검색창', matched.length, q);
 
     let rows = '';
     matched.forEach(({s, i}, rowNum) => {
@@ -9827,8 +9962,19 @@ window.addEventListener('hashchange', () => {
 /** 정산 검색창(#stl-fQ) 매칭 — 캠페인명 / ID / 매출처 / 매체사명 / 매입처명(매체사의 invoiceTo). fQ는 소문자로 넘길 것 */
 function _stlQMatch(c, fQ) {
   const invoiceTo = MEDIA_DATA.find(m => m.company === c.media)?.invoiceTo || '';
-  return [_cName(c), c.id, c.seller || c.adv, c.media, invoiceTo]
-    .some(s => String(s || '').toLowerCase().includes(fQ));
+  return _campSearchMatch(c, fQ, invoiceTo);   // 공통 검색 + 매입처
+}
+
+// ── 캠페인 자유 검색 공통 (2026-11-30) — 캠페인 목록·정산·세금계산서가 같이 쓴다 ──
+// 찾는 범위: 캠페인명(브랜드_매체)·브랜드·프로모션명·ID·매출처·매체 (+ 화면별 extra)
+// 초성(ㅋㅊ)·한영 오타(zocm)·여러 단어(띄어 쓰면 모두 들어간 것만) 지원 — _koMatch 사용
+function _campSearchHay(c) { return [_cName(c), c.content, c.promo, c.id, c.seller || c.adv, c.media].filter(Boolean).join(' '); }
+function _searchTokens(q) { return String(q || '').trim().split(/\s+/).filter(Boolean); }
+function _hayMatch(hay, tokens) { return tokens.every(t => _koMatch(hay, t) >= 0); }
+function _campSearchMatch(c, q, extra) {
+  const toks = _searchTokens(q);
+  if (!toks.length) return true;
+  return _hayMatch(_campSearchHay(c) + (extra ? ' ' + extra : ''), toks);
 }
 
 /** 정산 데이터 표시 여부 (상품별 기준 필드 다름) */
@@ -10241,7 +10387,8 @@ function _kpiRenderRevBucket(bonbu) {
 function _stlPopulateDynFilters() {
   // 광고주/대행사 — 본부/팀·담당자 선택 시 해당 범위 캠페인의 광고주만 표시
   const advEl = document.getElementById('stl-fAdv');
-  if (advEl && !_stlAdvItems().includes(advEl.value)) _fcClear('stl-fAdv');
+  _fcNormalize('stl-fAdv');
+  if (advEl && advEl.value && !_stlAdvItems().includes(advEl.value)) _fcClear('stl-fAdv');
   // 담당자 (ops)
   const opsEl = document.getElementById('stl-fOps');
   if (opsEl) {
@@ -10775,7 +10922,7 @@ function _stlGetFiltered() {
     if (prod  && c.product !== prod) return false;
     if (cat   && _getCat(c) !== cat) return false; // 브랜드 기준 카테고리(다른 화면과 동일)
     if (media && c.media !== media) return false;
-    if (adv   && (c.seller || c.adv || '') !== adv) return false;
+    if (adv   && !_advMatch(c, adv)) return false;
     if (ops   && c.ops   !== ops)   return false;
     if (team || bonbu) {
       const u = USERS.find(u => u.name === c.ops);
@@ -10817,6 +10964,7 @@ function renderSettlement() {
   const cntSubEl = document.querySelector('#stl-cnt')?.closest('.stat-card')?.querySelector('.stat-sub');
   if (cntSubEl) cntSubEl.textContent = scope === 'settled' ? '성과입력완료 기준' : scope === 'unsettled' ? '성과미입력 기준' : '전체 캠페인 기준';
   set('stl-cnt',      settled.length + '건');
+  _usageNoteResult('settlement', '검색창', settled.length, document.getElementById('stl-fQ')?.value);
   set('stl-adcost',   totalAdc ? Math.round(totalAdc).toLocaleString() + '원' : '—');
   set('stl-rev',      totalBuy ? Math.round(totalBuy).toLocaleString() + '원' : '—');
   set('stl-profit',   totalPrf ? Math.round(totalPrf).toLocaleString() + '원' : '—');
@@ -10866,7 +11014,7 @@ function renderStlPermCall(container) {
     if (cat  && _getCat(c) !== cat)  return false;
     if (ops  && c.ops  !== ops)  return false;
     if (media && c.media !== media) return false;
-    if (adv   && (c.seller || c.adv || '') !== adv) return false;
+    if (adv   && !_advMatch(c, adv)) return false;
     if (team || bonbu) {
       const u = USERS.find(u => u.name === c.ops);
       if (bonbu && (!u || u.bonbu !== bonbu)) return false;
@@ -10955,7 +11103,7 @@ function renderStlCpsView(container) {
     if (c.product !== 'CPS') return false;
     if (cat && _getCat(c) !== cat) return false;
     if (ops && c.ops !== ops) return false;
-    if (adv && (c.seller || c.adv || '') !== adv) return false;
+    if (adv && !_advMatch(c, adv)) return false;
     if (media && c.media !== media) return false;
     if (team || bonbu) {
       const u = USERS.find(u => u.name === c.ops);
@@ -12113,16 +12261,12 @@ function renderTaxList() {
     if (month   && !(rep.month || '').includes(parseInt(month)+'월')) return false;
     if (manager && rep.createdBy !== manager) return false;
     if (company) {
-      if (_taxGroupLabel(gid).toLowerCase().includes(company)) return true;
+      // 공통 검색(2026-11-30): T번호·업체명·법인명·캠페인ID + 연결된 캠페인의 공통 검색 범위. 초성·여러 단어 지원
+      const toks = _searchTokens(company);
+      const label = _taxGroupLabel(gid);
       return items.some(t => {
         const lc = t.campaignId ? DATA.find(c => c.id === t.campaignId) : null;
-        const lName   = lc ? (_cName(lc)||'').toLowerCase() : '';
-        const lSeller = lc ? (lc.seller||lc.adv||'').toLowerCase() : '';
-        return (t.company||'').toLowerCase().includes(company) ||
-               (t.bizName||'').toLowerCase().includes(company) ||
-               (t.campaignId||'').toLowerCase().includes(company) ||
-               lName.includes(company) ||
-               lSeller.includes(company);
+        return _hayMatch([label, t.company, t.bizName, t.campaignId, lc ? _campSearchHay(lc) : ''].filter(Boolean).join(' '), toks);
       });
     }
     return true;
@@ -12131,6 +12275,7 @@ function renderTaxList() {
   const groups = [...groupMap.entries()]
     .filter(([gid, items]) => _groupMatches(items, gid))
     .sort((a, b) => b[0] - a[0]);
+  _usageNoteResult('tax', '검색창', groups.length, document.getElementById('tax-fCompany')?.value);
 
   // 수정발행 연결 조회용 — 검색/기간 필터에 걸러지지 않은 전체 groupMap 기준으로 조회해야
   // (필터링된 groups로 조회하면 원본이 필터에 안 걸릴 때 "삭제된 건"으로 잘못 표시됨)
@@ -17079,6 +17224,23 @@ function _perfHistoryFillBrands(adv) {
   brands.forEach(v => { const o = document.createElement('option'); o.value = v; o.textContent = v; bSel.appendChild(o); });
   bSel.disabled = brands.length === 0;
 }
+// 광고주/브랜드 칸(perfHAdv)에서 고름 → 숨은 광고주 셀렉트·브랜드 셀렉트에 반영(기존 렌더·뒤로가기 상태 그대로 씀)
+function _perfHAdvPicked() {
+  const p = _advParse(document.getElementById('perf-h-advq')?.value || '');
+  const aSel = document.getElementById('perf-h-adv-sel'), bSel = document.getElementById('perf-h-brand-sel');
+  const inp = document.getElementById('perf-h-search');
+  if (!p) { perfHistoryClear(); return; }
+  const co = p.kind === 'co' ? p.name : (_advBrandCoMap()[p.name] || '');
+  if (aSel) {
+    if (co && ![...aSel.options].some(o => o.value === co)) { const o = document.createElement('option'); o.value = co; o.textContent = co; aSel.appendChild(o); }
+    aSel.value = co;
+  }
+  _perfHistoryFillBrands(co);
+  if (bSel) bSel.value = p.kind === 'br' ? p.name : '';
+  if (inp) inp.value = p.name;
+  renderPerfHistory();
+  _perfHistSaveState();
+}
 function perfHistorySelChange() {
   const adv = document.getElementById('perf-h-adv-sel')?.value || '';
   _perfHistoryFillBrands(adv);
@@ -17109,7 +17271,7 @@ function _perfApplyHistoryState(view) {
     if (aSel) aSel.value = view.adv || '';
     _perfHistoryFillBrands(view.adv || '');
     if (bSel) bSel.value = view.brand || '';
-    if (sInp) sInp.value = view.search || '';
+    if (sInp) sInp.value = view.search || view.brand || view.adv || '';   // 광고주 셀렉트가 숨겨져서 고른 이름을 칸에 보여준다
     _perfHistoryDbOnly = !!view.dbOnly;
     _applyPerfDbToggleStyle();
   } else {
@@ -17147,6 +17309,7 @@ function perfHistoryClear() {
   if (sel) sel.value = '';
   _perfHistoryFillBrands('');
   if (inp) inp.value = '';
+  const hq = document.getElementById('perf-h-advq'); if (hq) hq.value = '';
   _perfHistoryDbOnly = false;
   _applyPerfDbToggleStyle();
   renderPerfHistory();
@@ -17491,7 +17654,15 @@ function perfMonthDropdownClose() {
   if (panel) panel.style.display = 'none';
 }
 
+function _perfLogMonthSel() {
+  if (!currentUser || currentUser.isAdmin) return;
+  _usageDebounce('perf_month', () => {
+    const n = document.querySelectorAll('#perf-f-month-panel input[data-month]:checked').length;
+    _usageLogFilter('perf', '월', n === 12 || n === 0 ? '(전체)' : n === 1 ? '한 달' : '여러 달', false);
+  }, 1000);
+}
 function perfMonthCheck() {
+  _perfLogMonthSel();
   const boxes   = [...document.querySelectorAll('#perf-f-month-panel input[data-month]')];
   const allBox  = document.getElementById('perf-m-all');
   if (allBox) allBox.checked = boxes.every(b => b.checked);
@@ -17500,6 +17671,7 @@ function perfMonthCheck() {
 }
 
 function perfMonthAllChange(cb) {
+  _perfLogMonthSel();
   document.querySelectorAll('#perf-f-month-panel input[data-month]').forEach(b => b.checked = cb.checked);
   _updatePerfMonthLabel();
   renderPerfCurrent();
@@ -19599,10 +19771,11 @@ function renderPerfHistory() {
     const brand = (c.content || '');
     if (fAdv && adv !== fAdv) return false;
     if (fBrand && brand !== fBrand) return false;
-    if (!fAdv && !fBrand && search) return adv.toLowerCase().includes(search) || brand.toLowerCase().includes(search);
+    if (!fAdv && !fBrand && search) return _koMatch(adv, search) >= 0 || _koMatch(brand, search) >= 0;
     return true;
   });
   if (_perfHistoryDbOnly) data = data.filter(c => c.db != null && parseFloat(c.db) > 0);
+  if (!fAdv && !fBrand) _usageNoteResult('perf', '히스토리 광고주·브랜드', data.length, search);
 
   if (!data.length) {
     container.innerHTML = '<div style="padding:40px;text-align:center;color:var(--text3);font-size:13px;">데이터가 없습니다.</div>';
@@ -20073,6 +20246,10 @@ function _perfHistBuildGroup(camps, filtering, gi) {
     if (fTo)   fTo.value   = e;
     _updateChips();
     drpClose();
+    if (typeof _usageLogFilter === 'function' && currentUser && !currentUser.isAdmin) {
+      const pre = document.querySelector('.drp-preset.active')?.textContent?.trim();
+      _usageLogFilter(DRP.fromId === 'fFrom' ? 'campaigns' : 'projectlog', '기간', pre || (s ? '직접 지정' : '(전체)'), false);
+    }
     if (typeof window[DRP.onApply] === 'function') window[DRP.onApply]();
   };
 

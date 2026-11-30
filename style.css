@@ -1157,3 +1157,9 @@ body:has(#data-loading-pill.show) #mini-loading-pill{opacity:0;}
 /* 캠페인 등록 버튼 — 서버 데이터 받기 전 '불러오는 중' (2026-11-30) */
 #btn-reg.btn-loading { opacity: .6; cursor: progress; }
 #btn-reg.btn-loading:not(:disabled) { cursor: pointer; opacity: .85; }
+
+/* 광고주/브랜드 칸 목록의 구분 표시 (2026-11-30) */
+.fc-tag { display:inline-block; font-size:10px; font-weight:700; padding:1px 6px; border-radius:8px; margin-right:6px; vertical-align:1px; }
+.fc-tag-co { background:var(--accent-light); color:var(--accent); }
+.fc-tag-br { background:#f3e8ff; color:#7c3aed; }
+.fc-sub { font-size:11px; color:var(--text3); }

@@ -3490,6 +3490,7 @@ function _plRenderNewRows() {
 
   const q = (document.getElementById('pl-search')?.value || '').trim();
   const { list: filtered, info: chainInfo } = _plCollapseChains(_plGetFiltered(), !!q);
+  if (typeof _usageNoteResult === 'function') _usageNoteResult('projectlog', '검색창', filtered.length, q);
 
   const typeCounts = {};
   filtered.forEach(l => { typeCounts[l.logType] = (typeCounts[l.logType] || 0) + 1; });
