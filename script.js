@@ -1983,8 +1983,24 @@ function _navNewSeen(screen) {
   try { localStorage.setItem(_navNewKey(screen), '1'); } catch (e) {}
   _navNewSync();
 }
+// 권한별 메뉴 표시(2026-11-30) — <html>의 data-r-* 표시로 CSS가 숨기고 보인다(style.css '권한별 메뉴').
+// index.html 머리의 인라인 스크립트가 저장된 로그인 정보로 먼저 달아 두고(깜빡임 방지), 여기서 실제 사용자 기준으로 다시 맞춘다.
+function _roleIsMgr(u) { return !!(u && (u.isAdmin || ['대표이사', '이사', '본부장'].includes(u.rank))); }
+function _roleFlagsSync() {
+  const d = document.documentElement, u = currentUser;
+  d.toggleAttribute('data-r-admin', !!u?.isAdmin);
+  d.toggleAttribute('data-r-mgr', _roleIsMgr(u));
+  d.toggleAttribute('data-r-bulk', !!(u && (u.isAdmin || u.id === 'soongeun')));
+}
+// 주소(#usage 등)로 바로 들어와도 권한 없는 화면은 열지 않는다 — 화면 표시용. 데이터 보호는 Firestore 규칙
+function _screenAllowed(name) {
+  if (name === 'usage' || name === 'aiquery') return !!currentUser?.isAdmin;
+  if (name === 'users') return _roleIsMgr(currentUser);
+  return true;
+}
 function _updateUserUI() {
   _navNewSync();
+  _roleFlagsSync();
   if (!currentUser) return;
   const av = document.getElementById('sidebar-avatar');
   const nm = document.getElementById('sidebar-name');
@@ -2602,6 +2618,7 @@ function goScreen(name, skipPush) {
   const _usagePerfStart = performance.now();
   // 세션 만료 체크 (로그인 화면 전환 시 제외)
   if (name !== 'login' && !checkAuth()) { goScreen('login', true); return; }
+  if (!_screenAllowed(name)) { goScreen('dashboard', true); return; }
   // 메뉴 이동(=goScreen 실행)마다 배포 버전을 가볍게 체크 — 로그인/새로고침 때만 확인하던 걸
   // 확장해서, 브라우저를 오래 켜놔도 다음 메뉴 클릭 시 자연스럽게 새 배포가 반영되게 한다
   // (2026-09-17, 사용자 요청 — "일일이 새로고침 안 해도 되게"). 로그인 화면 자체는 login()이

@@ -1168,3 +1168,8 @@ body:has(#data-loading-pill.show) #mini-loading-pill{opacity:0;}
 .mly-media th.mly-sortable { cursor:pointer; user-select:none; white-space:nowrap; }
 .mly-media th.mly-sortable:hover .pf-sort { color:var(--text3); }
 .mly-media th.mly-sortable.on .pf-sort { color:var(--accent); }
+
+/* 권한별 메뉴 (2026-11-30) — 기본은 숨김, <html data-r-*> 표시가 있을 때만 보임. 새로고침 때 관리자 메뉴가 잠깐 보였다 사라지던 것 방지 */
+html:not([data-r-admin]) .only-admin,
+html:not([data-r-mgr]) .only-mgr,
+html:not([data-r-bulk]) .only-bulk { display: none !important; }

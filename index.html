@@ -4,6 +4,21 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <!-- 권한 메뉴 깜빡임 방지(2026-11-30): 화면을 그리기 전에 저장된 로그인 정보로 <html>에 권한 표시를 단다.
+       관리자 메뉴는 CSS(style.css '권한별 메뉴')로 기본 숨김이고, 이 표시가 있을 때만 보인다. 실제 권한 판단은 script.js _roleFlagsSync가 다시 맞춘다.
+       ※ 화면 표시만 가리는 것 — 데이터 보호는 Firestore 규칙이 한다. -->
+  <script>
+    (function () {
+      try {
+        var u = JSON.parse(localStorage.getItem('cu') || 'null');
+        if (!u || !u.id) return;
+        var d = document.documentElement;
+        if (u.isAdmin) d.setAttribute('data-r-admin', '');
+        if (u.isAdmin || ['대표이사', '이사', '본부장'].indexOf(u.rank) >= 0) d.setAttribute('data-r-mgr', '');
+        if (u.isAdmin || u.id === 'soongeun') d.setAttribute('data-r-bulk', '');
+      } catch (e) {}
+    })();
+  </script>
   <title>BRAINCUBE — 광고 운영 대시보드</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
 
@@ -113,13 +128,13 @@
       <div class="nav-item" id="nav-seller" onclick="goScreen('seller')">
         <span class="nav-icon">🏢</span>매출처 관리
       </div>
-      <div class="nav-item" id="nav-users" onclick="goScreen('users')">
+      <div class="nav-item only-mgr" id="nav-users" onclick="goScreen('users')">
         <span class="nav-icon">👤</span>사용자 관리
       </div>
-      <div class="nav-item" id="nav-usage" onclick="goScreen('usage')">
+      <div class="nav-item only-admin" id="nav-usage" onclick="goScreen('usage')">
         <span class="nav-icon">📊</span>사용현황
       </div>
-      <div class="nav-item" id="nav-aiquery" onclick="goScreen('aiquery')">
+      <div class="nav-item only-admin" id="nav-aiquery" onclick="goScreen('aiquery')">
         <span class="nav-icon">💬</span>질의 로그
       </div>
     </nav>
@@ -171,7 +186,7 @@
       <div class="breadcrumb" id="breadcrumb"><span class="cur">대시보드</span></div>
       <div class="topbar-actions">
         <!-- <button class="btn btn-outline btn-sm">⬇ 내보내기</button> -->
-<button class="btn btn-outline" id="btn-camp-bulk" onclick="campOpenXlsxImport()" style="display:none;">📥 캠페인 일괄등록</button>
+<button class="btn btn-outline only-bulk" id="btn-camp-bulk" onclick="campOpenXlsxImport()" style="display:none;">📥 캠페인 일괄등록</button>
 <button class="btn btn-primary" id="btn-reg" onclick="_regBtnClick()">+ 캠페인 등록</button>
       </div>
     </header>
