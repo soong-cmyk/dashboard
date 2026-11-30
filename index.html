@@ -2107,6 +2107,14 @@
           <button class="view-tab" id="usage-tab-filter" onclick="usageSwitchTab('filter')">필터 이용</button>
           <button class="view-tab" id="usage-tab-login" onclick="usageSwitchTab('login')">로그인 패턴</button>
           <button class="view-tab" id="usage-tab-qw" onclick="usageSwitchTab('qw')">✨ 빠른 작성</button>
+          <button class="view-tab" id="usage-tab-metric" onclick="usageSwitchTab('metric')">📈 성과 지표</button>
+        </div>
+
+        <!-- 서비스가 일을 줄였나 — 성과 입력 속도·세금계산서 수기 수정 비율 추이(2026-11-30). 이미 있는 데이터로 계산, 따로 기록 안 함 -->
+        <div class="usage-pane" id="usage-pane-metric" style="display:none;">
+          <div id="usage-metric-body">
+            <div class="table-card"><div style="padding:40px;text-align:center;color:var(--text3);font-size:13px;">불러오는 중...</div></div>
+          </div>
         </div>
 
         <!-- 프로젝트일지 빠른 작성(베타) 사람별 기록 — quickWriteEvents (관리자 계정 사용은 기록 안 함) -->

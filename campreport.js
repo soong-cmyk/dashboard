@@ -456,6 +456,7 @@
 
   // ───────── PDF(인쇄) ─────────
   function exportPDF() {
+    if (window._usageLogDownload) _usageLogDownload('캠페인리포트PDF');
     var old = document.getElementById('cr-print'); if (old) old.remove();
     var size = CR.orient === 'land' ? 'A4 landscape' : 'A4 portrait';
     var wrap = document.createElement('div'); wrap.id = 'cr-print';
@@ -563,7 +564,7 @@
     });
 
     var fname = 'campaign_report_' + (CR.camp.id || Date.now()) + '.pptx';
-    pptx.writeFile({ fileName: fname }).then(function () { if (window.toast) toast('✓ PPT 저장됨', 'ok'); }).catch(function (e) { if (window.toast) toast('⚠ PPT 저장 실패', 'warn'); });
+    pptx.writeFile({ fileName: fname }).then(function () { if (window.toast) toast('✓ PPT 저장됨', 'ok'); if (window._usageLogDownload) _usageLogDownload('캠페인리포트PPT'); }).catch(function (e) { if (window.toast) toast('⚠ PPT 저장 실패', 'warn'); });
   }
   function fitBox(w, h, bw, bh) {
     if (!w || !h) return { w: bw, h: bh };

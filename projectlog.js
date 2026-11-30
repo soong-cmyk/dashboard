@@ -9130,6 +9130,7 @@ function _plXlsxDownloadTemplate() {
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, '프로젝트일지');
   XLSX.writeFile(wb, '프로젝트일지_업로드양식.xlsx');
+  if (typeof _usageLogDownload === 'function') _usageLogDownload('일지업로드양식');
 }
 
 function _plXlsxDateStr(v) {

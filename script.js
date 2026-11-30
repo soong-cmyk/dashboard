@@ -639,8 +639,184 @@ function usageSwitchTab(tab) {
   if (tab === 'filter') p = renderUsageFilterStats();
   if (tab === 'action') p = renderUsageActionStats();
   if (tab === 'qw') p = renderUsageQuickWrite();
+  if (tab === 'metric') p = renderUsageMetrics();
   // 탭마다 서버에서 따로 읽으므로 그동안 가운데 '불러오는 중' 알약(2026-11-27)
   if (p && typeof p.then === 'function') { const k = 'usage-' + tab; _loadStart(k); p.finally(() => _loadDone(k)); }
+}
+
+// ── 📈 성과 지표 (2026-11-30) — 방문 수가 아니라 '일이 줄었나'를 본다. 새로 기록하는 건 없고 이미 있는 데이터로 계산 ──
+//  ① 성과 입력 속도(발송 주별): 수정 이력(history)에서 상태가 '성과입력완료'로 처음 바뀐 시각 − 발송일시.
+//     처음부터 완료로 등록된 건(엑셀 일괄·등록 때 DB수 입력)은 제외. 퍼미션콜·CPS는 등록 즉시 완료라 제외.
+//  ② 세금계산서 수기 수정 비율(요청 월별): 저장된 공급가액이 그때 시스템이 제안한 금액과 다른 비율.
+//     제안 규칙은 11/27에 바뀜(그 전: 광고주=실청구액·매체=매입액 / 그 뒤: _taxAutoSupply) → 요청일 기준으로 그때 규칙과 비교.
+//     오차 ±max(10원, 0.1%)는 같다고 봄. 캠페인 연결 없는 수동 등록·취소된 원본·마이너스는 제외.
+//  history 읽기 ≈ 상태 변경 문서 수(11/30 기준 약 4,200건) — 이 탭을 처음 열 때 한 번만 읽고 화면에 둔다.
+const USAGE_METRIC_EVENTS = [
+  ['2026-09-29', 'CPA 성과 누락 알림'],
+  ['2026-10-19', '저장 전 정산값 경고'],
+  ['2026-11-16', '데이터 점검 탭(관리자)'],
+  ['2026-11-25', '성과 미입력 탭 전체 공개'],
+  ['2026-11-27', '세금계산서 공급가액 자동 기준'],
+];
+const USAGE_TAX_RULE_CHANGE = '2026-11-27';
+let _usageMetricHist = null;
+
+// 순수 계산(테스트 가능하게 화면과 분리) — rows: 캠페인, hist: 상태 변경 이력, now: 기준 시각
+function _usageMetricPerfWeeks(camps, hist, now, WEEKS) {
+  const DAY = 86400000;
+  const ts = s => { const t = new Date(String(s).length <= 10 ? s + 'T00:00' : String(s).replace(' ', 'T')).getTime(); return isNaN(t) ? null : t; };
+  const med = a => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+  const byC = {};
+  hist.forEach(h => { if (h.campaignId) (byC[h.campaignId] = byC[h.campaignId] || []).push(h); });
+  const grp = p => p === 'CPA' ? 'CPA' : (p === 'DA' || p === 'IPTV') ? 'DA' : ['MMS', 'LMS', '실시간 발송', 'PUSH', '카톡MSG'].includes(p) ? '문자' : null;
+  const rows = [];
+  camps.forEach(c => {
+    if (c.status === '삭제') return;
+    const g = grp(c.product); const send = c.date ? ts(c.date) : null;
+    if (!g || send == null || send > now) return;
+    const hs = (byC[c.id] || []).slice().sort((a, b) => String(a.when).localeCompare(String(b.when)));
+    if (!hs.length && c.status === '성과입력완료') return;          // 처음부터 완료로 등록
+    if (hs.length && hs[0].before === '성과입력완료') return;
+    const d = hs.find(h => h.after === '성과입력완료');
+    const reg = c.regDate ? ts(String(c.regDate).slice(0, 10)) : null;
+    rows.push({ g, send, done: d ? ts(d.when) : null, reg });
+  });
+  const monday = t => { const d = new Date(t); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.getTime(); };
+  const thisMon = monday(now);
+  const lagOf = list => list.filter(r => r.done != null).map(r => Math.max(0, (r.done - r.send) / DAY));
+  const elig = list => list.filter(r => r.send + 7 * DAY <= now && (r.reg == null || r.reg <= r.send + 7 * DAY));
+  const pend = list => elig(list).filter(r => r.done == null || r.done > r.send + 7 * DAY);
+  const weeks = [];
+  for (let i = WEEKS - 1; i >= 0; i--) {
+    const a = thisMon - i * 7 * DAY, b = a + 7 * DAY;
+    const set = rows.filter(r => r.send >= a && r.send < b);
+    const sms = set.filter(r => r.g === '문자');
+    const ev = USAGE_METRIC_EVENTS.filter(([d]) => { const t = ts(d); return t >= a && t < b; }).map(e => e[1]);
+    weeks.push({ a, n: set.length, done: set.filter(r => r.done != null).length, med: med(lagOf(set)), medSms: med(lagOf(sms)),
+      e7: elig(set).length, p7: pend(set).length, e7s: elig(sms).length, p7s: pend(sms).length, ev,
+      open: b + 7 * DAY > now });   // 그 주 마지막 발송의 7일이 아직 안 지남 → 비율이 덜 찬 주
+  }
+  return weeks;
+}
+
+function _usageMetricTaxMonths(tax, campsById) {
+  const superseded = new Set(tax.filter(t => t.correctionOf != null).map(t => String(t.correctionOf)));
+  const groups = {};
+  tax.forEach(t => { (groups[_taxGroupId(t)] = groups[_taxGroupId(t)] || []).push(t); });
+  const byM = {};
+  Object.entries(groups).forEach(([g, list]) => {
+    if (superseded.has(String(g))) return;
+    const main = list.filter(r => !r.isRef), refs = list.filter(r => r.isRef);
+    const rep = main[0] || list[0];
+    const mon = String(rep.reqDate || '').slice(0, 7);
+    if (!/^\d{4}-\d{2}$/.test(mon)) return;
+    const type = rep.taxType === 'media' ? 'media' : 'adv';
+    const ids = [...new Set((refs.length ? refs : main).map(r => r.campaignId).filter(Boolean))];
+    if (!ids.length) return;
+    const cs = ids.map(id => campsById.get(id)); if (cs.some(c => !c)) return;
+    const saved = Math.round(main.reduce((s, r) => s + (+r.supplyAmt || 0), 0)); if (saved < 0) return;
+    const newRule = String(rep.reqDate) >= USAGE_TAX_RULE_CHANGE;
+    const prop = Math.round(cs.reduce((s, c) => {
+      if (newRule) return s + _taxAutoSupply(c, type).amt;
+      const a = _stlAmt(c); return s + ((type === 'media' ? a.buyAmt : a.amt) || 0);
+    }, 0));
+    const same = Math.abs(saved - prop) <= Math.max(10, saved * 0.001);
+    const m = byM[mon] || (byM[mon] = { adv: [0, 0], media: [0, 0], newRule: false });
+    m[type][0]++; if (!same) m[type][1]++; if (newRule) m.newRule = true;
+  });
+  return byM;
+}
+
+async function renderUsageMetrics() {
+  const body = document.getElementById('usage-metric-body');
+  if (!body || !window._db) return;
+  body.innerHTML = '<div class="table-card"><div style="padding:40px;text-align:center;color:var(--text3);font-size:13px;">&nbsp;</div></div>';
+  try {
+    const [histSnap] = await Promise.all([
+      _usageMetricHist ? Promise.resolve(null) : window._db.collection('history').where('field', '==', 'status').get(),
+      _taxEnsureLoaded(),
+    ]);
+    if (histSnap) _usageMetricHist = histSnap.docs.map(d => d.data());
+    const DAY = 86400000, now = Date.now(), WEEKS = 16;
+    const pctTxt = (a, b) => b ? Math.round(a / b * 100) + '%' : '—';
+    const weeks = _usageMetricPerfWeeks(DATA, _usageMetricHist, now, WEEKS);
+    const md = t => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()}`; };
+    const bar = (v, color) => `<div style="min-width:60px;height:8px;background:var(--border);border-radius:4px;overflow:hidden;"><div style="width:${Math.max(0, Math.min(100, v))}%;height:100%;background:${color};"></div></div>`;
+    const weekRows = weeks.map(w => {
+      const r = w.e7 ? Math.round(w.p7 / w.e7 * 100) : null;
+      return `<tr${w.open ? ' style="color:var(--text3);"' : ''}>
+        <td style="white-space:nowrap;">${md(w.a)}~${md(w.a + 6 * DAY)}${w.open ? ' <span style="font-size:10px;">(집계 중)</span>' : ''}</td>
+        <td style="text-align:right;">${w.n}</td>
+        <td style="text-align:right;">${pctTxt(w.done, w.n)}</td>
+        <td style="text-align:right;font-weight:600;">${w.med == null ? '—' : w.med.toFixed(1) + '일'}</td>
+        <td style="text-align:right;">${w.medSms == null ? '—' : w.medSms.toFixed(1) + '일'}</td>
+        <td style="text-align:right;font-weight:600;white-space:nowrap;">${r == null ? '—' : r + '%'} <span style="font-size:10.5px;color:var(--text3);font-weight:400;">${w.e7 ? `(${w.p7}/${w.e7})` : ''}</span></td>
+        <td style="width:16%;">${r == null ? '' : bar(r, 'var(--red)')}</td>
+        <td style="text-align:right;white-space:nowrap;">${w.e7s ? Math.round(w.p7s / w.e7s * 100) + '%' : '—'}</td>
+        <td style="font-size:11px;color:var(--accent);">${w.ev.map(_escHtml).join('<br>')}</td>
+      </tr>`;
+    }).join('');
+
+    // 지금 시점 숫자
+    const today = _dateKey(new Date());
+    const missingNow = DATA.filter(c => c.status !== '삭제' && c.product !== '퍼미션콜' && c.product !== 'CPS'
+      && (c.date || '').slice(0, 10) && (c.date || '').slice(0, 10) <= today && !_perfKeyEntered(c)).length;
+    const closed = weeks.filter(w => !w.open);
+    const last4 = closed.slice(-4), prev4 = closed.slice(-8, -4);
+    const rate = ws => { const e = ws.reduce((s, w) => s + w.e7, 0), p = ws.reduce((s, w) => s + w.p7, 0); return e ? Math.round(p / e * 100) : null; };
+    const r4 = rate(last4), r4p = rate(prev4);
+
+    const byM = _usageMetricTaxMonths(TAX_DATA, new Map(DATA.map(c => [c.id, c])));
+    const months = Object.keys(byM).sort().slice(-8);
+    const monRows = months.map(k => {
+      const m = byM[k], n = m.adv[0] + m.media[0], x = m.adv[1] + m.media[1], r = n ? Math.round(x / n * 100) : null;
+      return `<tr>
+        <td style="white-space:nowrap;">${k.replace('-', '년 ')}월${m.newRule ? ' <span style="font-size:10.5px;color:var(--accent);">새 기준 포함</span>' : ''}</td>
+        <td style="text-align:right;">${n}</td>
+        <td style="text-align:right;font-weight:600;white-space:nowrap;">${r == null ? '—' : r + '%'} <span style="font-size:10.5px;color:var(--text3);font-weight:400;">(${x}/${n})</span></td>
+        <td style="width:20%;">${r == null ? '' : bar(r, '#d97706')}</td>
+        <td style="text-align:right;white-space:nowrap;">${pctTxt(m.adv[1], m.adv[0])} <span style="font-size:10.5px;color:var(--text3);">(${m.adv[1]}/${m.adv[0]})</span></td>
+        <td style="text-align:right;white-space:nowrap;">${pctTxt(m.media[1], m.media[0])} <span style="font-size:10.5px;color:var(--text3);">(${m.media[1]}/${m.media[0]})</span></td>
+      </tr>`;
+    }).join('');
+    const curMon = months[months.length - 1];
+    const taxNow = curMon ? (() => { const m = byM[curMon], n = m.adv[0] + m.media[0]; return n ? Math.round((m.adv[1] + m.media[1]) / n * 100) : null; })() : null;
+
+    const card = (label, val, sub, color) => `<div class="stat-card" style="min-width:0;"><div class="stat-label">${label}</div><div class="stat-val"${color ? ` style="color:${color};"` : ''}>${val}</div><div class="stat-sub">${sub}</div></div>`;
+    const diff = (a, b) => a == null || b == null ? '' : a === b ? ' · 그 전 4주와 같음' : ` · 그 전 4주 ${b}% → ${a < b ? '▼' : '▲'}${Math.abs(a - b)}%p`;
+    body.innerHTML = `
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:16px;">
+        ${card('지금 성과 미입력', missingNow.toLocaleString() + '건', '발송일 지났는데 핵심 성과값이 빈 캠페인(전체)', missingNow ? 'var(--red)' : '')}
+        ${card('발송 7일 뒤에도 미입력', r4 == null ? '—' : r4 + '%', '집계 끝난 최근 4주 발송분' + diff(r4, r4p))}
+        ${card('세금계산서 수기 수정', taxNow == null ? '—' : taxNow + '%', (curMon ? curMon.replace('-', '년 ') + '월 요청' : '') + ' · 제안 금액을 고친 비율')}
+      </div>
+      <div class="table-card">
+        <div class="table-header"><span class="card-title" style="font-size:15px;font-weight:600;">성과 입력 속도 (발송 주별)</span>
+          <span style="font-size:11px;color:var(--text3);margin-left:8px;">문자·DA·CPA · 처음부터 완료로 등록된 건 제외 · 최근 ${WEEKS}주</span></div>
+        <div class="table-wrap"><table class="data-table" style="font-size:12.5px;"><thead><tr>
+          <th>발송 주</th><th style="text-align:right;">캠페인</th><th style="text-align:right;">완료율</th><th style="text-align:right;">입력까지(중앙값)</th><th style="text-align:right;">문자만</th>
+          <th style="text-align:right;">7일 뒤 미입력</th><th></th><th style="text-align:right;">문자만</th><th>그 주에 나온 기능</th>
+        </tr></thead><tbody>${weekRows}</tbody></table></div>
+        <div style="padding:8px 16px 12px;font-size:11.5px;color:var(--text3);line-height:1.6;">
+          입력까지 = 상태가 '성과입력완료'로 처음 바뀐 시각 − 발송일시(완료된 건만이라 최근 주는 짧게 나옴). 7일 뒤 미입력 = 발송 7일이 지난 건 중 그때까지 완료 안 된 비율(발송 7일 뒤에 등록된 건 제외).<br>
+          '집계 중'인 주는 아직 7일이 다 안 지난 발송이 있어 비율이 덜 찬 상태예요. 캠페인이 적은 주는 몇 건에 비율이 크게 흔들리고, 계절·물량 같은 다른 요인은 보정하지 않았어요.
+        </div>
+      </div>
+      <div class="table-card" style="margin-top:16px;">
+        <div class="table-header"><span class="card-title" style="font-size:15px;font-weight:600;">세금계산서 공급가액 수기 수정 비율 (요청 월별)</span>
+          <span style="font-size:11px;color:var(--text3);margin-left:8px;">저장된 공급가액이 그때 시스템 제안 금액과 다른 비율 · 11/27부터 새 자동 기준</span></div>
+        ${monRows ? `<div class="table-wrap"><table class="data-table" style="font-size:12.5px;"><thead><tr>
+          <th>요청 월</th><th style="text-align:right;">비교한 건</th><th style="text-align:right;">고친 비율</th><th></th><th style="text-align:right;">광고주 발행</th><th style="text-align:right;">매체 발행</th>
+        </tr></thead><tbody>${monRows}</tbody></table></div>` : '<div style="padding:20px;text-align:center;color:var(--text3);font-size:13px;">비교할 데이터가 없어요.</div>'}
+        <div style="padding:8px 16px 12px;font-size:11.5px;color:var(--text3);line-height:1.6;">
+          제안 금액: 11/26까지 요청은 예전 규칙(광고주=실청구액, 매체=매입액), 11/27부터는 새 자동 기준(대행수수료 공제·매체 수수료 청구)과 비교해요. ±10원(또는 0.1%) 차이는 같다고 봐요.<br>
+          캠페인 연결 없이 수동 등록한 건, 수정발행으로 취소된 원본, 마이너스 금액은 빼고 셌어요. 기본으로 불러오는 범위(작년 1월~) 안의 세금계산서만 보여요.
+        </div>
+      </div>`;
+  } catch (e) {
+    body.innerHTML = '<div class="table-card"><div style="padding:40px;text-align:center;color:var(--red);font-size:13px;">불러오기 실패 (' + _escHtml(String(e?.message || e)) + ')</div></div>';
+    console.error('[사용현황] 성과 지표 로드 실패:', e);
+  }
 }
 
 // ── 프로젝트일지 빠른 작성(베타) 사람별 기록 (2026-11-23) ──
@@ -1422,6 +1598,33 @@ function usageCancelModal(id) {
   closeModal(id);
 }
 
+// ── 다운로드 기록 (2026-11-30) — 대시보드 밖(엑셀)으로 가져가 하는 일 = 다음 기능 후보. actionStatsDaily의 'dl_이름' ──
+function _usageLogDownload(kind) { _usageLogAction('dl_' + String(kind || '기타').replace(/[.~*/\[\]]/g, '')); }
+
+// ── 경고 문구 기록 (2026-11-30) — 저장할 때 뜨는 ⚠ 안내가 몇 번, 어느 화면에서, 몇 명에게 떴나 = 헷갈리는 입력칸 찾기 ──
+// warnStatsDaily/{날짜}: { [키]: { m: 문구(숫자→#, 따옴표 속 → …), s: 화면, t: warn|err, n: 횟수, u: { [아이디]: 횟수 } } } — 관리자 제외
+// 같은 문구가 2초 안에 또 뜨면(연타) 한 번으로 친다.
+let _usageWarnLast = { k: '', at: 0 };
+function _usageWarnNorm(msg) {
+  return String(msg || '').replace(/\s+/g, ' ').trim()
+    .replace(/(['"‘“「])[^'"’”」]{1,60}(['"’”」])/g, '$1…$2')
+    .replace(/\d[\d,.]*/g, '#').slice(0, 120);
+}
+function _usageLogWarn(msg, type) {
+  if (!window._db || !currentUser || currentUser.isAdmin) return;
+  const m = _usageWarnNorm(msg); if (!m) return;
+  const s = _usageCurScreen || document.querySelector('.screen.active')?.id?.replace('screen-', '') || '';
+  let h = 0; const src = s + '|' + m; for (let i = 0; i < src.length; i++) h = (h * 31 + src.charCodeAt(i)) | 0;
+  const k = 'w' + (h >>> 0).toString(36);
+  const now = Date.now();
+  if (_usageWarnLast.k === k && now - _usageWarnLast.at < 2000) return;
+  _usageWarnLast = { k, at: now };
+  const inc = firebase.firestore.FieldValue.increment;
+  window._db.collection('warnStatsDaily').doc(_usageDateStr(new Date())).set({
+    [k]: { m, s, t: type, n: inc(1), u: { [currentUser.id]: inc(1) } }
+  }, { merge: true }).catch(e => { try { (console.__origError || console.warn)('[사용현황] 경고 기록 실패', e); } catch (_) {} });
+}
+
 async function _usageLogAction(label) {
   if (!window._db || !currentUser || currentUser.isAdmin) return;
   const date = _usageDateStr(new Date());
@@ -1462,7 +1665,8 @@ const USAGE_ACT_VIEWS = {
   stlView_cps:      { menu: 'settlement', name: '[CPS] 탭' },
   stlView_agency:   { menu: 'settlement', name: '[대행사별] 탭', note: '지금은 화면에 없는 탭(예전 기록)' },
 };
-const USAGE_ACT_MENU_NOTE = { perf: '성과분석에 들어올 때 처음 열리는 탭도 1회로 셈' };
+const USAGE_PERF_CLEAN_START = '2026-11-30'; // 이날부터 성과분석 탭은 직접 누른 것만 셈(그 전엔 첫 진입·데이터 갱신 때 자동으로 열린 탭까지 섞임)
+const USAGE_ACT_MENU_NOTE = { perf: '11/30부터 직접 누른 것만 셈 — 그 전 기록엔 들어올 때 자동으로 열린 탭이 섞여 있어 크게 부풀려져 있어요' };
 // 사람별 표·옛 데이터 호환용 짧은 이름
 function _usageActName(label) {
   const t = USAGE_ACT_TASKS.find(t => t.open === label || t.save === label || t.cancel === label);
@@ -1485,9 +1689,10 @@ async function renderUsageActionStats() {
   body.innerHTML = '<div class="table-card"><div style="padding:40px;text-align:center;color:var(--text3);font-size:13px;">&nbsp;</div></div>';
   try {
     // 둘 다 날짜당 1문서라 전체를 읽어도 수백 개 이내 — 기간은 문서 ID(날짜)로 걸러낸다
-    const [actSnap, scrSnap] = await Promise.all([
+    const [actSnap, scrSnap, warnSnap] = await Promise.all([
       window._db.collection('actionStatsDaily').get(),
       window._db.collection('screenStatsDaily').get(),
+      window._db.collection('warnStatsDaily').get().catch(() => null),
     ]);
     const days = _usageActDays;
     const dayStr = off => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - off); return _usageDateStr(d); };
@@ -1565,7 +1770,7 @@ async function renderUsageActionStats() {
     const menus = {};
     Object.entries(USAGE_ACT_VIEWS).forEach(([k, v]) => { (menus[v.menu] = menus[v.menu] || []).push(k); });
     const known = new Set([...Object.keys(USAGE_ACT_VIEWS), ...USAGE_ACT_TASKS.flatMap(t => [t.open, t.save, t.cancel])]);
-    const unknown = Object.keys(totals).filter(k => !known.has(k) && n(k));
+    const unknown = Object.keys(totals).filter(k => !known.has(k) && !k.startsWith('dl_') && n(k));
     const viewCards = Object.entries(menus).map(([menu, keys]) => {
       const vis = visits[menu] || 0;
       const rows = keys.filter(k => n(k) || prevTotals[k]).sort((a, b) => n(b) - n(a)).map(k => {
@@ -1620,7 +1825,49 @@ async function renderUsageActionStats() {
       : `<div style="padding:24px;text-align:center;color:var(--text3);font-size:13px;">아직 사람별 기록이 없어요. ${startMd}부터 쌓입니다.</div>`}
     </div>`;
 
-    body.innerHTML = taskCard + viewCards + unknownCard + peopleCard;
+    // ④ 저장 경고 문구 (warnStatsDaily, 11/30~) — 많이 뜬 순. 같은 문구가 많은 사람에게 뜨면 그 입력칸이 헷갈린다는 뜻
+    const warns = {};
+    warnSnap?.forEach(d => {
+      if (!inCur(d.id)) return;
+      Object.entries(d.data()).forEach(([k, w]) => {
+        const x = warns[k] || (warns[k] = { m: w.m, s: w.s, t: w.t, n: 0, u: {} });
+        x.n += w.n || 0;
+        Object.entries(w.u || {}).forEach(([uid, c]) => { if (!uMap[uid]?.isAdmin) x.u[uid] = (x.u[uid] || 0) + c; });
+      });
+    });
+    const warnRows = Object.values(warns).filter(w => w.n).sort((a, b) => b.n - a.n).slice(0, 30);
+    const warnCard = `<div class="table-card" style="margin-top:16px;">
+      <div class="table-header"><span class="card-title" style="font-size:15px;font-weight:600;">⚠ 많이 뜬 경고 문구</span>
+        <span style="font-size:11px;color:var(--text3);margin-left:8px;">${periodTxt} · 11/30부터 기록 · 숫자는 #, 따옴표 속 이름은 …로 묶음 · 여러 사람에게 자주 뜨면 그 입력칸·안내가 헷갈린다는 신호</span></div>
+      ${warnRows.length ? `<div class="table-wrap"><table class="data-table" style="font-size:12.5px;"><thead><tr>
+        ${th('문구')}${th('화면')}${th('횟수', 1)}${th('사람 수', 1)}
+      </tr></thead><tbody>${warnRows.map(w => `<tr>
+        <td>${w.t === 'err' ? '<span style="color:var(--red);font-weight:600;">오류</span> ' : ''}${_escHtml(w.m)}</td>
+        <td style="white-space:nowrap;color:var(--text2);">${_escHtml(USAGE_SCREEN_LABELS[w.s] || w.s || '—')}</td>
+        <td style="text-align:right;font-weight:600;">${w.n.toLocaleString()}</td>
+        <td style="text-align:right;" title="${_escHtml(Object.entries(w.u).sort((a, b) => b[1] - a[1]).map(([uid, c]) => (uMap[uid]?.name || uid) + ' ' + c + '회').join('\n'))}">${Object.keys(w.u).length}명</td>
+      </tr>`).join('')}</tbody></table></div>`
+      : '<div style="padding:20px;text-align:center;color:var(--text3);font-size:13px;">이 기간 기록이 없어요. 11/30부터 쌓입니다.</div>'}
+    </div>`;
+
+    // ⑤ 다운로드 (actionStatsDaily 'dl_이름', 11/30~) — 대시보드 밖으로 가져가는 일
+    const dlKeys = Object.keys(totals).filter(k => k.startsWith('dl_') && n(k)).sort((a, b) => n(b) - n(a));
+    const dlUsers = k => Object.entries(users).filter(([uid, m]) => m[k] && !uMap[uid]?.isAdmin);
+    const dlCard = `<div class="table-card" style="margin-top:16px;">
+      <div class="table-header"><span class="card-title" style="font-size:15px;font-weight:600;">📥 다운로드</span>
+        <span style="font-size:11px;color:var(--text3);margin-left:8px;">${periodTxt} · 11/30부터 기록 · 자주 받아 가는 자료 = 엑셀에서 따로 하는 일이 있다는 신호(다음 기능 후보)</span></div>
+      ${dlKeys.length ? `<div class="table-wrap"><table class="data-table" style="font-size:12.5px;"><thead><tr>
+        ${th('자료')}${th('횟수', 1)}${th('받은 사람')}${days ? th('증감', 1) : ''}
+      </tr></thead><tbody>${dlKeys.map(k => { const us = dlUsers(k).sort((a, b) => b[1][k] - a[1][k]); return `<tr>
+        <td><b>${_escHtml(k.slice(3))}</b></td>
+        <td style="text-align:right;font-weight:600;">${n(k).toLocaleString()}회</td>
+        <td style="color:var(--text2);">${_escHtml(us.slice(0, 4).map(([uid, m]) => (uMap[uid]?.name || uid) + ' ' + m[k]).join(', ') || '—')}${us.length > 4 ? ` 외 ${us.length - 4}명` : ''}</td>
+        ${days ? `<td style="text-align:right;white-space:nowrap;">${delta(k)}</td>` : ''}
+      </tr>`; }).join('')}</tbody></table></div>`
+      : '<div style="padding:20px;text-align:center;color:var(--text3);font-size:13px;">이 기간 기록이 없어요. 11/30부터 쌓입니다.</div>'}
+    </div>`;
+
+    body.innerHTML = taskCard + warnCard + dlCard + viewCards + unknownCard + peopleCard;
   } catch(e) {
     body.innerHTML = '<div class="table-card"><div style="padding:40px;text-align:center;color:var(--red);font-size:13px;">불러오기 실패 (' + _escHtml(String(e?.message || e)) + ')</div></div>';
     console.error('[사용현황] 기능 시도 로드 실패:', e);
@@ -6399,6 +6646,7 @@ function _campSubscribeWithLoading(query, containerId, soft) {
 }
 
 function toast(msg, type='ok', ms=3000){
+  if (type === 'warn' || type === 'err') _usageLogWarn(msg, type);
   clearTimeout(_tt);
   const t=document.getElementById('toast');
   t.className=`toast ${type}`;
@@ -6877,6 +7125,7 @@ function _xlsxDownload(rows, filename) {
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Sheet1');
   XLSX.writeFile(wb, filename);
+  _usageLogDownload(String(filename).split('_')[0]);   // 캠페인목록·데이터점검·매체수익성·광고주수익성
 }
 
 // ══════════════════════════════════════════
@@ -6970,6 +7219,7 @@ function campXlsxDownloadTemplate() {
   XLSX.utils.book_append_sheet(wb, ws, '템플릿');
   XLSX.utils.book_append_sheet(wb, wsRef, '참고');
   XLSX.writeFile(wb, '캠페인_일괄등록_기본형(LMS등)_템플릿.xlsx');
+  _usageLogDownload('캠페인일괄등록양식');
 }
 
 const CAMP_BASIC_PRODUCTS = ['MMS', 'LMS', '실시간 발송', 'PUSH', '카톡MSG'];
@@ -7586,6 +7836,7 @@ async function downloadSettlementExcel() {
   const a = document.createElement('a');
   a.href = url; a.download = `정산내역_${_todayStr()}.xlsx`; a.click();
   URL.revokeObjectURL(url);
+  _usageLogDownload('정산내역');
   toast('✓ 정산 내역 엑셀 다운로드 완료', 'ok');
 }
 
@@ -7882,6 +8133,7 @@ async function downloadInvoiceExcel() {
   a.download = `광고비 지급요청서_${_todayStr()}.xlsx`;
   a.click();
   URL.revokeObjectURL(url);
+  _usageLogDownload('광고비지급요청서');
   toast('✓ 광고비 지급요청서 다운로드 완료', 'ok');
 }
 
@@ -16789,8 +17041,8 @@ function initPerfScreen() {
 
   // 상태 초기화 — 기본 탭은 아래 _startTab(광고주 히스토리), 카테고리별 서브탭만 여기서 리셋
   _perfSelectedKey = '';
-  perfMatrixSubSwitch('cat');
-  perfTimeSubSwitch('cat');
+  perfMatrixSubSwitch('cat', true);
+  perfTimeSubSwitch('cat', true);
 
   if (!document.getElementById('perf-tooltip')) {
     const tip = document.createElement('div');
@@ -16996,12 +17248,14 @@ async function perfHistoryExcel() {
   const a = document.createElement('a');
   a.href = url; a.download = `성과분석_광고주히스토리_${_todayStr()}.xlsx`; a.click();
   URL.revokeObjectURL(url);
+  _usageLogDownload('광고주히스토리');
   toast('✓ 엑셀 다운로드 완료', 'ok');
 }
 
 // fromPop: popstate 복원 중이면 history를 다시 밀지 않음. initial: 성과분석 첫 진입 — 기존 #perf 항목을 교체(탭 전환은 새 항목 push)
 function perfSwitchTab(tab, fromPop, initial) {
-  _usageLogAction('perfTab_' + tab);
+  // 직접 누른 것만 센다 — 첫 진입(initial)·뒤로가기 복원(fromPop)은 자동 전환이라 제외(2026-11-30)
+  if (!fromPop && !initial) _usageLogAction('perfTab_' + tab);
   _perfTab = tab;
   if (!fromPop) {
     const st = { screen: 'perf', perfTab: tab };
@@ -17373,8 +17627,8 @@ function _buildAdvCatColors(data) {
   return { advPrimaryCat, catColorMap };
 }
 
-function perfMatrixSubSwitch(sub) {
-  _usageLogAction('perfMatrixSub_' + sub);
+function perfMatrixSubSwitch(sub, auto) {
+  if (!auto) _usageLogAction('perfMatrixSub_' + sub);   // 화면 초기화 때 기본값으로 되돌리는 건 안 셈
   _perfMatrixSub = sub;
   _perfMatrixCatSel = null; // 서브탭 전환 시 범례 필터 초기화(전체)
   const catBtn = document.getElementById('perf-msub-cat');
@@ -18634,8 +18888,8 @@ function perfCloseCellPanel() {
   if (panel) panel.style.display = 'none';
 }
 
-function perfTimeSubSwitch(sub) {
-  _usageLogAction('perfTimeSub_' + sub);
+function perfTimeSubSwitch(sub, auto) {
+  if (!auto) _usageLogAction('perfTimeSub_' + sub);
   _perfTimeSub = sub;
   const catBtn = document.getElementById('perf-tsub-cat');
   const advBtn = document.getElementById('perf-tsub-adv');
