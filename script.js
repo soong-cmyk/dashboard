@@ -5793,7 +5793,7 @@ function submitEdit() {
   }
 
   // 정산값 이상 점검 — 취소하면 폼에서 옮겨 담은 값을 원래대로 되돌리고 수정 화면에 머문다
-  if (!_confirmCampWarnings(c)) {
+  if (!_confirmCampWarnings(c, _origCamp)) {
     Object.keys(c).forEach(k => { if (!(k in _origCamp)) delete c[k]; });
     Object.assign(c, _origCamp);
     _topbarEl.style.display = _topbarPrev;
@@ -10128,14 +10128,18 @@ function _stlAmt(c) {
 /** 저장 직전 정산값 이상 점검 — 막지는 않고 confirm에 "뭐가 이상한지"를 같이 보여준다.
  *  2026-10-19 전체 데이터 점검에서 실제로 나온 입력 실수 유형들(대행율 100%, 매입단가 1원·빈칸,
  *  매입단가=매출단가, 광고비 0인데 매입만 있음, DA 매입이 수수료율과 따로 놂)을 기준으로 함. */
-function _campWarnings(c) {
+// prev: 수정 저장일 때 고치기 전 캠페인(등록이면 없음)
+function _campWarnings(c, prev) {
   if (['CPS','퍼미션콜'].includes(c.product)) return [];
   const s = _stlAmt(c), w = [], M = v => _fmtMoney(v) + '원';
   const isDA = ['DA','IPTV'].includes(c.product);
   const comm = c.comm || 0, ag = c.agrate || 0;
   if (ag >= 100)   w.push(`대행료율이 ${ag}%예요`);
   const sl = SELLER_DATA.find(x => x.company === c.seller && (x.type === '대행사' || x.type === '랩사'));
-  if (sl && sl.agrate && !ag)
+  // 매출처 기본값이 있는데 0% — 등록할 때, 또는 수정에서 대행료율·매출처를 바꿨을 때만 묻는다(2026-11-30).
+  // 0%가 맞는 캠페인(예: DMC미디어 일부)이 성과 입력 등 다른 수정마다 같은 질문을 받던 것 방지
+  const agTouched = !prev || (+prev.agrate || 0) !== ag || (prev.seller || '') !== (c.seller || '');
+  if (sl && sl.agrate && !ag && agTouched)
     w.push(`매출처(${c.seller}) 대행료율은 ${sl.agrate}%인데 이 캠페인 대행료율은 0%예요`);
   if (comm >= 100) w.push(`수수료율이 ${comm}%예요`);
   if (isDA) {
@@ -10154,8 +10158,8 @@ function _campWarnings(c) {
     w.push(`이익이 마이너스예요: ${M(s.prf)} (광고비 ${M(s.adc)} · 매입 ${M(s.buyAmt)} · 대행료 ${M(s.agFee)})`);
   return w;
 }
-function _confirmCampWarnings(c) {
-  const w = _campWarnings(c);
+function _confirmCampWarnings(c, prev) {
+  const w = _campWarnings(c, prev);
   if (!w.length) return true;
   return confirm('저장하기 전에 확인해주세요.\n\n' + w.map(x => '• ' + x).join('\n') + '\n\n이대로 저장할까요?');
 }
