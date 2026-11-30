@@ -15306,7 +15306,8 @@ function _fbWatchUsers() {
       if (!u.name) return;
       if (!u.rank) u.rank = '일반';
       if (!u.perms) u.perms = {};
-      if (u.perms.ops !== true && !d.metadata.hasPendingWrites && !snap.metadata.fromCache) { u.perms.ops = true; _fbSaveUser(u); }
+      // 사용자 문서 저장은 규칙상 관리자·대표이사·이사·본부장만 가능(2026-11-30) — 그 외 사람은 화면에서만 채우고 저장 안 함
+      if (u.perms.ops !== true) { u.perms.ops = true; if (!d.metadata.hasPendingWrites && !snap.metadata.fromCache && _roleIsMgr(currentUser)) _fbSaveUser(u); }
       USERS.push(u);
     });
     // 로그인된 경우 currentUser 최신 데이터로 갱신
