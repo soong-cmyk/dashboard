@@ -31,7 +31,12 @@ function _fmtMoney(n) { return Math.round(n).toLocaleString(); }
 // ══════════════════════════════════════════
 // 상품 목록 (중앙 관리)
 // ══════════════════════════════════════════
-const PRODUCT_LIST = ['MMS', 'LMS', '실시간 발송', 'DA', 'IPTV', 'CPA', 'CPS', 'PUSH', '카톡MSG', '퍼미션콜'];
+// 2026-11-30 매체 정보 대시보드(B)와 이름 통일: 카톡MSG → 카플친, 카플친(이미지형)·브랜드M 추가(셋 다 문자류 — 실발송 기준·문자 계산식·월별 발송량 포함·집행월).
+// B 대응: B SOS = 실시간 발송, B RCS = LMS(B의 LMS·RCS 둘 다 우리 LMS), B 기타 = 대응 없음. IPTV·퍼미션콜은 B에 없음(단가 자동 채우기 안 함)
+const PRODUCT_LIST = ['MMS', 'LMS', '실시간 발송', 'DA', 'IPTV', 'CPA', 'CPS', 'PUSH', '카플친', '카플친(이미지형)', '브랜드M', '퍼미션콜'];
+// 예전 상품 이름 → 지금 이름(엑셀 일괄등록 등 사람이 옛 이름을 칠 때)
+const PRODUCT_ALIAS = { '카톡MSG': '카플친' };
+function _prodAlias(p) { p = String(p || '').trim(); return PRODUCT_ALIAS[p] || p; }
 
 function _populateProductSelects() {
   const opts = PRODUCT_LIST.map(p => `<option value="${p}">${p}</option>`).join('');
@@ -668,7 +673,7 @@ function _usageMetricPerfWeeks(camps, hist, now, WEEKS) {
   const med = a => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
   const byC = {};
   hist.forEach(h => { if (h.campaignId) (byC[h.campaignId] = byC[h.campaignId] || []).push(h); });
-  const grp = p => p === 'CPA' ? 'CPA' : (p === 'DA' || p === 'IPTV') ? 'DA' : ['MMS', 'LMS', '실시간 발송', 'PUSH', '카톡MSG'].includes(p) ? '문자' : null;
+  const grp = p => p === 'CPA' ? 'CPA' : (p === 'DA' || p === 'IPTV') ? 'DA' : ['MMS', 'LMS', '실시간 발송', 'PUSH', '카플친', '카플친(이미지형)', '브랜드M'].includes(p) ? '문자' : null;
   const rows = [];
   camps.forEach(c => {
     if (c.status === '삭제') return;
@@ -4917,7 +4922,7 @@ async function submitReg() {
     return;
   }
 
-  // 시간 검증 — LMS·MMS만 00:00 불가(PUSH·카톡MSG는 허용, 2026-11-28 확인)
+  // 시간 검증 — LMS·MMS만 00:00 불가(PUSH·카플친류는 허용, 2026-11-28 확인)
   const TIME_REQUIRED = ['LMS','MMS'];
   if (TIME_REQUIRED.includes(prod)) {
     const _dt = _getDateTime('r');
@@ -7310,7 +7315,7 @@ function _xlsxDownload(rows, filename) {
 }
 
 // ══════════════════════════════════════════
-// 캠페인 일괄등록 템플릿 (기본형: MMS·LMS·실시간발송·PUSH·카톡MSG 공통)
+// 캠페인 일괄등록 템플릿 (기본형: MMS·LMS·실시간발송·PUSH·카플친·카플친(이미지형)·브랜드M 공통)
 // 등록 모달(openRegModal)의 실제 입력 순서를 그대로 따른다 — 기본정보 → 수량·서비스 →
 // 광고주(매출) → 매체(매입) → 손익 → 타겟·소재 → 특기사항. 금액/수수료 필드는 자동계산을
 // 거치지 않고 입력값을 그대로 저장하는 수동입력(Fixed) 필드라 "매출단가/수수료율" 같은
@@ -7381,7 +7386,7 @@ function campXlsxDownloadTemplate() {
 
   const noteRows = [
     ['고정값 안내 (아래 표와 별개 — 이 3가지는 표기된 값 중 하나로만 입력)'],
-    ['상품(기본형)', 'MMS, LMS, 실시간 발송, PUSH, 카톡MSG'],
+    ['상품(기본형)', 'MMS, LMS, 실시간 발송, PUSH, 카플친, 카플친(이미지형), 브랜드M (예전 이름 카톡MSG도 카플친으로 받음)'],
     ['서비스적용(광고주/매체)', 'Y, N'],
     ['정산기준(광고주/매체)', '실발송, 예약'],
     ['발송일시가 지금보다 미래', '부킹확정으로 등록 — 실발송수량·클릭수·DB등록수는 비워도 됨(입력해도 저장 안 함). 금액(수동) 칸도 비우면 단가×수량으로 자동계산'],
@@ -7403,7 +7408,7 @@ function campXlsxDownloadTemplate() {
   _usageLogDownload('캠페인일괄등록양식');
 }
 
-const CAMP_BASIC_PRODUCTS = ['MMS', 'LMS', '실시간 발송', 'PUSH', '카톡MSG'];
+const CAMP_BASIC_PRODUCTS = ['MMS', 'LMS', '실시간 발송', 'PUSH', '카플친', '카플친(이미지형)', '브랜드M'];
 let _campXlsxRows = [];
 
 function _campXlsxNum(v) {
@@ -7465,7 +7470,7 @@ function campXlsxValidateRow(row, rowNum) {
   const errors = [];
   const cell = key => row[CAMP_COL[key]];
 
-  const product = String(cell('product') || '').trim();
+  const product = _prodAlias(cell('product'));   // 옛 이름(카톡MSG)도 받음
   if (!CAMP_BASIC_PRODUCTS.includes(product)) errors.push(`상품은 ${CAMP_BASIC_PRODUCTS.join('/')} 중 하나여야 함(입력값: "${product}")`);
 
   const dateVal = _campXlsxDateTimeStr(cell('date'));
@@ -7779,7 +7784,7 @@ function _campBuildXlsxModalShell() {
       </div>
       <div class="modal-body">
         <p class="form-hint" style="line-height:1.6;">
-          MMS·LMS·실시간 발송·PUSH·카톡MSG 캠페인을 정해진 양식으로 한 번에 등록합니다. 이미 종료된 캠페인 기준이라
+          MMS·LMS·실시간 발송·PUSH·카플친·카플친(이미지형)·브랜드M 캠페인을 정해진 양식으로 한 번에 등록합니다. 이미 종료된 캠페인 기준이라
           업로드하는 모든 건은 <b>상태 = 성과입력완료</b>로 저장됩니다.<br>
           담당자는 <b>참고 시트</b>의 값과 정확히 일치해야 합니다. 매출처·브랜드·매체사는 참고 시트에 없으면
           <b>새로 자동 생성</b>되며, 이 경우 매출처·브랜드는 카테고리 컬럼 입력이 필수입니다(기존이면 무시됨).
