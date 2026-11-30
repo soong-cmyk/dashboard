@@ -4133,6 +4133,23 @@ function _fcRenderList(name, q) {
   const items = cfg.getItems();
   const filtered = _koFilter(items, q, cfg.matchFn, cfg.adv ? (v => v.slice(3)) : null);
   const brandCo = cfg.adv ? _advBrandCoMap() : null;
+  // 브랜드로 찾았을 때 그 브랜드의 광고주(회사)도 목록 끝에 붙인다(2026-11-30) — 브랜드는 기억나는데 회사 전체를 보고 싶을 때.
+  // 그 브랜드 캠페인이 있는 회사 전부, 지금 목록 범위(본부·담당자 필터 등) 안에 있는 회사만.
+  const viaBrand = new Map();   // 'co:회사' → 걸린 브랜드
+  if (cfg.adv && q) {
+    const inList = new Set(items), shown = new Set(filtered);
+    const brandCos = {};
+    DATA.forEach(c => { if (c.content) (brandCos[c.content] = brandCos[c.content] || new Set()).add(c.seller || c.adv || ''); });
+    filtered.forEach(v => {
+      if (!v.startsWith('br:')) return;
+      (brandCos[v.slice(3)] || []).forEach(co => {
+        const key = 'co:' + co;
+        if (co && inList.has(key) && !shown.has(key) && !viaBrand.has(key)) viaBrand.set(key, v.slice(3));
+      });
+    });
+    // 그 브랜드 캠페인이 가장 많은 회사(브랜드 줄 옆에 보이는 회사)를 앞으로
+    filtered.push(...[...viaBrand.keys()].sort((a, b) => (brandCo[viaBrand.get(b)] === b.slice(3)) - (brandCo[viaBrand.get(a)] === a.slice(3))));
+  }
 
   listEl.innerHTML = '';
   const allDiv = document.createElement('div');
@@ -4154,6 +4171,7 @@ function _fcRenderList(name, q) {
         div.appendChild(tag);
         div.appendChild(document.createTextNode(nm));
         if (!isCo && brandCo[nm]) { const s = document.createElement('span'); s.className = 'fc-sub'; s.textContent = ' · ' + brandCo[nm]; div.appendChild(s); }
+        if (isCo && viaBrand.has(val)) { const s = document.createElement('span'); s.className = 'fc-sub'; s.textContent = ` · ‘${viaBrand.get(val)}’ 브랜드의 광고주`; div.appendChild(s); }
       } else div.textContent = val;
       div.addEventListener('mousedown', e => { e.preventDefault(); fcSelect(name, val); });
       listEl.appendChild(div);
