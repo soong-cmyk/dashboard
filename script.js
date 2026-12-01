@@ -3304,7 +3304,12 @@ function openDetail(idx, skipPush) {
     const cpsRate    = _getCpsRate(c.media, c.seller || c.adv);
     const isNaver    = (c.seller || c.adv) === '네이버';
     const bcProfit   = c.profitFixed ?? (totalComm - mediaComm);
-    const bcRate     = (isNaver && cpsRate) ? (1.8 - cpsRate).toFixed(2) + '%' : '—';
+    // 비율은 저장된 금액에서 계산(금액과 항상 일치) — 매체사 관리 수수료율을 나중에 바꿔도 과거 캠페인 비율이
+    // 새 값으로 보이지 않게(2026-12-01). 금액이 없을 때만 지금 매체사 수수료율로 표시.
+    const mediaRateShown = (finalSales > 0 && mediaComm) ? +(mediaComm / finalSales * 100).toFixed(2) : cpsRate;
+    const bcRate     = !isNaver ? '—'
+      : (finalSales > 0 && totalComm) ? ((totalComm - mediaComm) / finalSales * 100).toFixed(2) + '%'
+      : cpsRate ? (1.8 - cpsRate).toFixed(2) + '%' : '—';
     const commRate1  = finalSales > 0 ? (totalComm / finalSales * 100).toFixed(2) + '%' : '—';
     const commRate2  = finalSales > 0 ? (mediaComm / finalSales * 100).toFixed(2) + '%' : '—';
     const prfRate    = finalSales > 0 ? (bcProfit  / finalSales * 100).toFixed(2) + '%' : '—';
@@ -3316,7 +3321,7 @@ function openDetail(idx, skipPush) {
     setText('dCpsFinalSales', finalSales ? _fmtMoney(finalSales) + '원' : nd);
     setText('dCpsTotalComm',  totalComm  ? _fmtMoney(totalComm)  + '원' : nd);
     setText('dCpsCommRate1',  commRate1);
-    setText('dCpsMediaRate',  cpsRate ? cpsRate + '%' : nd);
+    setText('dCpsMediaRate',  mediaRateShown ? mediaRateShown + '%' : nd);
     setText('dCpsMediaComm',  mediaComm  ? _fmtMoney(mediaComm)  + '원' : nd);
     setText('dCpsCommRate2',  commRate2);
     setText('dCpsBcRate',     bcRate);
@@ -5637,8 +5642,12 @@ function openEdit() {
     setEl('e_cps_final_sales', c.cpsFinalSales || '');
     setEl('e_cps_total_comm',  c.cpsTotalComm  || '');
     setEl('e_cps_media_comm',  c.cpsMediaComm  || '');
-    ['e_cps_total_comm','e_cps_media_comm'].forEach(id => {
-      const el = document.getElementById(id); if (el) delete el.dataset.manual;
+    // 저장된 금액이 있으면 그대로 보호(manual) — 예전엔 열 때마다 manual을 지우고 calcCPSEdit()가 네이버 CPS
+    // 금액을 '지금' 매체사 수수료율로 다시 계산해 덮어써서, 메모만 고쳐 저장해도 과거 금액이 바뀌었음(2026-12-01).
+    // 유효결제금액을 고치면(calcCPSEdit(true)) 그때는 manual을 풀고 새로 계산한다.
+    [['e_cps_total_comm', c.cpsTotalComm], ['e_cps_media_comm', c.cpsMediaComm]].forEach(([id, v]) => {
+      const el = document.getElementById(id); if (!el) return;
+      if (v) el.dataset.manual = '1'; else delete el.dataset.manual;
     });
     // 브레인큐브 수익(원) 수기입력 고정값 복원 (있으면 manual 표시, 없으면 자동계산)
     const eCpsBcProfitRestoreEl = document.getElementById('e_cps_bc_profit');
