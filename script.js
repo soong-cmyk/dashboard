@@ -3309,7 +3309,7 @@ function openDetail(idx, skipPush) {
     const mediaRateShown = (finalSales > 0 && mediaComm) ? +(mediaComm / finalSales * 100).toFixed(2) : cpsRate;
     const bcRate     = !isNaver ? '—'
       : (finalSales > 0 && totalComm) ? ((totalComm - mediaComm) / finalSales * 100).toFixed(2) + '%'
-      : cpsRate ? (1.8 - cpsRate).toFixed(2) + '%' : '—';
+      : cpsRate ? (_getNaverTotalRate(c.media) - cpsRate).toFixed(2) + '%' : '—';
     const commRate1  = finalSales > 0 ? (totalComm / finalSales * 100).toFixed(2) + '%' : '—';
     const commRate2  = finalSales > 0 ? (mediaComm / finalSales * 100).toFixed(2) + '%' : '—';
     const prfRate    = finalSales > 0 ? (bcProfit  / finalSales * 100).toFixed(2) + '%' : '—';
@@ -4732,6 +4732,13 @@ function _getCpsRate(mediaName, sellerName) {
   if (sellerName === '쿠팡')   return m.cpsRate || 0;
   return 0;
 }
+// 네이버가 브레인큐브에 주는 총수수료율(%) — 매체마다 다를 수 있어 매체사 관리에서 지정, 비우면 1.8(2026-12-01, LG CNS 1.6)
+const NAVER_CPS_TOTAL_RATE_DEFAULT = 1.8;
+function _getNaverTotalRate(mediaName) {
+  const m = MEDIA_DATA.find(m => m.company === mediaName);
+  const r = m ? +m.naverCpsTotalRate : 0;
+  return r > 0 ? r : NAVER_CPS_TOTAL_RATE_DEFAULT;
+}
 
 function _calcCPSCore(prefix, fromFinalSales = false) {
   const p = prefix;
@@ -4741,6 +4748,7 @@ function _calcCPSCore(prefix, fromFinalSales = false) {
   const sellerName = document.getElementById(`${mp}_seller`)?.value || '';
   const isNaver    = sellerName === '네이버';
   const cpsRate    = _getCpsRate(mediaName, sellerName);
+  const nvTotal    = _getNaverTotalRate(mediaName);
 
   const tcEl  = document.getElementById(`${p}_cps_total_comm`);
   const mcEl  = document.getElementById(`${p}_cps_media_comm`);
@@ -4751,7 +4759,7 @@ function _calcCPSCore(prefix, fromFinalSales = false) {
   let totalComm, mediaComm, bcProfit;
 
   if (isNaver && (fromFinalSales || !tcEl?.dataset.manual)) {
-    totalComm = finalSales ? Math.round(finalSales * 0.018) : 0;
+    totalComm = finalSales ? Math.round(finalSales * nvTotal / 100) : 0;
     if (tcEl) { tcEl.value = totalComm || ''; if (fromFinalSales) delete tcEl.dataset.manual; }
   } else {
     totalComm = +tcEl?.value || 0;
@@ -4775,15 +4783,15 @@ function _calcCPSCore(prefix, fromFinalSales = false) {
   const lblEl = document.getElementById(`${p}_cps_final_sales_lbl`);
   if (lblEl) lblEl.textContent = isNaver ? '유효결제금액' : '최종정산매출';
   const tcHint = document.getElementById(`${p}_cps_total_comm_hint`);
-  if (tcHint) tcHint.textContent = isNaver ? '유효결제금액 × 1.8%' : '직접 입력';
+  if (tcHint) tcHint.textContent = isNaver ? `유효결제금액 × ${nvTotal}%` : '직접 입력';
   const mcHint = document.getElementById(`${p}_cps_media_comm_hint`);
   if (mcHint) mcHint.textContent = isNaver ? `유효결제금액 × ${cpsRate}%` : '직접 입력';
   const bcHint = document.getElementById(`${p}_cps_bc_rate_hint`);
-  if (bcHint) bcHint.textContent = isNaver ? '1.8% − 매체수수료율' : '총수수료 − 매체수수료';
+  if (bcHint) bcHint.textContent = isNaver ? `${nvTotal}% − 매체수수료율` : '총수수료 − 매체수수료';
 
   const commRate1  = finalSales > 0 ? (totalComm / finalSales * 100) : 0;
   const commRate2  = finalSales > 0 ? (mediaComm / finalSales * 100) : 0;
-  const bcRateVal  = isNaver ? (1.8 - cpsRate) : (3.4 - cpsRate);
+  const bcRateVal  = isNaver ? (nvTotal - cpsRate) : (3.4 - cpsRate);
   const profitRate = finalSales > 0 ? (bcProfit  / finalSales * 100) : 0;
 
   const _set = (id, val) => { const el = document.getElementById(id); if (el) el.value = val; };
@@ -9117,12 +9125,13 @@ function renderMediaDetail() {
   // CPS 수수료율
   const cpsEl = document.getElementById('med-detail-cps');
   if (cpsEl) {
-    const hasCps = m.cpsRate || m.naverCpsRate;
+    const hasCps = m.cpsRate || m.naverCpsRate || m.naverCpsTotalRate;
     cpsEl.style.display = hasCps ? '' : 'none';
     const cpsBody = cpsEl.querySelector('.card-body');
     if (cpsBody) cpsBody.innerHTML = hasCps
       ? `${m.cpsRate      ? `<div class="field"><span class="f-label" style="width:160px;">쿠팡 CPS 매체수수료율</span><span class="f-val f-mono">${m.cpsRate}%</span></div>` : ''}
-         ${m.naverCpsRate ? `<div class="field"><span class="f-label" style="width:160px;">네이버 CPS 매체수수료율</span><span class="f-val f-mono">${m.naverCpsRate}%</span></div>` : ''}`
+         ${m.naverCpsRate ? `<div class="field"><span class="f-label" style="width:160px;">네이버 CPS 매체수수료율</span><span class="f-val f-mono">${m.naverCpsRate}%</span></div>` : ''}
+         ${(m.naverCpsRate || m.naverCpsTotalRate) ? `<div class="field"><span class="f-label" style="width:160px;">네이버 CPS 총수수료율</span><span class="f-val f-mono">${_getNaverTotalRate(m.company)}%${m.naverCpsTotalRate ? '' : ' (기본값)'}</span></div>` : ''}`
       : '';
   }
 }
@@ -9154,14 +9163,14 @@ async function deleteMediaFromDetail() {
 function openMediaModal(idx) {
   mediaPendingCombo = null;
   mediaEditIdx = idx ?? null;
-  const d = {type:'매체사',company:'',invoiceTo:'',unit:'',contact:'',tel:'',bankHolder:'',bankName:'',bankAccount:'',c1Base:'',c1Req:'',c1Adj:'',c1Reason:'',note1:'',c2Base:'',c2Req:'',c2Adj:'',c2Reason:'',note2:'',excTarget:'',excAdj:'',createdAt:'',cpsRate:'',naverCpsRate:''};
+  const d = {type:'매체사',company:'',invoiceTo:'',unit:'',contact:'',tel:'',bankHolder:'',bankName:'',bankAccount:'',c1Base:'',c1Req:'',c1Adj:'',c1Reason:'',note1:'',c2Base:'',c2Req:'',c2Adj:'',c2Reason:'',note2:'',excTarget:'',excAdj:'',createdAt:'',cpsRate:'',naverCpsRate:'',naverCpsTotalRate:''};
   const m = idx != null ? MEDIA_DATA[idx] : d;
   document.getElementById('med-title').textContent = idx != null ? '매체사 수정' : '매체사 등록';
   document.getElementById('med-del-btn').style.display = idx != null ? '' : 'none';
   document.getElementById('med-type').value = m.type || '매체사';
   medTypeChange();
-  const _medNumKeys = ['unit','c1Base','c1Req','c1Adj','c2Base','c2Req','c2Adj','cpsRate','naverCpsRate'];
-  ['category','company','invoiceTo','unit','contact','tel','bankHolder','bankName','bankAccount','c1Base','c1Req','c1Adj','c1Reason','note1','c2Base','c2Req','c2Adj','c2Reason','note2','excTarget','excAdj','payDay','createdAt','cpsRate','naverCpsRate']
+  const _medNumKeys = ['unit','c1Base','c1Req','c1Adj','c2Base','c2Req','c2Adj','cpsRate','naverCpsRate','naverCpsTotalRate'];
+  ['category','company','invoiceTo','unit','contact','tel','bankHolder','bankName','bankAccount','c1Base','c1Req','c1Adj','c1Reason','note1','c2Base','c2Req','c2Adj','c2Reason','note2','excTarget','excAdj','payDay','createdAt','cpsRate','naverCpsRate','naverCpsTotalRate']
     .forEach(k => { const el=document.getElementById('med-'+k); if(el) el.value = _medNumKeys.includes(k) ? (m[k] || '') : (m[k] ?? ''); });
   const taxYnEl = document.getElementById('med-taxYn');
   if (taxYnEl) taxYnEl.checked = m.taxYn !== false; // 기본값 true
@@ -9177,11 +9186,11 @@ async function saveMedia() {
     toast(`⚠ '${company}'은(는) 이미 등록된 매체입니다. 목록에서 찾아 수정해주세요.`, 'err');
     return;
   }
-  const keys = ['category','company','invoiceTo','unit','contact','tel','bankHolder','bankName','bankAccount','c1Base','c1Req','c1Adj','c1Reason','note1','c2Base','c2Req','c2Adj','c2Reason','note2','excTarget','excAdj','payDay','cpsRate','naverCpsRate'];
+  const keys = ['category','company','invoiceTo','unit','contact','tel','bankHolder','bankName','bankAccount','c1Base','c1Req','c1Adj','c1Reason','note1','c2Base','c2Req','c2Adj','c2Reason','note2','excTarget','excAdj','payDay','cpsRate','naverCpsRate','naverCpsTotalRate'];
   const obj = { type: document.getElementById('med-type').value || '매체사' };
   keys.forEach(k => {
     const v = document.getElementById('med-'+k)?.value ?? '';
-    obj[k] = ['unit','c1Base','c1Req','c1Adj','c2Base','c2Req','c2Adj','cpsRate','naverCpsRate'].includes(k) ? (v===''?'':+v) : v;
+    obj[k] = ['unit','c1Base','c1Req','c1Adj','c2Base','c2Req','c2Adj','cpsRate','naverCpsRate','naverCpsTotalRate'].includes(k) ? (v===''?'':+v) : v;
   });
   obj.taxYn = document.getElementById('med-taxYn')?.checked !== false;
   const today = new Date();
