@@ -9377,8 +9377,8 @@ function _sellerFiltered(pairs) {
     return { s, i, brands };
   }).filter(x => !_sellerCatFilter || x.brands.length);
 }
-function _sellerRenderChips(pairs) {
-  const el = document.getElementById('seller-cat-chips');
+function _sellerRenderChips(pairs, elId) {
+  const el = document.getElementById(elId || 'seller-cat-chips');
   if (!el) return;
   const brands = pairs.flatMap(({ s }) => _sellerBrandObjs(s));
   const cnt = {}; brands.forEach(b => { if (b.cat) cnt[b.cat] = (cnt[b.cat] || 0) + 1; });
@@ -9387,7 +9387,7 @@ function _sellerRenderChips(pairs) {
     return `<button type="button" onclick="sellerSetCat('${cat}')" style="display:inline-flex;align-items:center;gap:6px;border:1px solid ${on ? 'var(--primary,#3b5bdb)' : 'var(--border)'};background:${on ? 'var(--primary-light,#e8edfd)' : 'var(--surface)'};color:${on ? 'var(--primary,#3b5bdb)' : 'var(--text2)'};border-radius:20px;padding:4px 11px;font-size:12px;font-weight:500;cursor:pointer;">${color ? `<i style="width:9px;height:9px;border-radius:50%;display:inline-block;background:${color};"></i>` : ''}${label} <small style="color:var(--text3);">${n}</small></button>`;
   };
   el.innerHTML = chip('', '전체', brands.length, null)
-    + CATEGORIES.filter(c => cnt[c.name]).sort((a, b) => cnt[b.name] - cnt[a.name]).map(c => chip(c.name, c.name, cnt[c.name], c.color)).join('');
+    + CATEGORIES.filter(c => cnt[c.name]).sort((a, b) => (a.name === '기타') - (b.name === '기타') || cnt[b.name] - cnt[a.name]).map(c => chip(c.name, c.name, cnt[c.name], c.color)).join('');
 }
 function _sellerCountText(filtered) {
   const brands = filtered.flatMap(x => x.brands);
@@ -9408,7 +9408,7 @@ function renderSellerList() {
     const matched = all.filter(({ s }) => _koMatch(s.company || '', q) >= 0
       || _sellerBrandObjs(s).some(b => _koMatch(b.name || '', q) >= 0));   // 초성·한영 오타(11/30)
     _usageNoteResult('seller', '검색창', matched.length, q);
-    _sellerRenderChips(matched);
+    _sellerRenderChips(matched, 'seller-cat-chips-search');
     const filtered = _sellerFiltered(matched);
     const tbody = document.getElementById('seller-tbody-search');
     if (tbody) tbody.innerHTML = _sellerRowsHtml(filtered, { showType: true, showAgrate: true, q }) || '<tr><td colspan="6" style="padding:32px;text-align:center;color:var(--text3);">검색 결과가 없습니다.</td></tr>';
