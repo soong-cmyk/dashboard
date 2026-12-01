@@ -351,7 +351,7 @@ const _DEPLOY_CSS_FILES = new Set(['style.css', 'report.css', 'campreport.css'])
 // ② 확인과 새로고침을 분리: 보고 있는 화면은 절대 갑자기 새로고침하지 않는다("귀신같다").
 //    코드 변경을 알아채면 _deployPending에 기억만 하고, 탭이 가려질 때 또는 메뉴 이동 때만 새로고침.
 //    '쓰는 중'(_deployBusy)이면 그때도 안 하고 띠만 띄운다. CSS만 바뀌면 새로고침 없이 파일만 교체.
-// ③ 확인 시점: 탭 열기·메뉴 이동·보는 동안 10분마다·탭 복귀(1분 간격 제한). 가려진 동안엔 확인 안 함.
+// ③ 확인 시점: 탭 열기·메뉴 이동·보는 동안 1시간마다·탭 복귀(1분 간격 제한). 가려진 동안엔 확인 안 함.
 let _deployMine = null;     // { 파일: 태그 } — 이 탭의 기준 버전
 let _deployPending = null;  // 코드 변경 감지 후 아직 새로고침 못 한 기록(logEntry)
 // 새로고침 직전 console.log는 개발자도구 "Preserve log"가 꺼져있으면(기본값) 새로고침과 동시에
@@ -469,7 +469,7 @@ function _deployShowBanner() {
 let _lastDeployCheckAt = 0;
 function _checkDeployVersionThrottled(source) {
   if (_deployPending) {
-    // 메뉴 이동일 때만 새로고침 — 10분 확인·탭 복귀는 보고 있는 화면이라 새로고침 금지(쓰는 중이면 띠만)
+    // 메뉴 이동일 때만 새로고침 — 1시간 확인·탭 복귀는 보고 있는 화면이라 새로고침 금지(쓰는 중이면 띠만)
     if (!source || source === 'goScreen') _deployTryReload('goScreen');
     else if (_deployBusy()) _deployShowBanner();
     return;
@@ -479,8 +479,8 @@ function _checkDeployVersionThrottled(source) {
   _lastDeployCheckAt = now;
   _checkDeployVersion(source || 'goScreen');
 }
-// 보는 동안 10분마다 확인(가려진 동안은 쉼), 탭이 가려지면 대기 중인 새로고침 실행, 돌아오면 한 번 확인
-setInterval(() => { if (!document.hidden && currentUser) _checkDeployVersionThrottled('timer'); }, 10 * 60 * 1000);
+// 보는 동안 1시간마다 확인(10분→1시간, 2026-12-01 사용자 결정 — 새로고침은 어차피 메뉴 이동·탭 가려질 때만이라 미리 알아채는 용도)(가려진 동안은 쉼), 탭이 가려지면 대기 중인 새로고침 실행, 돌아오면 한 번 확인
+setInterval(() => { if (!document.hidden && currentUser) _checkDeployVersionThrottled('timer'); }, 60 * 60 * 1000);
 document.addEventListener('visibilitychange', () => {
   if (!currentUser) return;
   if (document.hidden) _deployTryReload('hidden');
