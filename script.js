@@ -1431,9 +1431,14 @@ window.addEventListener('beforeunload', () => { _usageEndVisit(); });
   const _origConsoleError = console.error.bind(console);
   console.error = function(...args) {
     _origConsoleError(...args);
-    if (typeof args[0] === 'string' && args[0].startsWith('[FB]')) {
-      const label = args[0].replace(/^\[FB\]\s*/, '').replace(/\s*실패:?\s*$/, '').trim();
-      _usageLogError(label, args[1]);
+    // '[FB] … 실패' 외에 '[projectlog] 저장 실패'·'[빠른작성] …실패' 같은 다른 꼬리표도 잡는다(2026-12-01) —
+    // 예전엔 [FB]만 봐서 일지·세금계산서 등 화면별 저장 실패가 에러 현황에 하나도 안 남았음
+    const m = typeof args[0] === 'string' && args[0].match(/^\[([^\]]+)\]\s*(.*)$/);
+    if (m && (m[1] === 'FB' || /실패|오류|error/i.test(m[2]))) {
+      const rest = m[2].replace(/\s*실패:?\s*$/, '').trim();
+      const label = m[1] === 'FB' ? rest : (m[1] + ' ' + rest).trim();
+      const err = args.slice(1).find(a => a && (a instanceof Error || a.message || a.code)) ?? args[1];
+      _usageLogError(label, err);
     }
   };
 })();
@@ -1455,7 +1460,26 @@ window.addEventListener('unhandledrejection', (e) => {
 function _usageErrMsg(err) {
   if (err == null) return null;
   if (typeof err === 'string') return err.slice(0, 500);
-  return String(err.message || err).slice(0, 500);
+  // Firestore 오류는 code(permission-denied·invalid-argument 등)가 원인 구분에 핵심이라 앞에 붙임
+  const code = err.code ? '[' + err.code + '] ' : '';
+  return (code + String(err.message || err)).slice(0, 500);
+}
+// errorEvents 저장 자체가 실패하면(권한·연결 문제일 때 정작 그 에러가 안 남던 문제) 이 브라우저에 보관했다가
+// 다음 서버 연결 때 _fbFlushStuck가 같이 보낸다(최대 20건)
+function _usageQueueErr(ev) {
+  try {
+    const q = JSON.parse(localStorage.getItem('_usageErrQ') || '[]');
+    q.push({ ...ev, at: ev.at.toISOString(), saveErr: _usageErrMsg(ev._saveErr) });
+    delete q[q.length - 1]._saveErr;
+    localStorage.setItem('_usageErrQ', JSON.stringify(q.slice(-20)));
+  } catch (_) {}
+}
+function _usageFlushErrQ() {
+  let q = [];
+  try { q = JSON.parse(localStorage.getItem('_usageErrQ') || '[]'); localStorage.removeItem('_usageErrQ'); } catch (e) { return; }
+  q.forEach(x => {
+    window._db.collection('errorEvents').add({ ...x, at: new Date(x.at), delayed: true }).catch(() => {});
+  });
 }
 
 let _usageLastErrSig = '', _usageLastErrAt = 0;
@@ -1471,14 +1495,15 @@ async function _usageLogError(label, err, extra) {
   _usageLastErrSig = sig; _usageLastErrAt = now;
   const isAdmin = !!currentUser.isAdmin;
   // 원시 이벤트(무슨 에러·언제·누가) — 디버깅용이라 관리자 포함 전원 기록
+  const ev = {
+    at: new Date(), date, screen,
+    userId: currentUser.id || null, userName: currentUser.name || null,
+    label: label || null, message, isAdmin,
+    ...(extra && extra.source ? { source: String(extra.source).slice(0, 120) } : {}),
+  };
   try {
-    await window._db.collection('errorEvents').add({
-      at: new Date(), date, screen,
-      userId: currentUser.id || null, userName: currentUser.name || null,
-      label: label || null, message, isAdmin,
-      ...(extra && extra.source ? { source: String(extra.source).slice(0, 120) } : {}),
-    });
-  } catch (e) { /* 무한루프 방지: 조용히 무시 */ }
+    await window._db.collection('errorEvents').add(ev);
+  } catch (e) { _usageQueueErr({ ...ev, _saveErr: e }); /* 무한루프 방지: console.error 안 씀 */ }
   // 일별 집계(개요) — 기존대로 관리자 제외(실사용자 에러만 카운트)
   if (isAdmin) return;
   try {
@@ -14875,6 +14900,7 @@ function _fbStuckReport(what, ms) {
 function _fbFlushStuck() {
   let q = [];
   try { q = JSON.parse(localStorage.getItem('_fbStuckQ') || '[]'); localStorage.removeItem('_fbStuckQ'); } catch (e) { return; }
+  _usageFlushErrQ();
   q.forEach(x => _usageLogError('Firestore 응답 없음', `${x.what} ${x.sec}초 무응답 — ${x.at.slice(0, 16).replace('T', ' ')}(UTC) · 캐시 ${x.cache ? '사용' : '안 씀'} · 온라인 ${x.online ? 'O' : 'X'} · 화면 ${x.visible}`, { source: x.screen }));
 }
 const _FB_STUCK_MSG = '서버 응답이 없어요. 다른 대시보드 탭을 모두 닫고 새로고침(F5)해 주세요.';
