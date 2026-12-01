@@ -7632,6 +7632,7 @@ function _plGRenderAnnual() {
         ${totalTargetAll ? `<span style="font-size:11.5px;color:var(--text2);background:var(--surface2);border:1px solid var(--border);border-radius:20px;padding:3px 10px;margin-left:10px;">전체 목표 <b>${_fmtMoney(totalTargetAll)}</b> · 실적 ${_fmtMoney(totalAdcost)} (${(totalAdcost / totalTargetAll * 100).toFixed(1)}%)</span>` : ''}
         ${_plCanEditGoal() ? `<button class="btn btn-outline btn-sm" style="margin-left:auto;" onclick="plOpenGoalModal()">🎯 목표 설정</button>` : ''}
       </div>
+      ${rows.length ? _plGTrendChartHtml(_plGCompany, year) : ''}
       <div class="table-wrap"><table style="width:100%;">
         <thead><tr><th>프로젝트</th><th>집행월</th><th>광고상품</th><th class="td-r">취급고</th><th class="td-r">요청수량</th><th class="td-r">발송수량</th><th>수익율</th><th>담당자</th><th class="td-r">기록</th></tr></thead>
         <tbody>${totalRow}${totalMonthlyRow}${bodyRows || `<tr><td colspan="${COLS}" style="text-align:center;padding:24px;color:var(--text3);">${_escHtml(year)}년 캠페인이 없습니다.</td></tr>`}</tbody>
@@ -7921,9 +7922,71 @@ function _plGCompanyMonths(company, year) {
     const adcost = mcamps.reduce((s, c) => s + _campTurnover(c), 0);
     const net = mcamps.reduce((s, c) => s + _campNetSales(c), 0); // 매출 = 취급고 − 대행수수료
     const target = allKeys.reduce((s, b) => s + (_plGetMonthlyGoal(company, b, ym)?.value || 0), 0);
-    months.push({ ym, adcost, net, target });
+    const profit = mcamps.reduce((s, c) => s + _campProfit(c), 0); // 매출이익 — 월별 추이 그래프 선(2026-12-01)
+    months.push({ ym, adcost, net, target, profit });
   }
   return months;
+}
+// ── 광고주 월별 추이 그래프 (2026-12-01, 사용자 요청 — 표만 있어 눈에 안 들어옴) ──
+// ① 연간 요약 카드 머리 바로 아래. 막대 = 취급고(왼쪽 눈금), 선 = 매출이익(오른쪽 눈금), 주황 가로선 = 그 달 취급고 목표(입력된 달만).
+// 기준은 아래 월별표와 같은 _plGCompanyMonths(집행월, CPA는 정산월). 마우스를 올리면 취급고·매출·매출이익·이익율·목표·달성률.
+function _plGShortWon(v) {
+  const a = Math.abs(v), sign = v < 0 ? '-' : '';
+  if (a >= 1e8) return sign + (a / 1e8).toFixed(a >= 1e9 ? 0 : 1).replace(/\.0$/, '') + '억';
+  if (a >= 1e4) return sign + Math.round(a / 1e4).toLocaleString() + '만';
+  return sign + Math.round(a).toLocaleString();
+}
+function _plGTrendTip(el, text) {
+  _plShowFixedTip(el, text);
+  if (_plFixedTip) { _plFixedTip.style.whiteSpace = 'pre-line'; _plFixedTip.style.lineHeight = '1.6'; }
+}
+function _plGTrendChartHtml(company, year) {
+  const months = _plGCompanyMonths(company, year);
+  if (!months.some(m => m.adcost || m.profit || m.target)) return '';
+  const W = 1100, H = 250, L = 64, R = 64, T = 22, B = 30, pw = W - L - R, ph = H - T - B;
+  const nice = v => { if (v <= 0) return 1; const p = Math.pow(10, Math.floor(Math.log10(v))); const n = v / p; return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * p; };
+  const maxT = nice(Math.max(...months.map(m => Math.max(m.adcost, m.target))) / 4) * 4;
+  const pVals = months.map(m => m.profit);
+  const pMaxRaw = Math.max(0, ...pVals), pMinRaw = Math.min(0, ...pVals);
+  const pStep = nice(Math.max(pMaxRaw - pMinRaw, 1) / 4);
+  const pMin = Math.floor(pMinRaw / pStep) * pStep, pMax = pMin + pStep * 4 >= pMaxRaw ? pMin + pStep * 4 : Math.ceil(pMaxRaw / pStep) * pStep;
+  const X = i => L + pw * (i + 0.5) / 12, bw = pw / 12 * 0.56;
+  const YT = v => T + ph - (v / maxT) * ph;
+  const YP = v => T + ph - ((v - pMin) / (pMax - pMin)) * ph;
+  const barFill = '#91c7f5', barStroke = '#5aa6e6', lineC = 'var(--green,#2f9e44)', tgtC = '#e8590c';
+  let g = '';
+  for (let k = 0; k <= 4; k++) {
+    const y = T + ph - ph * k / 4;
+    g += `<line x1="${L}" x2="${W - R}" y1="${y}" y2="${y}" stroke="var(--border)" stroke-width="1"/>`;
+    g += `<text x="${L - 8}" y="${y + 4}" text-anchor="end" font-size="11" fill="var(--text3)">${_plGShortWon(maxT * k / 4)}</text>`;
+    g += `<text x="${W - R + 8}" y="${y + 4}" font-size="11" fill="${lineC}">${_plGShortWon(pMin + (pMax - pMin) * k / 4)}</text>`;
+  }
+  g += `<text x="${L - 8}" y="${T - 8}" text-anchor="end" font-size="10.5" fill="var(--text3)">취급고</text>`;
+  g += `<text x="${W - R + 8}" y="${T - 8}" font-size="10.5" fill="${lineC}">매출이익</text>`;
+  months.forEach((m, i) => {
+    if (m.adcost > 0) g += `<rect x="${X(i) - bw / 2}" y="${YT(m.adcost)}" width="${bw}" height="${YT(0) - YT(m.adcost)}" rx="3" fill="${barFill}" stroke="${barStroke}" stroke-width="1"/>`;
+    if (m.target > 0) g += `<line x1="${X(i) - bw / 2 - 5}" x2="${X(i) + bw / 2 + 5}" y1="${YT(m.target)}" y2="${YT(m.target)}" stroke="${tgtC}" stroke-width="2.5"/>`;
+    g += `<text x="${X(i)}" y="${H - 9}" text-anchor="middle" font-size="11.5" fill="var(--text2)">${i + 1}월</text>`;
+  });
+  if (pMin < 0) g += `<line x1="${L}" x2="${W - R}" y1="${YP(0)}" y2="${YP(0)}" stroke="${lineC}" stroke-width="1" stroke-dasharray="3 3" opacity="0.6"/>`;
+  g += `<polyline points="${months.map((m, i) => `${X(i)},${YP(m.profit)}`).join(' ')}" fill="none" stroke="${lineC}" stroke-width="2.2"/>`;
+  months.forEach((m, i) => { g += `<circle cx="${X(i)}" cy="${YP(m.profit)}" r="3.5" fill="${lineC}"/>`; });
+  months.forEach((m, i) => {
+    const rate = m.adcost ? (m.profit / m.adcost * 100).toFixed(1) + '%' : '—';
+    const ach = m.target ? (m.adcost / m.target * 100).toFixed(1) + '%' : '—';
+    const tip = `${i + 1}월\n취급고  ${_fmtMoney(m.adcost)}\n매출  ${_fmtMoney(m.net)}\n매출이익  ${_fmtMoney(m.profit)} (이익율 ${rate})\n목표  ${m.target ? _fmtMoney(m.target) : '미입력'} · 달성률 ${ach}`;
+    g += `<rect x="${X(i) - pw / 24}" y="${T}" width="${pw / 12}" height="${ph}" fill="transparent" style="cursor:default;" onmouseenter="_plGTrendTip(this,'${_escHtml(tip).replace(/'/g, '&#39;').replace(/\n/g, '\\n')}')" onmouseleave="_plHideFixedTip()"/>`;
+  });
+  const lg = (sw, label) => `<span style="display:inline-flex;align-items:center;gap:6px;">${sw}${label}</span>`;
+  return `<div style="padding:12px 16px 4px;border-bottom:1px solid var(--border);">
+    <div style="display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--text2);margin-bottom:4px;">
+      ${lg(`<i style="width:12px;height:10px;background:${barFill};border:1px solid ${barStroke};border-radius:2px;display:inline-block;"></i>`, '취급고 (막대)')}
+      ${lg(`<i style="width:16px;border-top:2px solid ${lineC};display:inline-block;"></i>`, '매출이익 (선)')}
+      ${lg(`<i style="width:14px;border-top:2.5px solid ${tgtC};display:inline-block;"></i>`, '취급고 목표')}
+      <span style="margin-left:auto;color:var(--text3);font-size:11px;">막대에 마우스를 올리면 그 달 숫자</span>
+    </div>
+    <svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${_escHtml(year)}년 월별 취급고와 매출이익" style="display:block;">${g}</svg>
+  </div>`;
 }
 // 광고주 전체 월별표 — 브랜드별 표(_plGBrandMonthlyHtml)와 같은 모양이되, 숫자 4행만(취급고/매출/
 // 취급고 KPI/취급고 KPI 달성률). 광고주 월 KPI·달성률은 브랜드별 수기값이라 합산 의미가 없어 제외.
