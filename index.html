@@ -1990,7 +1990,8 @@
         <div id="seller-tab-wrap">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;">
             <div class="view-tabs" id="seller-tabs">
-              <button class="view-tab active" id="seller-vt-adv" onclick="switchSellerTab('adv')">🏷️ 광고주</button>
+              <button class="view-tab active" id="seller-vt-all" onclick="switchSellerTab('all')">📋 전체보기</button>
+              <button class="view-tab" id="seller-vt-adv" onclick="switchSellerTab('adv')">🏷️ 광고주</button>
               <button class="view-tab" id="seller-vt-agency" onclick="switchSellerTab('agency')">🤝 대행사</button>
               <button class="view-tab" id="seller-vt-lab" onclick="switchSellerTab('lab')">🔬 랩사</button>
             </div>
@@ -1999,8 +2000,32 @@
           <!-- 브랜드 카테고리 거르기(캘린더 색) — 탭 아래, renderSellerList가 채움 -->
           <div id="seller-cat-chips" style="display:flex;flex-wrap:wrap;gap:8px;margin:-4px 0 14px;"></div>
 
+          <!-- 전체보기 탭 (2026-12-01) -->
+          <div id="seller-tab-all">
+            <div class="table-card">
+              <div class="table-header">
+                <span class="card-title" style="font-size:15px;font-weight:600;">전체 매출처</span>
+                <span id="seller-all-count" style="font-size:12px;color:var(--text3);margin-left:8px;"></span>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table" style="font-size:13px;">
+                  <thead>
+                    <tr>
+                      <th style="min-width:36px;">No</th>
+                      <th style="min-width:70px;">유형</th>
+                      <th>회사명 / 브랜드</th>
+                      <th style="min-width:220px;">세금계산서 담당자</th>
+                      <th class="td-r" style="min-width:80px;">대행료율</th>
+                      <th class="td-r" style="min-width:80px;">브랜드 수</th>
+                    </tr>
+                  </thead>
+                  <tbody id="seller-tbody-all"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
           <!-- 광고주 탭 -->
-          <div id="seller-tab-adv">
+          <div id="seller-tab-adv" style="display:none;">
             <div class="table-card">
               <div class="table-header">
                 <span class="card-title" style="font-size:15px;font-weight:600;">광고주 목록</span>

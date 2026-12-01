@@ -2883,7 +2883,7 @@ function goScreen(name, skipPush) {
   }
   if (name === 'seller') {
     if (!skipPush) resetSellerSearch();
-    switchSellerTab(_sellerTab || 'adv');
+    switchSellerTab(_sellerTab || 'all');
   }
   if (name === 'users')  { _renderUserMgmtList(); }
   if (name === 'usage')  { usageSwitchTab('menu'); }
@@ -9289,20 +9289,21 @@ let sellerEditIdx = null;
 let sellerPendingCombo = null;
 let sellerBrands = []; // {name, cat, _origName} — _origName은 저장 시 브랜드명 변경분(rename) 판별용, Firestore에는 안 씀
 let sellerRevBonbu = []; // 매출귀속본부 적용 시작월 이력 [{ym:'YYYY-MM', bonbu}]
-let _sellerTab = 'adv'; // 'adv' | 'agency'
+let _sellerTab = 'all'; // 'all'(전체보기, 2026-12-01) | 'adv' | 'agency' | 'lab'
 
 function switchSellerTab(tab) {
   _sellerTab = tab;
   document.querySelectorAll('#seller-tabs .view-tab').forEach(b => b.classList.remove('active'));
   const btn = document.getElementById('seller-vt-' + tab);
   if (btn) btn.classList.add('active');
+  document.getElementById('seller-tab-all').style.display    = tab === 'all'    ? '' : 'none';
   document.getElementById('seller-tab-adv').style.display    = tab === 'adv'    ? '' : 'none';
   document.getElementById('seller-tab-agency').style.display = tab === 'agency' ? '' : 'none';
   document.getElementById('seller-tab-lab').style.display    = tab === 'lab'    ? '' : 'none';
 
   // 등록 버튼 클릭 시 현재 탭 유형으로 열리도록 기본값 세팅
   const addBtn = document.getElementById('seller-add-btn');
-  if (addBtn) addBtn.onclick = () => openSellerModal(null, tab === 'adv' ? '광고주' : tab === 'lab' ? '랩사' : '대행사');
+  if (addBtn) addBtn.onclick = () => openSellerModal(null, tab === 'lab' ? '랩사' : tab === 'agency' ? '대행사' : '광고주');
   renderSellerList();
 }
 
@@ -9421,7 +9422,15 @@ function renderSellerList() {
   if (searchResult) searchResult.style.display = 'none';
   if (tabWrap)      tabWrap.style.display = '';
   const tabType = { adv: '광고주', lab: '랩사', agency: '대행사' };
-  _sellerRenderChips(all.filter(({ s }) => s.type === tabType[_sellerTab || 'adv']));
+  const curTab = _sellerTab || 'all';
+  _sellerRenderChips(curTab === 'all' ? all : all.filter(({ s }) => s.type === tabType[curTab]));
+  {
+    const filtered = _sellerFiltered(all);
+    const tbody = document.getElementById('seller-tbody-all');
+    if (tbody) tbody.innerHTML = _sellerRowsHtml(filtered, { showType: true, showAgrate: true }) || `<tr><td colspan="6" style="padding:32px;text-align:center;color:var(--text3);">${_sellerCatFilter ? '이 카테고리 브랜드가 없습니다.' : '등록된 매출처가 없습니다.'}</td></tr>`;
+    const cnt = document.getElementById('seller-all-count');
+    if (cnt) cnt.textContent = _sellerCountText(filtered);
+  }
   [['adv', '광고주', false, '등록된 광고주가 없습니다.'], ['lab', '랩사', true, '등록된 랩사가 없습니다.'], ['agency', '대행사', true, '등록된 대행사가 없습니다.']]
     .forEach(([key, type, showAgrate, emptyMsg]) => {
       const filtered = _sellerFiltered(all.filter(({ s }) => s.type === type));
@@ -9440,7 +9449,7 @@ function downloadSellerXlsx() {
   const tabType = { adv: '광고주', lab: '랩사', agency: '대행사' };
   const scope = q
     ? all.filter(({ s }) => _koMatch(s.company || '', q) >= 0 || _sellerBrandObjs(s).some(b => _koMatch(b.name || '', q) >= 0))
-    : all.filter(({ s }) => s.type === tabType[_sellerTab || 'adv']);
+    : ((_sellerTab || 'all') === 'all' ? all : all.filter(({ s }) => s.type === tabType[_sellerTab]));
   const list = _sellerFiltered(scope).sort((a, b) => (a.s.company || '').localeCompare(b.s.company || '', 'ko'));
   if (!list.length) { toast('내려받을 매출처가 없습니다', 'warn'); return; }
   const revOf = (s, brand) => {
@@ -9450,13 +9459,13 @@ function downloadSellerXlsx() {
     const l = use.slice().sort((x, y) => x.ym.localeCompare(y.ym))[use.length - 1];
     return `${l.bonbu} (${l.ym}~${own.length ? '' : ', 매출처 전체'})`;
   };
-  const rows = [['유형', '회사명', '대행료율(%)', '브랜드', '카테고리', '계약 시작 연월', '세금계산서 담당자', '세금계산서 담당자 이메일', '매출귀속본부']];
+  const rows = [['유형', '카테고리', '회사명', '브랜드', '대행료율(%)', '계약 시작 연월', '세금계산서 담당자', '세금계산서 담당자 이메일', '매출귀속본부']];
   list.forEach(({ s, brands }) => {
     const ag = (s.type === '대행사' || s.type === '랩사') && s.agrate ? s.agrate : '';
-    if (!brands.length) { rows.push([s.type || '', s.company || '', ag, '', '', '', '', '', revOf(s, '')]); return; }
-    brands.forEach(b => rows.push([s.type || '', s.company || '', ag, b.name || '', b.cat || '', b.contractYm || '', b.taxName || '', b.taxEmail || '', revOf(s, b.name)]));
+    if (!brands.length) { rows.push([s.type || '', '', s.company || '', '', ag, '', '', '', revOf(s, '')]); return; }
+    brands.forEach(b => rows.push([s.type || '', b.cat || '', s.company || '', b.name || '', ag, b.contractYm || '', b.taxName || '', b.taxEmail || '', revOf(s, b.name)]));
   });
-  const label = q ? '검색결과' : tabType[_sellerTab || 'adv'];
+  const label = q ? '검색결과' : ((_sellerTab || 'all') === 'all' ? '전체' : tabType[_sellerTab]);
   _xlsxDownload(rows, `매출처목록_${label}${_sellerCatFilter ? '_' + _sellerCatFilter : ''}_${_todayStr()}.xlsx`);
   toast(`✓ ${list.length}개사 · ${rows.length - 1}줄 엑셀 다운로드 완료`, 'ok');
 }
