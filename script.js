@@ -9433,6 +9433,33 @@ function renderSellerList() {
     });
 }
 
+// 매출처 엑셀 — 지금 보이는 범위(탭 또는 검색 결과 + 카테고리 칩) 그대로, 브랜드 1개 = 1줄(2026-12-01)
+function downloadSellerXlsx() {
+  const q = (document.getElementById('sellerQ')?.value || '').trim().toLowerCase();
+  const all = SELLER_DATA.map((s, i) => ({ s, i }));
+  const tabType = { adv: '광고주', lab: '랩사', agency: '대행사' };
+  const scope = q
+    ? all.filter(({ s }) => _koMatch(s.company || '', q) >= 0 || _sellerBrandObjs(s).some(b => _koMatch(b.name || '', q) >= 0))
+    : all.filter(({ s }) => s.type === tabType[_sellerTab || 'adv']);
+  const list = _sellerFiltered(scope).sort((a, b) => (a.s.company || '').localeCompare(b.s.company || '', 'ko'));
+  if (!list.length) { toast('내려받을 매출처가 없습니다', 'warn'); return; }
+  const revOf = (s, brand) => {
+    const all = (Array.isArray(s.revBonbu) ? s.revBonbu : []).filter(x => x && x.ym && x.bonbu);
+    const own = all.filter(x => x.brand === brand), use = own.length ? own : all.filter(x => !x.brand);
+    if (!use.length) return '';
+    const l = use.slice().sort((x, y) => x.ym.localeCompare(y.ym))[use.length - 1];
+    return `${l.bonbu} (${l.ym}~${own.length ? '' : ', 매출처 전체'})`;
+  };
+  const rows = [['유형', '회사명', '대행료율(%)', '브랜드', '카테고리', '계약 시작 연월', '세금계산서 담당자', '세금계산서 담당자 이메일', '매출귀속본부']];
+  list.forEach(({ s, brands }) => {
+    const ag = (s.type === '대행사' || s.type === '랩사') && s.agrate ? s.agrate : '';
+    if (!brands.length) { rows.push([s.type || '', s.company || '', ag, '', '', '', '', '', revOf(s, '')]); return; }
+    brands.forEach(b => rows.push([s.type || '', s.company || '', ag, b.name || '', b.cat || '', b.contractYm || '', b.taxName || '', b.taxEmail || '', revOf(s, b.name)]));
+  });
+  const label = q ? '검색결과' : tabType[_sellerTab || 'adv'];
+  _xlsxDownload(rows, `매출처목록_${label}${_sellerCatFilter ? '_' + _sellerCatFilter : ''}_${_todayStr()}.xlsx`);
+  toast(`✓ ${list.length}개사 · ${rows.length - 1}줄 엑셀 다운로드 완료`, 'ok');
+}
 function searchSeller() { renderSellerList(); }
 function resetSellerSearch() {
   const q = document.getElementById('sellerQ'); if (q) q.value = '';
