@@ -862,7 +862,7 @@ async function renderUsageMetrics() {
 
     // 지금 시점 숫자
     const today = _dateKey(new Date());
-    const missingNow = DATA.filter(c => c.status !== '삭제' && c.product !== '퍼미션콜' && c.product !== 'CPS'
+    const missingNow = DATA.filter(c => c.status !== '삭제' && _perfTracked(c)
       && (c.date || '').slice(0, 10) && (c.date || '').slice(0, 10) <= today && !_perfKeyEntered(c)).length;
     const closed = weeks.filter(w => !w.open);
     const last4 = closed.slice(-4), prev4 = closed.slice(-8, -4);
@@ -3078,9 +3078,11 @@ function openDetail(idx, skipPush) {
 
   // 성과 카드: PC / CPS는 숨김
   const dCardPerf = document.getElementById('dCardPerf');
-  if (dCardPerf) dCardPerf.style.display = (isPCcamp || isCPScamp) ? 'none' : '';
+  // CPS는 쿠팡·네이버만 숨김 — 그 외 CPS는 2차 성과를 받는다(2026-12-01)
+  const hidePerfCPS = isCPScamp && _cpsAutoDone(c);
+  if (dCardPerf) dCardPerf.style.display = (isPCcamp || hidePerfCPS) ? 'none' : '';
   // perfStatus 2차 입력 현황 반영
-  document.getElementById('perfStatus').style.display   = (isDAcamp || isPCcamp || isCPScamp) ? 'none' : '';
+  document.getElementById('perfStatus').style.display   = (isDAcamp || isPCcamp || hidePerfCPS) ? 'none' : '';
   document.getElementById('perfStatusDA').style.display = isDAcamp ? '' : 'none';
 
   // DA / PC / CPS / CPA / 일반 카드 토글
@@ -3702,7 +3704,7 @@ function _campSelSync() {
 function _updateBtn2nd(c) {
   const btn2nd = document.getElementById('btn-2nd');
   if (!btn2nd) return;
-  const can2nd = c.product !== '퍼미션콜' && hasPerm('ops') && (c.status === '성과입력대기' || c.status === '성과입력완료');
+  const can2nd = c.product !== '퍼미션콜' && !_cpsAutoDone(c) && hasPerm('ops') && (c.status === '성과입력대기' || c.status === '성과입력완료');
   btn2nd.style.display = hasPerm('ops') ? '' : 'none';
   btn2nd.disabled = !can2nd;
   const wrap2nd = document.getElementById('btn-2nd-wrap');
@@ -5118,7 +5120,7 @@ async function submitReg() {
     media:    document.getElementById('r_media').value,
     product:  document.getElementById('r_product').value,
     clicks:   null, ctr: null,
-    status:   isDA ? '성과입력대기' : (isPC ? '성과입력완료' : (isCPA ? '성과입력대기' : (isCPS ? '성과입력완료' : '부킹확정'))),
+    status:   isDA ? '성과입력대기' : (isPC ? '성과입력완료' : (isCPA ? '성과입력대기' : (isCPS ? (CPS_AUTO_DONE_SELLERS.includes(document.getElementById('r_seller').value) ? '성과입력완료' : '성과입력대기') : '부킹확정'))),
     regUser:  currentUser ? currentUser.id : '',
     seller:   document.getElementById('r_seller').value,
     content:  document.getElementById('r_content').value || document.getElementById('r_content_text').value,
@@ -5671,7 +5673,7 @@ function openEdit() {
   const epNormal  = document.getElementById('ep_normal');
   const epDA      = document.getElementById('ep_da');
   if (ePerfCard) {
-    const showPerf = !isEditPC && !isEditCPS;
+    const showPerf = !isEditPC && !(isEditCPS && _cpsAutoDone(c));
     ePerfCard.style.display = showPerf ? '' : 'none';
     if (showPerf) {
       if (epNormal) epNormal.style.display = isEditDA ? 'none' : '';
@@ -5917,8 +5919,8 @@ function submitEdit() {
     c.profitFixed  = _fixedVal(ePrfEl2);
   }
 
-  // 2차 성과 저장 (PC / CPS 제외)
-  if (!isEditPC && !isEditCPS) {
+  // 2차 성과 저장 (PC / 쿠팡·네이버 CPS 제외)
+  if (!isEditPC && !(isEditCPS && _cpsAutoDone(c))) {
     const _epVal = id => document.getElementById(id)?.value ?? '';
     const _epNum = id => { const v = _epVal(id); return v !== '' ? Number(v)      : null; };
     const _epFlt = id => { const v = _epVal(id); return v !== '' ? parseFloat(v)  : null; };
@@ -6019,6 +6021,19 @@ function open2ndModal() {
 // 2차 항목(실발송·클릭·DB) 중 아무거나로 완료. 그리고 정산 처리(매출/매입 계산서·입금·지급)가 하나라도
 // 시작된 캠페인은 핵심값이 비어도 완료 → 대기로 내리지 않는다 — 이미 계산서가 나간 캠페인이 메모 수정
 // 같은 저장 한 번에 대기로 떨어져 정산탭(문자류는 완료만 표시)에서 사라지는 걸 막기 위함.
+// CPS 성과 규칙 (2026-12-01, 사용자 결정): 쿠팡·네이버 CPS는 금액 자체가 성과라 지금처럼 등록 즉시 완료·2차 성과 숨김.
+// 그 외 광고주의 CPS(야놀자·커스텀그라운드 등 문자로 나가는 CPS)는 성과입력대기로 등록하고 2차 성과를 받는다 —
+// 완료 = 2차 성과(실발송·클릭·DB) 중 아무거나. 새 규칙은 CPS_PERF_START 이후 등록분부터(그 전 건은 완료 그대로 두고
+// 대기로 내리거나 미입력 목록에 올리지 않음). 세금계산서 요청 대상은 상태가 아니라 최종정산매출 기준(_taxIsSettled).
+const CPS_AUTO_DONE_SELLERS = ['쿠팡', '네이버'];
+const CPS_PERF_START = '2026-12-01';
+function _cpsAutoDone(c) { return c.product === 'CPS' && CPS_AUTO_DONE_SELLERS.includes(c.seller || c.adv); }
+// 성과 입력 대상(미입력 목록·완료→대기 되돌리기)인지 — 퍼미션콜·쿠팡/네이버 CPS·새 규칙 전 CPS는 제외
+function _perfTracked(c) {
+  if (c.product === '퍼미션콜') return false;
+  if (c.product === 'CPS') return !_cpsAutoDone(c) && (c.regDate || '').slice(0, 10) >= CPS_PERF_START;
+  return true;
+}
 function _perfSchedBilled(c) {
   return !['CPA','DA','IPTV','퍼미션콜','CPS'].includes(c.product)
     && (c.sellBillBase || c.billBase) === 'sched';
@@ -6026,22 +6041,22 @@ function _perfSchedBilled(c) {
 function _perfKeyLabel(c) {
   if (c.product === 'CPA') return 'DB등록수';
   if (['DA','IPTV'].includes(c.product)) return '성과(노출·클릭·전환·매출)';
-  if (_perfSchedBilled(c)) return '성과(실발송·클릭·DB)';
+  if (_perfSchedBilled(c) || c.product === 'CPS') return '성과(실발송·클릭·DB)';
   return '실발송수량';
 }
 function _perfKeyEntered(c) {
   const has = v => v != null && v !== '';
   if (['DA','IPTV'].includes(c.product)) return [c.daImp, c.daClick, c.daConv, c.daRev].some(has);
-  if (_perfSchedBilled(c)) return [c.actual, c.clicks, c.db].some(has);
+  if (_perfSchedBilled(c) || c.product === 'CPS') return [c.actual, c.clicks, c.db].some(has);
   return has(c.product === 'CPA' ? c.db : c.actual);
 }
 function _perfSettleStarted(c) {
   return !!(c.invoiceOut || c.payIn || c.invoiceIn || c.payOut);
 }
 function _applyPerfStatus(c) {
-  if (c.product === '퍼미션콜' || c.product === 'CPS') return;
+  if (c.product === '퍼미션콜' || _cpsAutoDone(c)) return;
   if (_perfKeyEntered(c)) c.status = '성과입력완료';
-  else if (c.status === '성과입력완료' && !_perfSettleStarted(c)) c.status = '성과입력대기';
+  else if (c.status === '성과입력완료' && !_perfSettleStarted(c) && _perfTracked(c)) c.status = '성과입력대기';
 }
 
 function submit2nd()  {
@@ -12386,6 +12401,7 @@ function _taxContentAuto(c) {
 function _taxIsSettled(c) {
   if (['DA','IPTV'].includes(c.product))  return !!c.daAdcost;
   if (c.product === 'CPA') return _stlHas(c); // 정산탭과 같은 기준 — 광고비(수동)만 있는 CPA, DB등록수 0도 포함
+  if (c.product === 'CPS') return !!c.cpsFinalSales; // CPA처럼 상태 무관, 최종정산매출 기준(정산탭 _stlPerfEntered와 같음, 2026-12-01)
   return c.status === '성과입력완료';
 }
 function _taxCampaignPending(c) {
@@ -18097,7 +18113,7 @@ function _perfQABadge() {
   if (!el) return;
   const me = currentUser?.name;
   const today = _dateKey(new Date());
-  const n = me ? DATA.filter(c => c.status !== '삭제' && c.ops === me && c.product !== '퍼미션콜' && c.product !== 'CPS'
+  const n = me ? DATA.filter(c => c.status !== '삭제' && c.ops === me && _perfTracked(c)
     && (c.date || '').slice(0, 10) && (c.date || '').slice(0, 10) <= today && !_perfKeyEntered(c)).length : 0;
   el.textContent = n;
   el.hidden = !n;
@@ -18115,7 +18131,7 @@ function renderPerfDataQA() {
   const _dbBrands = _isDb ? new Set(DATA.filter(c => c.status !== '삭제' && (_perfMetrics(c).conv || 0) > 0).map(_dbKey)) : null;
   const pool = DATA.filter(c => {
     if (c.status === '삭제') return false;
-    if (c.product === '퍼미션콜' || c.product === 'CPS') return false; // 등록 즉시 완료라 대상 아님
+    if (!_perfTracked(c)) return false; // 퍼미션콜·쿠팡/네이버 CPS(등록 즉시 완료)·새 규칙 전 CPS는 대상 아님
     if (_isDb && (c.product === 'CPA' || !_dbBrands.has(_dbKey(c)))) return false; // CPA는 DB가 핵심값이라 '핵심 성과값'에서 이미 봄
     const d = (c.date || '').slice(0, 10);
     if (!d || d > today) return false;                                 // 발송일 지난 것만
