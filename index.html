@@ -2728,7 +2728,7 @@
             </div>
             <div>
               <label id="tax-r-company-label" style="font-size:11px;color:var(--text3);display:block;margin-bottom:3px;">광고주명</label>
-              <input class="form-input" id="tax-r-company" placeholder="업체명" style="font-size:12px;padding:5px 8px;">
+              <input class="form-input" id="tax-r-company" placeholder="업체명" onchange="_taxRegCompanyChange()" style="font-size:12px;padding:5px 8px;">
             </div>
             <div>
               <label id="tax-r-bizName-label" style="font-size:11px;color:var(--text3);display:block;margin-bottom:3px;">법인 상호명(세금계산서 등록명)</label>
@@ -3583,6 +3583,17 @@
           <div class="fg" style="flex:2;">
             <label class="form-label">회사명 <span class="req">*</span></label>
             <input type="text" class="form-input" id="sel-company" placeholder="회사명 입력">
+          </div>
+        </div>
+        <!-- 세금계산서 담당자 (매출처 정산 담당 — 세금계산서 요청 '담당자 이름/이메일' 기본값, 2026-12-01) -->
+        <div style="display:flex;gap:10px;">
+          <div class="fg" style="flex:1;">
+            <label class="form-label">세금계산서 담당자</label>
+            <input type="text" class="form-input" id="sel-taxName" placeholder="이름">
+          </div>
+          <div class="fg" style="flex:2;">
+            <label class="form-label">세금계산서 담당자 이메일</label>
+            <input type="email" class="form-input" id="sel-taxEmail" placeholder="email@domain.com">
           </div>
         </div>
         <!-- 대행사 전용 -->

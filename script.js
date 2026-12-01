@@ -9477,6 +9477,8 @@ function openSellerModal(idx, defaultType) {
   document.getElementById('sel-type').value    = s.type || defaultType || '광고주';
   document.getElementById('sel-company').value = s.company || '';
   document.getElementById('sel-agrate').value  = s.agrate || '';
+  document.getElementById('sel-taxName').value  = s.taxContactName  || '';
+  document.getElementById('sel-taxEmail').value = s.taxContactEmail || '';
   document.getElementById('sel-brand-input').value = '';
   document.getElementById('sel-brand-ym').value = '';
   selTypeChange();
@@ -9674,8 +9676,12 @@ async function saveSeller() {
   const agrate  = +document.getElementById('sel-agrate').value || 0;
   const brandRenames = sellerBrands.filter(b => b._origName && b._origName !== b.name).map(b => ({ old: b._origName, new: b.name }));
   const revBonbu = sellerRevBonbu.filter(x => x.ym && x.bonbu).sort((a, b) => (a.brand || '').localeCompare(b.brand || '', 'ko') || a.ym.localeCompare(b.ym)).map(x => ({ brand: x.brand || '', ym: x.ym, bonbu: x.bonbu }));
-  const obj = { type, company, agrate, brands: sellerBrands.map(b => ({ name: b.name, cat: b.cat, contractYm: b.contractYm || null })), revBonbu };
+  const taxContactName  = (document.getElementById('sel-taxName')?.value  || '').trim();
+  const taxContactEmail = (document.getElementById('sel-taxEmail')?.value || '').trim();
+  if (taxContactEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(taxContactEmail)) { toast('⚠ 세금계산서 담당자 이메일 형식을 확인해주세요', 'warn'); return; }
   const oldObj = sellerEditIdx != null ? Object.assign({}, SELLER_DATA[sellerEditIdx]) : null;
+  // 폼에 없는 기존 칸(startDate 등)은 그대로 보존 — 예전엔 폼 값만으로 새로 만들어 저장해서 사라졌음(2026-12-01)
+  const obj = Object.assign({}, oldObj || {}, { type, company, agrate, brands: sellerBrands.map(b => ({ name: b.name, cat: b.cat, contractYm: b.contractYm || null })), revBonbu, taxContactName, taxContactEmail });
   const oldCompany = oldObj?.company || null;
   if (sellerEditIdx != null) SELLER_DATA[sellerEditIdx] = obj;
   else SELLER_DATA.push(obj);
@@ -12395,6 +12401,22 @@ function _taxMonthEndStr(year, month1) {
   const d = new Date(year, month1, 0);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
+// 매출처 관리의 세금계산서 담당자 → 세금계산서 요청 '담당자 이름/이메일' 기본값('이름, email', 2026-12-01)
+function _sellerTaxContact(company) {
+  const s = SELLER_DATA.find(x => x.company === company);
+  if (!s) return '';
+  return [(s.taxContactName || '').trim(), (s.taxContactEmail || '').trim()].filter(Boolean).join(', ');
+}
+// 비어 있는 담당자 칸만 채움 — 손으로 넣은 값은 건드리지 않음
+function _taxFillEmptyEmails(root, selector, company) {
+  const v = _sellerTaxContact(company);
+  if (!v || !root) return;
+  root.querySelectorAll(selector).forEach(i => { if (!i.value.trim()) i.value = v; });
+}
+function _taxRegCompanyChange() {
+  if ((document.getElementById('tax-r-taxType')?.value || 'adv') !== 'adv') return;
+  _taxFillEmptyEmails(document.getElementById('tax-r-rows'), '.tax-r-row-email', (document.getElementById('tax-r-company')?.value || '').trim());
+}
 function _taxContentAuto(c) {
   const m = c.date ? parseInt(c.date.slice(5,7)) + '월' : '';
   return [m, c.adv||'', c.media||'', c.product||'', '광고비'].filter(Boolean).join('_');
@@ -13211,6 +13233,7 @@ function taxRegCampSelect(cid) {
     const bizNameEl = document.getElementById('tax-r-bizName');
     if (companyEl && !companyEl.value) companyEl.value = company;
     if (bizNameEl && !bizNameEl.value) bizNameEl.value = bizName;
+    if (taxType === 'adv') _taxRegCompanyChange();
     const mgr = document.getElementById('tax-r-manager');
     if (mgr && !mgr.value && c.ops) mgr.value = c.ops;
     const firstRow = document.querySelector('#tax-r-rows .tax-r-row');
@@ -13388,7 +13411,7 @@ function taxManualAddRow(rowData) {
     </td>
     <td style="padding:4px 4px;"><input type="text" class="form-input tax-r-row-content" placeholder="품목" value="${_escHtml(rowData?.content || '')}" style="font-size:12px;padding:3px 6px;width:100%;"></td>
     <td style="padding:4px 4px;"><input type="number" class="form-input tax-r-row-supply" value="${rowData?.supplyAmt || ''}"${rowData?.supplyAmt ? ' data-manual="1"' : ''} oninput="_taxRegSupplyInput(this)" style="font-size:12px;padding:3px 6px;text-align:right;width:100%;"></td>
-    <td style="padding:4px 4px;"><input type="text" class="form-input tax-r-row-email" placeholder="이름, email@domain.com" value="${_escHtml(rowData?.contactEmail || '')}" style="font-size:12px;padding:3px 6px;width:100%;min-width:160px;"></td>
+    <td style="padding:4px 4px;"><input type="text" class="form-input tax-r-row-email" placeholder="이름, email@domain.com" value="${_escHtml(rowData ? (rowData.contactEmail || '') : ((document.getElementById('tax-r-taxType')?.value || 'adv') === 'adv' ? _sellerTaxContact((document.getElementById('tax-r-company')?.value || '').trim()) : ''))}" style="font-size:12px;padding:3px 6px;width:100%;min-width:160px;"></td>
     <td style="padding:4px 4px;"><input type="text" class="form-input tax-r-row-memo" placeholder="메모" value="${_escHtml(rowData?.memo || '')}" style="font-size:12px;padding:3px 6px;width:100%;"></td>
     <td style="padding:4px 2px;text-align:center;"><button class="btn btn-ghost btn-sm" style="color:var(--red);border:none;font-size:14px;padding:2px 6px;line-height:1;" onclick="taxManualRemoveRow(this)">×</button></td>`;
   tbody.appendChild(tr);
@@ -13858,7 +13881,7 @@ function taxGenNext() {
                 <td style="padding:4px 4px;"><div style="display:flex;gap:3px;"><select class="form-sel tax-gen-m-year" style="width:68px;font-size:12px;padding:3px 4px;">${_yearOpts}</select><select class="form-sel tax-gen-m-mon" style="width:54px;font-size:12px;padding:3px 4px;">${_monOpts}</select></div></td>
                 <td style="padding:4px 4px;"><input type="text" class="form-input tax-gen-m-content" placeholder="품목" style="font-size:12px;padding:3px 6px;width:100%;"></td>
                 <td class="td-r tax-gen-supply-cell" style="font-size:12px;padding:5px 4px;cursor:pointer;text-decoration:underline dotted;" title="클릭하여 수정" onclick="taxGenEditManualSupply(this,${gi})">${supplyTotal ? supplyTotal.toLocaleString() : '—'}</td>
-                <td style="padding:4px 4px;"><input type="text" class="form-input tax-gen-m-email" placeholder="이름, email@domain.com" style="font-size:12px;padding:3px 6px;width:100%;"></td>
+                <td style="padding:4px 4px;"><input type="text" class="form-input tax-gen-m-email" placeholder="이름, email@domain.com" value="${taxType === 'adv' ? _escHtml(_sellerTaxContact(company)) : ''}" style="font-size:12px;padding:3px 6px;width:100%;"></td>
                 <td style="padding:4px 4px;"><input type="text" class="form-input tax-gen-m-memo" placeholder="메모" style="font-size:12px;padding:3px 6px;width:100%;"></td>
                 <td style="padding:4px 2px;text-align:center;"><button class="btn btn-ghost btn-sm" style="color:var(--red);border:none;font-size:14px;padding:2px 6px;line-height:1;" onclick="taxGenManualRemoveRow(this,${gi})">×</button></td>
               </tr>
@@ -13950,11 +13973,13 @@ function taxGenManualAddRow(gi, repYear, repMon) {
   const tr = document.createElement('tr');
   tr.className = 'tax-gen-manual-row';
   tr.dataset.supply = '0';
+  const _gCard = tbody.closest('.tax-gen-group-card');
+  const _gMail = _gCard && _gCard.dataset.taxtype === 'adv' ? _escHtml(_sellerTaxContact(_gCard.querySelector('.tax-gen-company')?.value.trim() || _gCard.dataset.company || '')) : '';
   tr.innerHTML = `
     <td style="padding:4px 4px;"><div style="display:flex;gap:3px;"><select class="form-sel tax-gen-m-year" style="width:68px;font-size:12px;padding:3px 4px;">${yearOpts}</select><select class="form-sel tax-gen-m-mon" style="width:54px;font-size:12px;padding:3px 4px;">${monOpts}</select></div></td>
     <td style="padding:4px 4px;"><input type="text" class="form-input tax-gen-m-content" placeholder="품목" style="font-size:12px;padding:3px 6px;width:100%;"></td>
     <td class="td-r tax-gen-supply-cell" style="font-size:12px;padding:5px 4px;cursor:pointer;text-decoration:underline dotted;" title="클릭하여 수정" onclick="taxGenEditManualSupply(this,${gi})">—</td>
-    <td style="padding:4px 4px;"><input type="text" class="form-input tax-gen-m-email" placeholder="이름, email@domain.com" style="font-size:12px;padding:3px 6px;width:100%;"></td>
+    <td style="padding:4px 4px;"><input type="text" class="form-input tax-gen-m-email" placeholder="이름, email@domain.com" value="${_gMail}" style="font-size:12px;padding:3px 6px;width:100%;"></td>
     <td style="padding:4px 4px;"><input type="text" class="form-input tax-gen-m-memo" placeholder="메모" style="font-size:12px;padding:3px 6px;width:100%;"></td>
     <td style="padding:4px 2px;text-align:center;"><button class="btn btn-ghost btn-sm" style="color:var(--red);border:none;font-size:14px;padding:2px 6px;line-height:1;" onclick="taxGenManualRemoveRow(this,${gi})">×</button></td>`;
   tbody.appendChild(tr);
