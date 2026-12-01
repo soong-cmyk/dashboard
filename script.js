@@ -397,36 +397,58 @@ async function _checkDeployVersion(source) {
       if (prevTag && prevTag !== tag) changedFiles.push({ file, prevTag, tag });
     }
     if (!changedFiles.length) return false;
-    // 어떤 파일이 왜 새로고침을 유발했는지 나중에 찾아볼 수 있게 콘솔+localStorage에 남긴다(2026-09-14)
-    const logEntry = { time: new Date().toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' }), source, changedFiles };
     if (first) {
       // 탭을 막 연 참(아직 아무것도 안 씀)인데 옛 파일로 열린 경우 — 바로 새로고침
-      _deployReloadNow(logEntry);
+      _deployReloadNow({ time: new Date().toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' }), source, changedFiles });
       return true;
     }
-    if (changedFiles.every(c => _DEPLOY_CSS_FILES.has(c.file))) {
-      // CSS만 바뀜 — 새로고침 없이 그 파일만 다시 받아 끼운다
-      changedFiles.forEach(c => {
-        document.querySelectorAll(`link[rel="stylesheet"]`).forEach(l => {
-          if ((l.getAttribute('href') || '').split('?')[0] === c.file) l.href = c.file + '?v=' + Date.now();
-        });
-        _deployMine[c.file] = c.tag;
-      });
-      console.log('[deploy] CSS만 변경 → 파일만 교체', logEntry);
-      return false;
-    }
-    _deployPending = logEntry;
-    console.log('[deploy] 파일 변경 감지 → 새로고침 기회 대기', logEntry);
-    // 메뉴 이동 중에 처음 알아챈 경우도 그 이동에서 바로 새로고침(다음 이동까지 미루지 않음)
-    if (document.hidden) _deployTryReload('hidden');
-    else if (source === 'goScreen') _deployTryReload('goScreen');
-    else if (_deployBusy()) _deployShowBanner();
+    _deployHandleChanges(changedFiles, source);
     return false;
   } catch (e) {
     console.error('[deploy] 버전 확인 실패:', e);
     return false;
   }
 }
+// 이 탭 기준 버전과 달라진 파일을 처리 — 직접 확인했을 때와 다른 탭의 신호(storage 이벤트)를 받았을 때 공용
+function _deployHandleChanges(changedFiles, source) {
+  if (_deployPending || !changedFiles.length) return;
+  // 어떤 파일이 왜 새로고침을 유발했는지 나중에 찾아볼 수 있게 콘솔+localStorage에 남긴다(2026-09-14)
+  const logEntry = { time: new Date().toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' }), source, changedFiles };
+  if (changedFiles.every(c => _DEPLOY_CSS_FILES.has(c.file))) {
+    // CSS만 바뀜 — 새로고침 없이 그 파일만 다시 받아 끼운다
+    changedFiles.forEach(c => {
+      document.querySelectorAll(`link[rel="stylesheet"]`).forEach(l => {
+        if ((l.getAttribute('href') || '').split('?')[0] === c.file) l.href = c.file + '?v=' + Date.now();
+      });
+      _deployMine[c.file] = c.tag;
+    });
+    console.log('[deploy] CSS만 변경 → 파일만 교체', logEntry);
+    return;
+  }
+  _deployPending = logEntry;
+  console.log('[deploy] 파일 변경 감지 → 새로고침 기회 대기', logEntry);
+  // 메뉴 이동 중에 처음 알아챈 경우도 그 이동에서 바로 새로고침(다음 이동까지 미루지 않음)
+  if (document.hidden) _deployTryReload('hidden');
+  else if (source === 'goScreen') _deployTryReload('goScreen');
+  else if (_deployBusy()) _deployShowBanner();
+}
+// 탭끼리 신호(2026-12-01): 한 탭이 새 버전을 확인하면 localStorage의 _deployTag_* 값이 바뀌고, 같은 브라우저의
+// 다른 탭에 storage 이벤트가 온다 → 네트워크 확인 없이 새 버전을 알게 됨. 가려져 있던 탭(대부분)은 그 자리에서
+// 새로고침되므로, 사용자가 돌아오면 이미 새 버전. 파일별로 이벤트가 따로 오니 잠깐 모아서 한 번에 처리.
+let _deploySigBuf = [], _deploySigTimer = null;
+window.addEventListener('storage', (e) => {
+  if (!e.key || !e.key.startsWith('_deployTag_') || !e.newValue || !_deployMine || _deployPending) return;
+  const file = e.key.slice('_deployTag_'.length);
+  const mine = _deployMine[file];
+  if (!mine || mine === e.newValue) return;
+  _deploySigBuf = _deploySigBuf.filter(c => c.file !== file);
+  _deploySigBuf.push({ file, prevTag: mine, tag: e.newValue });
+  clearTimeout(_deploySigTimer);
+  _deploySigTimer = setTimeout(() => {
+    const changed = _deploySigBuf; _deploySigBuf = [];
+    if (currentUser) _deployHandleChanges(changed, 'otherTab');
+  }, 500);
+});
 function _deployReloadNow(logEntry) {
   console.log('[deploy] 새로고침', logEntry);
   // reload 직후엔 콘솔이 지워지므로 localStorage에도 남겨 다음 로드 때 다시 찍는다(_plReportPastDeployReload)
