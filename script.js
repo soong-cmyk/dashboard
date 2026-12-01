@@ -3790,7 +3790,7 @@ let pendingAdvCombo = null;
 // ── 매출처 콤보 헬퍼 ──
 // 모든 매출처 항목을 "브랜드명_회사명" 형식으로 반환 (브랜드 없으면 회사명만)
 function _getSellerItems() {
-  return SELLER_DATA.map(s => s.company);
+  return SELLER_DATA.filter(s => !s.inactive).map(s => s.company); // '사용 안 함' 매출처는 새로 고를 때 안 보임(2026-12-01)
 }
 // "브랜드명_회사명" 레이블 → {company, brand} 파싱
 function _parseSellerItem(label) {
@@ -9335,14 +9335,14 @@ function renderSellerList() {
       rows += `<tr onclick="openSellerModal(${i})" style="cursor:pointer;">
         <td class="td-dim">${rowNum + 1}</td>
         <td>${typeBadge}</td>
-        <td style="font-weight:600;">${_plHighlight(s.company, q)}${_sellerRevBadge(s)}</td>
+        <td style="font-weight:600;">${_plHighlight(s.company, q)}${_sellerRevBadge(s)}${_sellerIdBadge(s)}</td>
         <td class="td-r">${(s.type === '대행사' || s.type === '랩사') && s.agrate ? s.agrate + '%' : nd}</td>
         <td class="td-dim td-r">${s.brands.length ? s.brands.length + '개' : nd}</td>
       </tr>`;
       (s.brands || []).forEach(b => {
         rows += `<tr onclick="openSellerModal(${i})" style="background:var(--surface2);cursor:pointer;">
           <td></td><td></td>
-          <td style="padding-left:20px;font-size:12px;color:var(--text2);">└ ${_plHighlight(b.name||b, q)}${b.cat?`<span style="color:var(--text3);margin-left:4px;">(${b.cat})</span>`:''}${_sellerBrandRevBadge(s, b.name||b)}</td>
+          <td style="padding-left:20px;font-size:12px;color:var(--text2);">└ ${_plHighlight(b.name||b, q)}${b.cat?`<span style="color:var(--text3);margin-left:4px;">(${b.cat})</span>`:''}${_sellerBrandRevBadge(s, b.name||b)}${b.brandId ? `<span style="color:var(--text3);font-size:10px;margin-left:6px;font-family:var(--mono,monospace);">${b.brandId}</span>` : ''}</td>
           <td></td><td></td>
         </tr>`;
       });
@@ -9363,13 +9363,13 @@ function renderSellerList() {
     advList.forEach(({s, i}, rowNum) => {
       advRows += `<tr onclick="openSellerModal(${i})" style="cursor:pointer;">
         <td class="td-dim">${rowNum + 1}</td>
-        <td style="font-weight:600;">${_escHtml(s.company)}${_sellerRevBadge(s)}</td>
+        <td style="font-weight:600;">${_escHtml(s.company)}${_sellerRevBadge(s)}${_sellerIdBadge(s)}</td>
         <td class="td-dim td-r">${s.brands.length ? s.brands.length + '개' : nd}</td>
       </tr>`;
       (s.brands || []).forEach(b => {
         advRows += `<tr onclick="openSellerModal(${i})" style="background:var(--surface2);cursor:pointer;">
           <td></td>
-          <td style="padding-left:20px;font-size:12px;color:var(--text2);">└ ${_escHtml(b.name||b)}${b.cat?`<span style="color:var(--text3);margin-left:4px;">(${b.cat})</span>`:''}${_sellerBrandRevBadge(s, b.name||b)}</td>
+          <td style="padding-left:20px;font-size:12px;color:var(--text2);">└ ${_escHtml(b.name||b)}${b.cat?`<span style="color:var(--text3);margin-left:4px;">(${b.cat})</span>`:''}${_sellerBrandRevBadge(s, b.name||b)}${b.brandId ? `<span style="color:var(--text3);font-size:10px;margin-left:6px;font-family:var(--mono,monospace);">${b.brandId}</span>` : ''}</td>
           <td></td>
         </tr>`;
       });
@@ -9385,14 +9385,14 @@ function renderSellerList() {
     labList.forEach(({s, i}, rowNum) => {
       labRows += `<tr onclick="openSellerModal(${i})" style="cursor:pointer;">
         <td class="td-dim">${rowNum + 1}</td>
-        <td style="font-weight:600;">${_escHtml(s.company)}${_sellerRevBadge(s)}</td>
+        <td style="font-weight:600;">${_escHtml(s.company)}${_sellerRevBadge(s)}${_sellerIdBadge(s)}</td>
         <td class="td-r">${s.agrate ? s.agrate + '%' : nd}</td>
         <td class="td-dim td-r">${s.brands.length ? s.brands.length + '개' : nd}</td>
       </tr>`;
       (s.brands || []).forEach(b => {
         labRows += `<tr onclick="openSellerModal(${i})" style="background:var(--surface2);cursor:pointer;">
           <td></td>
-          <td style="padding-left:20px;font-size:12px;color:var(--text2);">└ ${_escHtml(b.name||b)}${b.cat?`<span style="color:var(--text3);margin-left:4px;">(${b.cat})</span>`:''}${_sellerBrandRevBadge(s, b.name||b)}</td>
+          <td style="padding-left:20px;font-size:12px;color:var(--text2);">└ ${_escHtml(b.name||b)}${b.cat?`<span style="color:var(--text3);margin-left:4px;">(${b.cat})</span>`:''}${_sellerBrandRevBadge(s, b.name||b)}${b.brandId ? `<span style="color:var(--text3);font-size:10px;margin-left:6px;font-family:var(--mono,monospace);">${b.brandId}</span>` : ''}</td>
           <td></td><td></td>
         </tr>`;
       });
@@ -9408,14 +9408,14 @@ function renderSellerList() {
     agencyList.forEach(({s, i}, rowNum) => {
       agencyRows += `<tr onclick="openSellerModal(${i})" style="cursor:pointer;">
         <td class="td-dim">${rowNum + 1}</td>
-        <td style="font-weight:600;">${_escHtml(s.company)}${_sellerRevBadge(s)}</td>
+        <td style="font-weight:600;">${_escHtml(s.company)}${_sellerRevBadge(s)}${_sellerIdBadge(s)}</td>
         <td class="td-r">${s.agrate ? s.agrate + '%' : nd}</td>
         <td class="td-dim td-r">${s.brands.length ? s.brands.length + '개' : nd}</td>
       </tr>`;
       (s.brands || []).forEach(b => {
         agencyRows += `<tr onclick="openSellerModal(${i})" style="background:var(--surface2);cursor:pointer;">
           <td></td>
-          <td style="padding-left:20px;font-size:12px;color:var(--text2);">└ ${_escHtml(b.name||b)}${b.cat?`<span style="color:var(--text3);margin-left:4px;">(${b.cat})</span>`:''}${_sellerBrandRevBadge(s, b.name||b)}</td>
+          <td style="padding-left:20px;font-size:12px;color:var(--text2);">└ ${_escHtml(b.name||b)}${b.cat?`<span style="color:var(--text3);margin-left:4px;">(${b.cat})</span>`:''}${_sellerBrandRevBadge(s, b.name||b)}${b.brandId ? `<span style="color:var(--text3);font-size:10px;margin-left:6px;font-family:var(--mono,monospace);">${b.brandId}</span>` : ''}</td>
           <td></td><td></td>
         </tr>`;
       });
@@ -9470,7 +9470,7 @@ function openSellerModal(idx, defaultType) {
   sellerEditIdx = idx ?? null;
   const d = {type: defaultType || '광고주', company:'', agrate:0, brands:[]};
   const s = idx != null ? SELLER_DATA[idx] : d;
-  sellerBrands = (s.brands || []).map(b => ({ name: b.name || b, cat: b.cat || '', contractYm: b.contractYm || '', _origName: b.name || b }));
+  sellerBrands = (s.brands || []).map(b => ({ name: b.name || b, cat: b.cat || '', contractYm: b.contractYm || '', brandId: b.brandId || null, _origName: b.name || b }));
   sellerRevBonbu = (s.revBonbu || []).map(x => ({ brand: x.brand || '', ym: x.ym || '', bonbu: x.bonbu || '' }));
   document.getElementById('sel-title').textContent = idx != null ? '매출처 수정' : '매출처 등록';
   document.getElementById('sel-del-btn').style.display = idx != null ? '' : 'none';
@@ -9479,6 +9479,9 @@ function openSellerModal(idx, defaultType) {
   document.getElementById('sel-agrate').value  = s.agrate || '';
   document.getElementById('sel-taxName').value  = s.taxContactName  || '';
   document.getElementById('sel-taxEmail').value = s.taxContactEmail || '';
+  document.getElementById('sel-inactive').checked = !!s.inactive;
+  const _idEl = document.getElementById('sel-id-label');
+  if (_idEl) _idEl.textContent = s.sellerId ? s.sellerId : (idx != null ? 'ID 발급 전' : '저장하면 ID 발급');
   document.getElementById('sel-brand-input').value = '';
   document.getElementById('sel-brand-ym').value = '';
   selTypeChange();
@@ -9595,6 +9598,11 @@ function _revPill(bonbu, title) {
   return ` <span style="display:inline-block;font-size:10px;font-weight:700;padding:1px 7px;border-radius:10px;background:var(--accent-light);color:var(--accent);vertical-align:middle;" title="${_escHtml(title || '매출귀속본부')}">💰${_escHtml(bonbu)}</span>`;
 }
 // 회사명 옆 뱃지 — '매출처 전체(브랜드 빈값)' 규칙만 표시(브랜드별 규칙은 브랜드 줄에 따로 표시).
+// 매출처 ID·사용 안 함 표시(2026-12-01)
+function _sellerIdBadge(s) {
+  return (s.sellerId ? `<span style="color:var(--text3);font-size:10px;font-weight:400;margin-left:6px;font-family:var(--mono,monospace);">${s.sellerId}</span>` : '')
+    + (s.inactive ? `<span style="font-size:10px;font-weight:600;color:var(--text3);background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:1px 6px;margin-left:6px;">사용 안 함</span>` : '');
+}
 function _sellerRevBadge(s) {
   const wide = (s && Array.isArray(s.revBonbu)) ? s.revBonbu.filter(x => x && x.ym && x.bonbu && !x.brand) : [];
   if (!wide.length) return '';
@@ -9681,7 +9689,10 @@ async function saveSeller() {
   if (taxContactEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(taxContactEmail)) { toast('⚠ 세금계산서 담당자 이메일 형식을 확인해주세요', 'warn'); return; }
   const oldObj = sellerEditIdx != null ? Object.assign({}, SELLER_DATA[sellerEditIdx]) : null;
   // 폼에 없는 기존 칸(startDate 등)은 그대로 보존 — 예전엔 폼 값만으로 새로 만들어 저장해서 사라졌음(2026-12-01)
-  const obj = Object.assign({}, oldObj || {}, { type, company, agrate, brands: sellerBrands.map(b => ({ name: b.name, cat: b.cat, contractYm: b.contractYm || null })), revBonbu, taxContactName, taxContactEmail });
+  const obj = Object.assign({}, oldObj || {}, { type, company, agrate, brands: sellerBrands.map(b => ({ name: b.name, cat: b.cat, contractYm: b.contractYm || null })), revBonbu, taxContactName, taxContactEmail,
+    inactive: !!document.getElementById('sel-inactive')?.checked });
+  // 브랜드 ID 유지(이름을 바꿔도 같은 brandId) — 새 브랜드는 _fbSaveSeller가 발급
+  obj.brands = sellerBrands.map(b => Object.assign({ name: b.name, cat: b.cat, contractYm: b.contractYm || null }, b.brandId ? { brandId: b.brandId } : {}));
   const oldCompany = oldObj?.company || null;
   if (sellerEditIdx != null) SELLER_DATA[sellerEditIdx] = obj;
   else SELLER_DATA.push(obj);
@@ -15210,9 +15221,45 @@ function _campEnsureFullyLoaded(containerId) {
 }
 
 // ── 매출처 Firebase CRUD ──
+// ── 매출처·브랜드 고정 ID (2026-12-01) ──
+// sellerId 'S-0001', brandId 'B-0001' — 이름을 바꿔도 안 바뀌는 연결 키(외부 서비스 C가 이걸로 참조).
+// 번호는 settings/idCounters를 트랜잭션으로 올려서 받으므로 동시에 등록해도 안 겹친다.
+// 모든 매출처 저장은 _fbSaveSeller를 지나므로 여기서 빠진 ID만 채운다(새 매출처·새 브랜드·일괄등록 모두).
+async function _allocIds(kind, n) {
+  const ref = window._db.collection('settings').doc('idCounters');
+  const start = await window._db.runTransaction(async tx => {
+    const d = await tx.get(ref);
+    const cur = (d.exists && +d.data()[kind]) || 0;
+    tx.set(ref, { [kind]: cur + n }, { merge: true });
+    return cur + 1;
+  });
+  const pre = kind === 'seller' ? 'S-' : 'B-';
+  return Array.from({ length: n }, (_, i) => pre + String(start + i).padStart(4, '0'));
+}
+async function _ensureSellerIds(s, key) {
+  const brands = (s.brands || []).map(b => (typeof b === 'string' ? { name: b, cat: '' } : b));
+  s.brands = brands;
+  const needBrands = brands.filter(b => !b.brandId);
+  if (s.sellerId && !needBrands.length) return;
+  // 화면에 ID가 없더라도 서버 문서엔 있을 수 있음(옛 화면이 저장하며 지웠거나 캐시가 늦은 경우) — 먼저 이름으로 되살린다
+  try {
+    const cur = await window._db.collection('sellers').doc(key).get({ source: 'server' });
+    if (cur.exists) {
+      const d = cur.data();
+      if (!s.sellerId && d.sellerId) s.sellerId = d.sellerId;
+      const byName = new Map((d.brands || []).filter(b => b && b.brandId).map(b => [b.name, b.brandId]));
+      needBrands.forEach(b => { if (byName.has(b.name)) b.brandId = byName.get(b.name); });
+    }
+  } catch (e) { /* 서버 확인 실패 — 아래에서 새로 발급 */ }
+  if (!s.sellerId) s.sellerId = (await _allocIds('seller', 1))[0];
+  const still = brands.filter(b => !b.brandId);
+  if (still.length) { const ids = await _allocIds('brand', still.length); still.forEach((b, i) => { b.brandId = ids[i]; }); }
+}
 async function _fbSaveSeller(s) {
   if (!window._db) return;
   const key = s.company.replace(/\//g, '_');
+  try { await _ensureSellerIds(s, key); }
+  catch (e) { console.error('[FB] 매출처 ID 발급 실패:', e); } // 실패해도 저장은 진행 — 빠진 ID는 다음 저장 때 채움
   try { await window._db.collection('sellers').doc(key).set(s); }
   catch(e) { console.error('[FB] 매출처 저장 실패:', e); }
 }
