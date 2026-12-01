@@ -340,7 +340,20 @@ function checkAuth() {
 // 새로고침하던 예전 방식은 12시간 세션 만료 때문에 불필요한 Firestore 재구독(읽기 낭비)을 유발했음.
 // script.js만 보면 projectlog.js/report.js/index.html/style.css만 바뀐 배포는 감지를 못 하므로
 // 실제 배포되는 정적 파일을 전부 감시한다.
-const _DEPLOY_WATCH_FILES = ['index.html', 'script.js', 'report.js', 'projectlog.js', 'style.css', 'aichat.js'];
+// 2026-12-01: campreport.js·report3.js·report.css·campreport.css 추가(그 파일만 바뀐 배포를 못 잡았음)
+const _DEPLOY_WATCH_FILES = ['index.html', 'script.js', 'report.js', 'projectlog.js', 'style.css', 'aichat.js',
+                             'campreport.js', 'report3.js', 'report.css', 'campreport.css'];
+const _DEPLOY_CSS_FILES = new Set(['style.css', 'report.css', 'campreport.css']);
+// ── 새로고침 정책 (2026-12-01, 사용자와 확정) ──
+// ① 비교 기준은 '이 탭이 열릴 때 받은 버전'(_deployMine, 메모리). 예전엔 localStorage 공용 값과 비교해서
+//    첫 탭이 값을 갱신하면 나머지 탭은 새 배포를 영영 몰랐음. localStorage는 탭을 새로 열 때(첫 확인)만 비교
+//    — 브라우저에 남은 옛 파일로 열린 경우를 잡는 용도.
+// ② 확인과 새로고침을 분리: 보고 있는 화면은 절대 갑자기 새로고침하지 않는다("귀신같다").
+//    코드 변경을 알아채면 _deployPending에 기억만 하고, 탭이 가려질 때 또는 메뉴 이동 때만 새로고침.
+//    '쓰는 중'(_deployBusy)이면 그때도 안 하고 띠만 띄운다. CSS만 바뀌면 새로고침 없이 파일만 교체.
+// ③ 확인 시점: 탭 열기·메뉴 이동·보는 동안 10분마다·탭 복귀(1분 간격 제한). 가려진 동안엔 확인 안 함.
+let _deployMine = null;     // { 파일: 태그 } — 이 탭의 기준 버전
+let _deployPending = null;  // 코드 변경 감지 후 아직 새로고침 못 한 기록(logEntry)
 // 새로고침 직전 console.log는 개발자도구 "Preserve log"가 꺼져있으면(기본값) 새로고침과 동시에
 // 지워져버려서 못 본다 — localStorage에도 같이 남기고, 다음 로드 때 한 번 콘솔에 다시 찍어준다
 // (2026-09-14, 사용자 요청 — 배포감지 새로고침 기록을 나중에도 확인하고 싶다는 요청).
@@ -361,55 +374,112 @@ async function _checkDeployVersion(source) {
   // file:// 로 직접 열어서 로컬 테스트할 땐 fetch가 CORS로 무조건 막혀서(브라우저가 콘솔에
   // 에러를 대량으로 찍음) 이 체크 자체가 의미 없다 — 실제 배포(http/https)에서만 동작하면 된다.
   if (location.protocol === 'file:') return false;
+  if (_deployPending) return false; // 이미 새 버전을 알고 있음 — 새로고침 기회만 기다리는 중
   try {
     const results = await Promise.all(_DEPLOY_WATCH_FILES.map(async file => {
       const res = await fetch(file, { method: 'HEAD', cache: 'no-store' });
       return { file, tag: res.headers.get('etag') || res.headers.get('last-modified') };
     }));
+    const first = !_deployMine;
+    if (first) _deployMine = {};
     const changedFiles = [];
     for (const { file, tag } of results) {
       if (!tag) continue; // 식별자를 못 얻은 파일은 스킵(안전하게 새로고침 생략)
       const key = '_deployTag_' + file;
-      const prevTag = localStorage.getItem(key);
+      // 첫 확인(탭 열 때)은 공용 저장소와, 그 뒤로는 이 탭의 기준 버전과 비교
+      const prevTag = first ? localStorage.getItem(key) : _deployMine[file];
       localStorage.setItem(key, tag);
+      if (first || !prevTag) _deployMine[file] = tag;
       if (prevTag && prevTag !== tag) changedFiles.push({ file, prevTag, tag });
     }
-    if (changedFiles.length) {
-      // 어떤 파일이 왜 새로고침을 유발했는지 나중에 찾아볼 수 있게 콘솔에 남긴다(2026-09-14,
-      // 사용자 요청 — 새로고침이 배포 감지 때문인지 확인할 방법이 없었음). 이 로그 직후 바로
-      // reload()가 실행되므로, "Preserve log" 꺼져있으면 사라진다 — localStorage에도 남겨서
-      // 새로고침 직후 로드 시(_plReportPastDeployReload) 다시 한번 콘솔에 찍히게 한다.
-      const logEntry = { time: new Date().toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' }), source, changedFiles };
-      console.log('[deploy] 파일 변경 감지 → 새로고침', logEntry);
-      localStorage.setItem('_deployReloadLog', JSON.stringify(logEntry));
-      // 예전엔 여기서 해시를 무조건 #dashboard로 덮어썼는데, 그러면 배포 직후(자주 있는 일)
-      // #pljump/#taxjump/#detail 같은 딥링크로 들어온 경우 새로고침과 동시에 그 목적지 정보가
-      // 사라져서 그냥 홈으로 열려버렸다(Slack 바로가기 링크가 안 먹던 원인, 2026-09-08).
-      // 지금 해시를 그대로 둔 채 새로고침하면 initRoute()가 재실행되며 알아서 복원한다.
-      location.reload(true);
+    if (!changedFiles.length) return false;
+    // 어떤 파일이 왜 새로고침을 유발했는지 나중에 찾아볼 수 있게 콘솔+localStorage에 남긴다(2026-09-14)
+    const logEntry = { time: new Date().toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' }), source, changedFiles };
+    if (first) {
+      // 탭을 막 연 참(아직 아무것도 안 씀)인데 옛 파일로 열린 경우 — 바로 새로고침
+      _deployReloadNow(logEntry);
       return true;
     }
+    if (changedFiles.every(c => _DEPLOY_CSS_FILES.has(c.file))) {
+      // CSS만 바뀜 — 새로고침 없이 그 파일만 다시 받아 끼운다
+      changedFiles.forEach(c => {
+        document.querySelectorAll(`link[rel="stylesheet"]`).forEach(l => {
+          if ((l.getAttribute('href') || '').split('?')[0] === c.file) l.href = c.file + '?v=' + Date.now();
+        });
+        _deployMine[c.file] = c.tag;
+      });
+      console.log('[deploy] CSS만 변경 → 파일만 교체', logEntry);
+      return false;
+    }
+    _deployPending = logEntry;
+    console.log('[deploy] 파일 변경 감지 → 새로고침 기회 대기', logEntry);
+    if (document.hidden) _deployTryReload('hidden');
+    else if (_deployBusy()) _deployShowBanner();
     return false;
   } catch (e) {
     console.error('[deploy] 버전 확인 실패:', e);
     return false;
   }
 }
-// 메뉴 전환(goScreen)마다 부르는 가벼운 버전 — HEAD 요청 자체는 Firestore와 무관해 공짜지만,
-// 메뉴를 빠르게 여러 번 눌러도 매번 네트워크를 태우지 않게 최소 간격만 둔다. 일자별 뷰 인라인
-// 수정 중(_plInlineEditId)엔 아예 건너뛴다 — 인라인 수정은 모달과 달리 화면을 안 덮어서 사이드바
-// 클릭(=goScreen 실행)이 가능한 유일한 "저장 안 된 입력이 남아있을 수 있는" 상태라, 여기서
-// _checkDeployVersion을 그냥 돌리면 파일 태그가 갱신돼버려 나중에 다시 체크할 때 "이미 최신"으로
-// 오판하고 배포 감지를 영영 놓친다 — 그래서 갱신 자체를 건너뛰어 다음 기회에 다시 잡히게 한다
-// (2026-09-17, 사용자와 설계 확정).
+function _deployReloadNow(logEntry) {
+  console.log('[deploy] 새로고침', logEntry);
+  // reload 직후엔 콘솔이 지워지므로 localStorage에도 남겨 다음 로드 때 다시 찍는다(_plReportPastDeployReload)
+  localStorage.setItem('_deployReloadLog', JSON.stringify(logEntry));
+  // 해시는 그대로 둔 채 새로고침 — initRoute()가 딥링크(#pljump/#taxjump/#detail)까지 복원(2026-09-08)
+  location.reload(true);
+}
+// 쓰던 내용이 날아갈 수 있는 상태 — 이때는 새로고침하지 않고 띠만 띄운다
+function _deployBusy() {
+  if (document.querySelector('.modal-overlay.open')) return true;                               // 팝업 창
+  if (document.getElementById('screen-edit')?.classList.contains('active')) return true;        // 캠페인 수정 화면
+  if (typeof _plInlineEditId !== 'undefined' && _plInlineEditId != null) return true;            // 일지 바로 고치기
+  if (document.getElementById('cr-overlay')?.style.display === 'block') return true;            // 캠페인 리포트 편집
+  const aic = document.getElementById('aic-chat');                                               // AI 챗봇 창
+  if (aic && aic.style.display && aic.style.display !== 'none') return true;
+  return false;
+}
+// trigger: 'hidden'(탭이 가려짐) | 'goScreen'(메뉴 이동) — 이 두 순간에만 새로고침
+function _deployTryReload(trigger) {
+  if (!_deployPending) return false;
+  if (_deployBusy()) { _deployShowBanner(); return false; }
+  _deployReloadNow({ ..._deployPending, reloadAt: trigger });
+  return true;
+}
+function _deployShowBanner() {
+  if (document.getElementById('deploy-banner')) return;
+  const b = document.createElement('div');
+  b.id = 'deploy-banner';
+  b.style.cssText = 'position:fixed;top:0;left:50%;transform:translateX(-50%);z-index:20000;background:#1e3a8a;color:#fff;'
+    + 'padding:8px 14px;border-radius:0 0 10px 10px;font-size:13px;display:flex;gap:10px;align-items:center;box-shadow:0 2px 8px rgba(0,0,0,.25);';
+  b.innerHTML = '<span>새 버전이 있어요. 쓰던 내용을 저장한 뒤 새로고침해 주세요</span>'
+    + '<button type="button" style="background:#fff;color:#1e3a8a;border:none;border-radius:6px;padding:4px 10px;font-size:12px;font-weight:600;cursor:pointer;">지금 새로고침</button>';
+  b.querySelector('button').onclick = () => _deployReloadNow({ ...(_deployPending || {}), reloadAt: 'banner' });
+  document.body.appendChild(b);
+}
+// 메뉴 전환(goScreen)마다 부르는 가벼운 버전 — HEAD 요청은 Firestore와 무관하지만 메뉴를 빠르게
+// 여러 번 눌러도 매번 네트워크를 태우지 않게 1분 간격을 둔다. 이미 새 버전을 알고 있으면(_deployPending)
+// 확인 없이 바로 새로고침을 시도한다(쓰는 중이면 띠만). 예전의 '일지 바로 고치기 중엔 건너뛰기'는
+// 비교 기준이 탭 메모리로 바뀌면서 필요 없어져 _deployBusy로 대체(2026-12-01).
 let _lastDeployCheckAt = 0;
-function _checkDeployVersionThrottled() {
-  if (typeof _plInlineEditId !== 'undefined' && _plInlineEditId != null) return;
+function _checkDeployVersionThrottled(source) {
+  if (_deployPending) {
+    // 메뉴 이동일 때만 새로고침 — 10분 확인·탭 복귀는 보고 있는 화면이라 새로고침 금지(쓰는 중이면 띠만)
+    if (!source || source === 'goScreen') _deployTryReload('goScreen');
+    else if (_deployBusy()) _deployShowBanner();
+    return;
+  }
   const now = Date.now();
   if (now - _lastDeployCheckAt < 60000) return;
   _lastDeployCheckAt = now;
-  _checkDeployVersion('goScreen');
+  _checkDeployVersion(source || 'goScreen');
 }
+// 보는 동안 10분마다 확인(가려진 동안은 쉼), 탭이 가려지면 대기 중인 새로고침 실행, 돌아오면 한 번 확인
+setInterval(() => { if (!document.hidden && currentUser) _checkDeployVersionThrottled('timer'); }, 10 * 60 * 1000);
+document.addEventListener('visibilitychange', () => {
+  if (!currentUser) return;
+  if (document.hidden) _deployTryReload('hidden');
+  else _checkDeployVersionThrottled('visible');
+});
 let _loginBusy = false;
 async function login() {
   if (_loginBusy) return; // Cloud Function 콜드스타트로 수 초 걸릴 수 있어 Enter 연타·버튼 재클릭 중복 차단
