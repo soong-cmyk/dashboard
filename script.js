@@ -417,7 +417,9 @@ async function _checkDeployVersion(source) {
     }
     _deployPending = logEntry;
     console.log('[deploy] 파일 변경 감지 → 새로고침 기회 대기', logEntry);
+    // 메뉴 이동 중에 처음 알아챈 경우도 그 이동에서 바로 새로고침(다음 이동까지 미루지 않음)
     if (document.hidden) _deployTryReload('hidden');
+    else if (source === 'goScreen') _deployTryReload('goScreen');
     else if (_deployBusy()) _deployShowBanner();
     return false;
   } catch (e) {
