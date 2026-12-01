@@ -12639,7 +12639,14 @@ function renderTaxList() {
     const _makeRow = (t, canDel) => {
       const camp = DATA.find(c => c.id === t.campaignId);
       const campName = t.content || (camp ? _cName(camp) : '—');
-      const mgr = t.manager || '—';
+      // 직접 입력 품목은 담당자를 빈 값으로 저장함 → 참조 캠페인 담당자가 전부 같으면 그 이름을 대신 표시,
+      // 하나라도 다르거나 비어 있으면 '—'(2026-12-01, 사용자 결정). 화면 표시만, 저장값은 그대로.
+      let mgr = t.manager;
+      if (!mgr && !t.isRef && refItems.length) {
+        const names = new Set(refItems.map(r => r.manager || ''));
+        if (names.size === 1 && !names.has('')) mgr = [...names][0];
+      }
+      mgr = mgr || '—';
       const monthShort = (t.month || '').replace(/\d+년/, '');
       const liveSupply = _taxRefSupplyAmt(t);
       return `<tr>
