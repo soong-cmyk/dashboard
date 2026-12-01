@@ -9463,7 +9463,8 @@ function downloadSellerXlsx() {
   list.forEach(({ s, brands }) => {
     const ag = (s.type === '대행사' || s.type === '랩사') && s.agrate ? s.agrate : '';
     if (!brands.length) { rows.push([s.type || '', '', s.company || '', '', ag, '', '', '', revOf(s, '')]); return; }
-    brands.forEach(b => rows.push([s.type || '', b.cat || '', s.company || '', b.name || '', ag, b.contractYm || '', b.taxName || '', b.taxEmail || '', revOf(s, b.name)]));
+    // 회사 단위 칸(유형·회사명·대행료율)은 첫 브랜드 줄에만 — 같은 회사의 다음 브랜드 줄은 비움(2026-12-01, 사용자 요청)
+    brands.forEach((b, bi) => rows.push([bi ? '' : (s.type || ''), b.cat || '', bi ? '' : (s.company || ''), b.name || '', bi ? '' : ag, b.contractYm || '', b.taxName || '', b.taxEmail || '', revOf(s, b.name)]));
   });
   const label = q ? '검색결과' : ((_sellerTab || 'all') === 'all' ? '전체' : tabType[_sellerTab]);
   _xlsxDownload(rows, `매출처목록_${label}${_sellerCatFilter ? '_' + _sellerCatFilter : ''}_${_todayStr()}.xlsx`);
