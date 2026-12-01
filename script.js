@@ -3790,7 +3790,7 @@ let pendingAdvCombo = null;
 // ── 매출처 콤보 헬퍼 ──
 // 모든 매출처 항목을 "브랜드명_회사명" 형식으로 반환 (브랜드 없으면 회사명만)
 function _getSellerItems() {
-  return SELLER_DATA.filter(s => !s.inactive).map(s => s.company); // '사용 안 함' 매출처는 새로 고를 때 안 보임(2026-12-01)
+  return SELLER_DATA.map(s => s.company);
 }
 // "브랜드명_회사명" 레이블 → {company, brand} 파싱
 function _parseSellerItem(label) {
@@ -9335,14 +9335,14 @@ function renderSellerList() {
       rows += `<tr onclick="openSellerModal(${i})" style="cursor:pointer;">
         <td class="td-dim">${rowNum + 1}</td>
         <td>${typeBadge}</td>
-        <td style="font-weight:600;">${_plHighlight(s.company, q)}${_sellerRevBadge(s)}${_sellerIdBadge(s)}</td>
+        <td style="font-weight:600;">${_plHighlight(s.company, q)}${_sellerRevBadge(s)}</td>
         <td class="td-r">${(s.type === '대행사' || s.type === '랩사') && s.agrate ? s.agrate + '%' : nd}</td>
         <td class="td-dim td-r">${s.brands.length ? s.brands.length + '개' : nd}</td>
       </tr>`;
       (s.brands || []).forEach(b => {
         rows += `<tr onclick="openSellerModal(${i})" style="background:var(--surface2);cursor:pointer;">
           <td></td><td></td>
-          <td style="padding-left:20px;font-size:12px;color:var(--text2);">└ ${_plHighlight(b.name||b, q)}${b.cat?`<span style="color:var(--text3);margin-left:4px;">(${b.cat})</span>`:''}${_sellerBrandRevBadge(s, b.name||b)}${b.brandId ? `<span style="color:var(--text3);font-size:10px;margin-left:6px;font-family:var(--mono,monospace);">${b.brandId}</span>` : ''}</td>
+          <td style="padding-left:20px;font-size:12px;color:var(--text2);">└ ${_plHighlight(b.name||b, q)}${b.cat?`<span style="color:var(--text3);margin-left:4px;">(${b.cat})</span>`:''}${_sellerBrandRevBadge(s, b.name||b)}</td>
           <td></td><td></td>
         </tr>`;
       });
@@ -9363,13 +9363,13 @@ function renderSellerList() {
     advList.forEach(({s, i}, rowNum) => {
       advRows += `<tr onclick="openSellerModal(${i})" style="cursor:pointer;">
         <td class="td-dim">${rowNum + 1}</td>
-        <td style="font-weight:600;">${_escHtml(s.company)}${_sellerRevBadge(s)}${_sellerIdBadge(s)}</td>
+        <td style="font-weight:600;">${_escHtml(s.company)}${_sellerRevBadge(s)}</td>
         <td class="td-dim td-r">${s.brands.length ? s.brands.length + '개' : nd}</td>
       </tr>`;
       (s.brands || []).forEach(b => {
         advRows += `<tr onclick="openSellerModal(${i})" style="background:var(--surface2);cursor:pointer;">
           <td></td>
-          <td style="padding-left:20px;font-size:12px;color:var(--text2);">└ ${_escHtml(b.name||b)}${b.cat?`<span style="color:var(--text3);margin-left:4px;">(${b.cat})</span>`:''}${_sellerBrandRevBadge(s, b.name||b)}${b.brandId ? `<span style="color:var(--text3);font-size:10px;margin-left:6px;font-family:var(--mono,monospace);">${b.brandId}</span>` : ''}</td>
+          <td style="padding-left:20px;font-size:12px;color:var(--text2);">└ ${_escHtml(b.name||b)}${b.cat?`<span style="color:var(--text3);margin-left:4px;">(${b.cat})</span>`:''}${_sellerBrandRevBadge(s, b.name||b)}</td>
           <td></td>
         </tr>`;
       });
@@ -9385,14 +9385,14 @@ function renderSellerList() {
     labList.forEach(({s, i}, rowNum) => {
       labRows += `<tr onclick="openSellerModal(${i})" style="cursor:pointer;">
         <td class="td-dim">${rowNum + 1}</td>
-        <td style="font-weight:600;">${_escHtml(s.company)}${_sellerRevBadge(s)}${_sellerIdBadge(s)}</td>
+        <td style="font-weight:600;">${_escHtml(s.company)}${_sellerRevBadge(s)}</td>
         <td class="td-r">${s.agrate ? s.agrate + '%' : nd}</td>
         <td class="td-dim td-r">${s.brands.length ? s.brands.length + '개' : nd}</td>
       </tr>`;
       (s.brands || []).forEach(b => {
         labRows += `<tr onclick="openSellerModal(${i})" style="background:var(--surface2);cursor:pointer;">
           <td></td>
-          <td style="padding-left:20px;font-size:12px;color:var(--text2);">└ ${_escHtml(b.name||b)}${b.cat?`<span style="color:var(--text3);margin-left:4px;">(${b.cat})</span>`:''}${_sellerBrandRevBadge(s, b.name||b)}${b.brandId ? `<span style="color:var(--text3);font-size:10px;margin-left:6px;font-family:var(--mono,monospace);">${b.brandId}</span>` : ''}</td>
+          <td style="padding-left:20px;font-size:12px;color:var(--text2);">└ ${_escHtml(b.name||b)}${b.cat?`<span style="color:var(--text3);margin-left:4px;">(${b.cat})</span>`:''}${_sellerBrandRevBadge(s, b.name||b)}</td>
           <td></td><td></td>
         </tr>`;
       });
@@ -9408,14 +9408,14 @@ function renderSellerList() {
     agencyList.forEach(({s, i}, rowNum) => {
       agencyRows += `<tr onclick="openSellerModal(${i})" style="cursor:pointer;">
         <td class="td-dim">${rowNum + 1}</td>
-        <td style="font-weight:600;">${_escHtml(s.company)}${_sellerRevBadge(s)}${_sellerIdBadge(s)}</td>
+        <td style="font-weight:600;">${_escHtml(s.company)}${_sellerRevBadge(s)}</td>
         <td class="td-r">${s.agrate ? s.agrate + '%' : nd}</td>
         <td class="td-dim td-r">${s.brands.length ? s.brands.length + '개' : nd}</td>
       </tr>`;
       (s.brands || []).forEach(b => {
         agencyRows += `<tr onclick="openSellerModal(${i})" style="background:var(--surface2);cursor:pointer;">
           <td></td>
-          <td style="padding-left:20px;font-size:12px;color:var(--text2);">└ ${_escHtml(b.name||b)}${b.cat?`<span style="color:var(--text3);margin-left:4px;">(${b.cat})</span>`:''}${_sellerBrandRevBadge(s, b.name||b)}${b.brandId ? `<span style="color:var(--text3);font-size:10px;margin-left:6px;font-family:var(--mono,monospace);">${b.brandId}</span>` : ''}</td>
+          <td style="padding-left:20px;font-size:12px;color:var(--text2);">└ ${_escHtml(b.name||b)}${b.cat?`<span style="color:var(--text3);margin-left:4px;">(${b.cat})</span>`:''}${_sellerBrandRevBadge(s, b.name||b)}</td>
           <td></td><td></td>
         </tr>`;
       });
@@ -9470,18 +9470,13 @@ function openSellerModal(idx, defaultType) {
   sellerEditIdx = idx ?? null;
   const d = {type: defaultType || '광고주', company:'', agrate:0, brands:[]};
   const s = idx != null ? SELLER_DATA[idx] : d;
-  sellerBrands = (s.brands || []).map(b => ({ name: b.name || b, cat: b.cat || '', contractYm: b.contractYm || '', brandId: b.brandId || null, _origName: b.name || b }));
+  sellerBrands = (s.brands || []).map(b => ({ name: b.name || b, cat: b.cat || '', contractYm: b.contractYm || '', brandId: b.brandId || null, taxName: b.taxName || '', taxEmail: b.taxEmail || '', _origName: b.name || b }));
   sellerRevBonbu = (s.revBonbu || []).map(x => ({ brand: x.brand || '', ym: x.ym || '', bonbu: x.bonbu || '' }));
   document.getElementById('sel-title').textContent = idx != null ? '매출처 수정' : '매출처 등록';
   document.getElementById('sel-del-btn').style.display = idx != null ? '' : 'none';
   document.getElementById('sel-type').value    = s.type || defaultType || '광고주';
   document.getElementById('sel-company').value = s.company || '';
   document.getElementById('sel-agrate').value  = s.agrate || '';
-  document.getElementById('sel-taxName').value  = s.taxContactName  || '';
-  document.getElementById('sel-taxEmail').value = s.taxContactEmail || '';
-  document.getElementById('sel-inactive').checked = !!s.inactive;
-  const _idEl = document.getElementById('sel-id-label');
-  if (_idEl) _idEl.textContent = s.sellerId ? s.sellerId : (idx != null ? 'ID 발급 전' : '저장하면 ID 발급');
   document.getElementById('sel-brand-input').value = '';
   document.getElementById('sel-brand-ym').value = '';
   selTypeChange();
@@ -9515,7 +9510,7 @@ function renderSellerBrands() {
   const el = document.getElementById('sel-brand-list');
   if (!el) return;
   if (!sellerBrands.length) {
-    el.innerHTML = '<tr><td colspan="4" style="color:var(--text3);font-size:12px;padding:8px 4px;">추가된 브랜드 없음</td></tr>';
+    el.innerHTML = '<tr><td colspan="5" style="color:var(--text3);font-size:12px;padding:8px 4px;">추가된 브랜드 없음</td></tr>';
     return;
   }
   el.innerHTML = sellerBrands.map((b, i) => {
@@ -9533,6 +9528,14 @@ function renderSellerBrands() {
       <td style="padding:2px;">
         <input type="month" max="9999-12" class="form-input" value="${_escHtml(b.contractYm || '')}" onchange="_sellerBrandYmChange(${i}, this.value)"
           style="border:none;background:transparent;padding:5px 2px;width:100%;font-size:12px;">
+      </td>
+      <td style="padding:2px;">
+        <div style="display:flex;gap:4px;">
+          <input type="text" class="form-input" value="${_escHtml(b.taxName || '')}" placeholder="이름" oninput="if(sellerBrands[${i}])sellerBrands[${i}].taxName=this.value"
+            style="padding:4px 6px;width:70px;font-size:12px;">
+          <input type="email" class="form-input" value="${_escHtml(b.taxEmail || '')}" placeholder="email@domain.com" oninput="if(sellerBrands[${i}])sellerBrands[${i}].taxEmail=this.value"
+            style="padding:4px 6px;flex:1;min-width:120px;font-size:12px;">
+        </div>
       </td>
       <td style="padding:5px 4px;text-align:center;white-space:nowrap;">
         <span style="cursor:pointer;color:var(--text2);font-size:14px;" title="삭제" onclick="removeSellerBrand(${i})">×</span>
@@ -9598,11 +9601,6 @@ function _revPill(bonbu, title) {
   return ` <span style="display:inline-block;font-size:10px;font-weight:700;padding:1px 7px;border-radius:10px;background:var(--accent-light);color:var(--accent);vertical-align:middle;" title="${_escHtml(title || '매출귀속본부')}">💰${_escHtml(bonbu)}</span>`;
 }
 // 회사명 옆 뱃지 — '매출처 전체(브랜드 빈값)' 규칙만 표시(브랜드별 규칙은 브랜드 줄에 따로 표시).
-// 매출처 ID·사용 안 함 표시(2026-12-01)
-function _sellerIdBadge(s) {
-  return (s.sellerId ? `<span style="color:var(--text3);font-size:10px;font-weight:400;margin-left:6px;font-family:var(--mono,monospace);">${s.sellerId}</span>` : '')
-    + (s.inactive ? `<span style="font-size:10px;font-weight:600;color:var(--text3);background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:1px 6px;margin-left:6px;">사용 안 함</span>` : '');
-}
 function _sellerRevBadge(s) {
   const wide = (s && Array.isArray(s.revBonbu)) ? s.revBonbu.filter(x => x && x.ym && x.bonbu && !x.brand) : [];
   if (!wide.length) return '';
@@ -9684,15 +9682,15 @@ async function saveSeller() {
   const agrate  = +document.getElementById('sel-agrate').value || 0;
   const brandRenames = sellerBrands.filter(b => b._origName && b._origName !== b.name).map(b => ({ old: b._origName, new: b.name }));
   const revBonbu = sellerRevBonbu.filter(x => x.ym && x.bonbu).sort((a, b) => (a.brand || '').localeCompare(b.brand || '', 'ko') || a.ym.localeCompare(b.ym)).map(x => ({ brand: x.brand || '', ym: x.ym, bonbu: x.bonbu }));
-  const taxContactName  = (document.getElementById('sel-taxName')?.value  || '').trim();
-  const taxContactEmail = (document.getElementById('sel-taxEmail')?.value || '').trim();
-  if (taxContactEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(taxContactEmail)) { toast('⚠ 세금계산서 담당자 이메일 형식을 확인해주세요', 'warn'); return; }
+  const _badMail = sellerBrands.find(b => (b.taxEmail || '').trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(b.taxEmail.trim()));
+  if (_badMail) { toast(`⚠ '${_badMail.name}' 세금계산서 담당자 이메일 형식을 확인해주세요`, 'warn'); return; }
   const oldObj = sellerEditIdx != null ? Object.assign({}, SELLER_DATA[sellerEditIdx]) : null;
   // 폼에 없는 기존 칸(startDate 등)은 그대로 보존 — 예전엔 폼 값만으로 새로 만들어 저장해서 사라졌음(2026-12-01)
-  const obj = Object.assign({}, oldObj || {}, { type, company, agrate, brands: sellerBrands.map(b => ({ name: b.name, cat: b.cat, contractYm: b.contractYm || null })), revBonbu, taxContactName, taxContactEmail,
-    inactive: !!document.getElementById('sel-inactive')?.checked });
-  // 브랜드 ID 유지(이름을 바꿔도 같은 brandId) — 새 브랜드는 _fbSaveSeller가 발급
-  obj.brands = sellerBrands.map(b => Object.assign({ name: b.name, cat: b.cat, contractYm: b.contractYm || null }, b.brandId ? { brandId: b.brandId } : {}));
+  const obj = Object.assign({}, oldObj || {}, { type, company, agrate, brands: sellerBrands.map(b => ({ name: b.name, cat: b.cat, contractYm: b.contractYm || null })), revBonbu });
+  // 브랜드 ID 유지(이름을 바꿔도 같은 brandId, 새 브랜드는 _fbSaveSeller가 발급) + 브랜드별 세금계산서 담당자(2026-12-01)
+  obj.brands = sellerBrands.map(b => Object.assign({ name: b.name, cat: b.cat, contractYm: b.contractYm || null,
+    taxName: (b.taxName || '').trim(), taxEmail: (b.taxEmail || '').trim() }, b.brandId ? { brandId: b.brandId } : {}));
+  delete obj.taxContactName; delete obj.taxContactEmail; delete obj.inactive;
   const oldCompany = oldObj?.company || null;
   if (sellerEditIdx != null) SELLER_DATA[sellerEditIdx] = obj;
   else SELLER_DATA.push(obj);
@@ -12412,21 +12410,28 @@ function _taxMonthEndStr(year, month1) {
   const d = new Date(year, month1, 0);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
-// 매출처 관리의 세금계산서 담당자 → 세금계산서 요청 '담당자 이름/이메일' 기본값('이름, email', 2026-12-01)
-function _sellerTaxContact(company) {
+// 매출처 관리의 브랜드별 세금계산서 담당자 → 세금계산서 요청 '담당자 이름/이메일' 기본값('이름, email', 2026-12-01)
+// brandNames 생략 = 매출처의 모든 브랜드. 대상 브랜드들의 담당자가 전부 같을 때만 그 값, 다르거나 비어 있으면 ''.
+function _brandTaxStr(b) { return b ? [(b.taxName || '').trim(), (b.taxEmail || '').trim()].filter(Boolean).join(', ') : ''; }
+function _sellerTaxContact(company, brandNames) {
   const s = SELLER_DATA.find(x => x.company === company);
   if (!s) return '';
-  return [(s.taxContactName || '').trim(), (s.taxContactEmail || '').trim()].filter(Boolean).join(', ');
+  const all = (s.brands || []).filter(b => b && typeof b === 'object');
+  const pick = brandNames && brandNames.length ? brandNames.map(n => all.find(b => b.name === n)) : all;
+  const vals = new Set(pick.map(_brandTaxStr));
+  return vals.size === 1 ? [...vals][0] : '';
 }
 // 비어 있는 담당자 칸만 채움 — 손으로 넣은 값은 건드리지 않음
-function _taxFillEmptyEmails(root, selector, company) {
-  const v = _sellerTaxContact(company);
+function _taxFillEmptyEmails(root, selector, company, brandNames) {
+  const v = _sellerTaxContact(company, brandNames);
   if (!v || !root) return;
   root.querySelectorAll(selector).forEach(i => { if (!i.value.trim()) i.value = v; });
 }
-function _taxRegCompanyChange() {
+let _taxRegBrands = null; // 수동 등록 창에서 캠페인으로 채웠으면 그 브랜드 — 담당자 기본값을 브랜드 기준으로
+function _taxRegCompanyChange(brandNames) {
   if ((document.getElementById('tax-r-taxType')?.value || 'adv') !== 'adv') return;
-  _taxFillEmptyEmails(document.getElementById('tax-r-rows'), '.tax-r-row-email', (document.getElementById('tax-r-company')?.value || '').trim());
+  if (brandNames !== undefined) _taxRegBrands = brandNames;
+  _taxFillEmptyEmails(document.getElementById('tax-r-rows'), '.tax-r-row-email', (document.getElementById('tax-r-company')?.value || '').trim(), _taxRegBrands);
 }
 function _taxContentAuto(c) {
   const m = c.date ? parseInt(c.date.slice(5,7)) + '월' : '';
@@ -13244,7 +13249,7 @@ function taxRegCampSelect(cid) {
     const bizNameEl = document.getElementById('tax-r-bizName');
     if (companyEl && !companyEl.value) companyEl.value = company;
     if (bizNameEl && !bizNameEl.value) bizNameEl.value = bizName;
-    if (taxType === 'adv') _taxRegCompanyChange();
+    if (taxType === 'adv') _taxRegCompanyChange(c.content ? [c.content] : null);
     const mgr = document.getElementById('tax-r-manager');
     if (mgr && !mgr.value && c.ops) mgr.value = c.ops;
     const firstRow = document.querySelector('#tax-r-rows .tax-r-row');
@@ -13422,7 +13427,7 @@ function taxManualAddRow(rowData) {
     </td>
     <td style="padding:4px 4px;"><input type="text" class="form-input tax-r-row-content" placeholder="품목" value="${_escHtml(rowData?.content || '')}" style="font-size:12px;padding:3px 6px;width:100%;"></td>
     <td style="padding:4px 4px;"><input type="number" class="form-input tax-r-row-supply" value="${rowData?.supplyAmt || ''}"${rowData?.supplyAmt ? ' data-manual="1"' : ''} oninput="_taxRegSupplyInput(this)" style="font-size:12px;padding:3px 6px;text-align:right;width:100%;"></td>
-    <td style="padding:4px 4px;"><input type="text" class="form-input tax-r-row-email" placeholder="이름, email@domain.com" value="${_escHtml(rowData ? (rowData.contactEmail || '') : ((document.getElementById('tax-r-taxType')?.value || 'adv') === 'adv' ? _sellerTaxContact((document.getElementById('tax-r-company')?.value || '').trim()) : ''))}" style="font-size:12px;padding:3px 6px;width:100%;min-width:160px;"></td>
+    <td style="padding:4px 4px;"><input type="text" class="form-input tax-r-row-email" placeholder="이름, email@domain.com" value="${_escHtml(rowData ? (rowData.contactEmail || '') : ((document.getElementById('tax-r-taxType')?.value || 'adv') === 'adv' ? _sellerTaxContact((document.getElementById('tax-r-company')?.value || '').trim(), _taxRegBrands) : ''))}" style="font-size:12px;padding:3px 6px;width:100%;min-width:160px;"></td>
     <td style="padding:4px 4px;"><input type="text" class="form-input tax-r-row-memo" placeholder="메모" value="${_escHtml(rowData?.memo || '')}" style="font-size:12px;padding:3px 6px;width:100%;"></td>
     <td style="padding:4px 2px;text-align:center;"><button class="btn btn-ghost btn-sm" style="color:var(--red);border:none;font-size:14px;padding:2px 6px;line-height:1;" onclick="taxManualRemoveRow(this)">×</button></td>`;
   tbody.appendChild(tr);
@@ -13852,7 +13857,8 @@ function taxGenNext() {
         </tr>`;
       }).join('');
 
-      cards.push(`<div class="tax-gen-group-card" data-gi="${gi}" data-company="${_escHtml(company)}" data-taxtype="${taxType}" style="border:1px solid var(--border);border-radius:var(--radius);margin-bottom:12px;overflow:hidden;">
+      const _genMail = taxType === 'adv' ? _sellerTaxContact(company, [...new Set(campaigns.map(c => c.content).filter(Boolean))]) : '';
+      cards.push(`<div class="tax-gen-group-card" data-gi="${gi}" data-company="${_escHtml(company)}" data-taxtype="${taxType}" data-taxmail="${_escHtml(_genMail)}" style="border:1px solid var(--border);border-radius:var(--radius);margin-bottom:12px;overflow:hidden;">
         <div style="background:var(--surface2);padding:10px 14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
           <span style="display:flex;align-items:center;gap:5px;font-size:12px;color:var(--text3);">업체명 <input type="text" class="form-input tax-gen-company" style="font-size:13px;font-weight:700;padding:3px 6px;width:140px;" value="${_escHtml(company)}"></span>
           <span style="display:flex;align-items:center;gap:5px;font-size:12px;color:var(--text3);">법인 상호명(매입처명) <input type="text" class="form-input tax-gen-bizname" style="font-size:12px;padding:3px 6px;width:140px;" value="${_escHtml(bizName)}"></span>
@@ -13892,7 +13898,7 @@ function taxGenNext() {
                 <td style="padding:4px 4px;"><div style="display:flex;gap:3px;"><select class="form-sel tax-gen-m-year" style="width:68px;font-size:12px;padding:3px 4px;">${_yearOpts}</select><select class="form-sel tax-gen-m-mon" style="width:54px;font-size:12px;padding:3px 4px;">${_monOpts}</select></div></td>
                 <td style="padding:4px 4px;"><input type="text" class="form-input tax-gen-m-content" placeholder="품목" style="font-size:12px;padding:3px 6px;width:100%;"></td>
                 <td class="td-r tax-gen-supply-cell" style="font-size:12px;padding:5px 4px;cursor:pointer;text-decoration:underline dotted;" title="클릭하여 수정" onclick="taxGenEditManualSupply(this,${gi})">${supplyTotal ? supplyTotal.toLocaleString() : '—'}</td>
-                <td style="padding:4px 4px;"><input type="text" class="form-input tax-gen-m-email" placeholder="이름, email@domain.com" value="${taxType === 'adv' ? _escHtml(_sellerTaxContact(company)) : ''}" style="font-size:12px;padding:3px 6px;width:100%;"></td>
+                <td style="padding:4px 4px;"><input type="text" class="form-input tax-gen-m-email" placeholder="이름, email@domain.com" value="${_escHtml(_genMail)}" style="font-size:12px;padding:3px 6px;width:100%;"></td>
                 <td style="padding:4px 4px;"><input type="text" class="form-input tax-gen-m-memo" placeholder="메모" style="font-size:12px;padding:3px 6px;width:100%;"></td>
                 <td style="padding:4px 2px;text-align:center;"><button class="btn btn-ghost btn-sm" style="color:var(--red);border:none;font-size:14px;padding:2px 6px;line-height:1;" onclick="taxGenManualRemoveRow(this,${gi})">×</button></td>
               </tr>
@@ -13985,7 +13991,7 @@ function taxGenManualAddRow(gi, repYear, repMon) {
   tr.className = 'tax-gen-manual-row';
   tr.dataset.supply = '0';
   const _gCard = tbody.closest('.tax-gen-group-card');
-  const _gMail = _gCard && _gCard.dataset.taxtype === 'adv' ? _escHtml(_sellerTaxContact(_gCard.querySelector('.tax-gen-company')?.value.trim() || _gCard.dataset.company || '')) : '';
+  const _gMail = _gCard && _gCard.dataset.taxtype === 'adv' ? _escHtml(_gCard.dataset.taxmail || '') : '';
   tr.innerHTML = `
     <td style="padding:4px 4px;"><div style="display:flex;gap:3px;"><select class="form-sel tax-gen-m-year" style="width:68px;font-size:12px;padding:3px 4px;">${yearOpts}</select><select class="form-sel tax-gen-m-mon" style="width:54px;font-size:12px;padding:3px 4px;">${monOpts}</select></div></td>
     <td style="padding:4px 4px;"><input type="text" class="form-input tax-gen-m-content" placeholder="품목" style="font-size:12px;padding:3px 6px;width:100%;"></td>
@@ -15236,24 +15242,38 @@ async function _allocIds(kind, n) {
   const pre = kind === 'seller' ? 'S-' : 'B-';
   return Array.from({ length: n }, (_, i) => pre + String(start + i).padStart(4, '0'));
 }
+// ID 장부(settings/sellerIdRegistry): { map: { 업체명: { sellerId, brands: { 브랜드명: brandId } } } }
+// 매출처 문서와 따로 둔 사본 — 옛 코드 화면이 매출처를 저장하며 ID 칸을 지워도, 다음 저장 때 여기서 원래 번호로 되살린다.
+const _SELLER_REG = () => window._db.collection('settings').doc('sellerIdRegistry');
 async function _ensureSellerIds(s, key) {
   const brands = (s.brands || []).map(b => (typeof b === 'string' ? { name: b, cat: '' } : b));
   s.brands = brands;
-  const needBrands = brands.filter(b => !b.brandId);
-  if (s.sellerId && !needBrands.length) return;
-  // 화면에 ID가 없더라도 서버 문서엔 있을 수 있음(옛 화면이 저장하며 지웠거나 캐시가 늦은 경우) — 먼저 이름으로 되살린다
-  try {
-    const cur = await window._db.collection('sellers').doc(key).get({ source: 'server' });
-    if (cur.exists) {
-      const d = cur.data();
-      if (!s.sellerId && d.sellerId) s.sellerId = d.sellerId;
-      const byName = new Map((d.brands || []).filter(b => b && b.brandId).map(b => [b.name, b.brandId]));
-      needBrands.forEach(b => { if (byName.has(b.name)) b.brandId = byName.get(b.name); });
+  const missing = () => !s.sellerId || brands.some(b => !b.brandId);
+  if (missing()) {
+    // ① 서버 문서(캐시가 늦은 경우) ② ID 장부 순서로 이름으로 되살린다
+    const restore = (sid, brandMap) => {
+      if (!s.sellerId && sid) s.sellerId = sid;
+      brands.forEach(b => { if (!b.brandId && brandMap && brandMap[b.name]) b.brandId = brandMap[b.name]; });
+    };
+    try {
+      const cur = await window._db.collection('sellers').doc(key).get({ source: 'server' });
+      if (cur.exists) { const d = cur.data(); restore(d.sellerId, Object.fromEntries((d.brands || []).filter(b => b && b.brandId).map(b => [b.name, b.brandId]))); }
+    } catch (e) { /* 서버 확인 실패 — 장부로 */ }
+    if (missing()) {
+      try {
+        const reg = await _SELLER_REG().get({ source: 'server' });
+        const ent = reg.exists ? (reg.data().map || {})[s.company] : null;
+        if (ent) restore(ent.sellerId, ent.brands);
+      } catch (e) { /* 장부 확인 실패 — 새로 발급 */ }
     }
-  } catch (e) { /* 서버 확인 실패 — 아래에서 새로 발급 */ }
+  }
   if (!s.sellerId) s.sellerId = (await _allocIds('seller', 1))[0];
   const still = brands.filter(b => !b.brandId);
   if (still.length) { const ids = await _allocIds('brand', still.length); still.forEach((b, i) => { b.brandId = ids[i]; }); }
+  // 장부에 지금 값 기록(merge — 다른 매출처·옛 브랜드명 항목은 그대로 남음)
+  try {
+    await _SELLER_REG().set({ map: { [s.company]: { sellerId: s.sellerId, brands: Object.fromEntries(brands.map(b => [b.name, b.brandId])) } } }, { merge: true });
+  } catch (e) { console.error('[FB] 매출처 ID 장부 기록 실패:', e); }
 }
 async function _fbSaveSeller(s) {
   if (!window._db) return;
