@@ -11282,6 +11282,7 @@ function renderSettlement() {
 
 /** 퍼미션콜 뷰 */
 function renderStlPermCall(container) {
+  const fQ       = (document.getElementById('stl-fQ')?.value || '').trim().toLowerCase();
   const cat      = document.getElementById('stl-fCat')?.value   || '';
   const ops      = document.getElementById('stl-fOps')?.value   || '';
   const media    = document.getElementById('stl-fMedia')?.value || '';
@@ -11303,6 +11304,7 @@ function renderStlPermCall(container) {
     }
     if (selYear  && !c.date.startsWith(selYear))    return false;
     if (selMonth && c.date.slice(5,7) !== selMonth) return false;
+    if (fQ && !_stlQMatch(c, fQ)) return false; // 검색창(캠페인·매출처·매체사·매입처) — 예전엔 이 탭에서 무시됐음(2026-12-01)
     return true;
   }).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
 
@@ -11372,6 +11374,7 @@ function renderStlPermCall(container) {
 
 // CPS 뷰
 function renderStlCpsView(container) {
+  const fQ      = (document.getElementById('stl-fQ')?.value || '').trim().toLowerCase();
   const cat     = document.getElementById('stl-fCat')?.value   || '';
   const ops     = document.getElementById('stl-fOps')?.value   || '';
   const adv     = document.getElementById('stl-fAdv')?.value   || '';
@@ -11394,6 +11397,7 @@ function renderStlCpsView(container) {
     const filterDate = c.stlMonth || (c.date || '').slice(0, 7);
     if (selYear  && !filterDate.startsWith(selYear))    return false;
     if (selMonth && filterDate.slice(5, 7) !== selMonth) return false;
+    if (fQ && !_stlQMatch(c, fQ)) return false; // 검색창 — 예전엔 CPS 탭에서 무시돼 검색이 안 먹었음(2026-12-01)
     return true;
   }).sort((a, b) => _cName(a).localeCompare(_cName(b), 'ko'));
 
