@@ -364,7 +364,11 @@ let _deployPending = null;  // 코드 변경 감지 후 아직 새로고침 못 
   try { console.log('[deploy] 직전 로드에서 파일 변경 감지로 새로고침됨', JSON.parse(raw)); } catch (e) {}
   // 갑자기 화면이 새로고침되면 사용자가 당황할 수 있어 — 원인을 사후에 짧게 알려준다.
   // #toast 요소는 이 스크립트보다 앞서 body에 있으니 바로 호출해도 안전하다(2026-09-17, 사용자 요청).
-  try { toast('서비스 업데이트 완료', 'ok'); } catch (e) {}
+  // 탭이 가려진 사이에 새로고침된 경우엔 안 보이는 동안 떴다 사라지므로, 탭이 다시 보일 때 띄운다(2026-12-01)
+  const show = () => { try { toast('서비스 업데이트 완료', 'ok', 4000); } catch (e) {} };
+  if (!document.hidden) { show(); return; }
+  const onVis = () => { if (document.hidden) return; document.removeEventListener('visibilitychange', onVis); show(); };
+  document.addEventListener('visibilitychange', onVis);
 })();
 // source: 이 체크를 부른 곳 — 'initRoute'(새로고침/탭 재방문), 'goScreen'(메뉴 이동 시 스로틀 체크)
 // 등을 로그에 같이 남겨서, goScreen 경로로 실제 새로고침이 도는지 콘솔로 구분해 확인할 수 있게
