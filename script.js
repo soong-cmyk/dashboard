@@ -9306,125 +9306,131 @@ function switchSellerTab(tab) {
   renderSellerList();
 }
 
-function renderSellerList() {
+// ── 매출처 목록 (2026-12-01 개편) ──
+// 브랜드는 항상 펼침, 카테고리는 브랜드 줄에만 캘린더 색(CATEGORIES) 칩, 세금계산서 담당자(브랜드별) 표시,
+// 매출귀속본부는 브랜드 줄에(브랜드 전용 지정 → 없으면 매출처 전체 지정 상속), 위쪽 카테고리 칩으로 거르기.
+let _sellerCatFilter = '';
+function sellerSetCat(cat) { _sellerCatFilter = (_sellerCatFilter === cat ? '' : cat); renderSellerList(); }
+function _sellerBrandObjs(s) { return (s.brands || []).map(b => (typeof b === 'string' ? { name: b, cat: '' } : b)); }
+// 브랜드 줄 매출귀속 배지 — 그 브랜드 전용 규칙 우선, 없으면 매출처 전체 규칙
+function _brandRevBadge(s, brandName) {
+  const all = (s && Array.isArray(s.revBonbu)) ? s.revBonbu.filter(x => x && x.ym && x.bonbu) : [];
+  if (!all.length) return '';
+  const own = all.filter(x => x.brand === brandName);
+  const use = own.length ? own : all.filter(x => !x.brand);
+  if (!use.length) return '';
+  const latest = use.slice().sort((a, b) => a.ym.localeCompare(b.ym))[use.length - 1];
+  return _revPill(latest.bonbu, own.length ? '매출귀속본부' : '매출귀속본부(매출처 전체 지정)');
+}
+function _sellerCatChip(cat) {
+  if (!cat) return `<span style="display:inline-block;min-width:44px;font-size:11px;color:var(--text3);">—</span>`;
+  return `<span style="display:inline-block;min-width:44px;text-align:center;font-size:11px;font-weight:600;color:#1f2430;background:${_categoryColor(cat)};padding:1px 8px;border-radius:10px;">${_escHtml(cat)}</span>`;
+}
+function _sellerTaxCell(b) {
+  const n = (b.taxName || '').trim(), e = (b.taxEmail || '').trim();
+  if (!n && !e) return `<span style="color:var(--text3);">미입력</span>`;
+  return `${n ? `<span style="color:var(--text1);">${_escHtml(n)}</span>` : ''}${n && e ? ' · ' : ''}${e ? `<span style="color:var(--text2);">${_escHtml(e)}</span>` : ''}`;
+}
+function _sellerTaxSummary(brands) {
+  if (!brands.length) return `<span style="color:var(--text3);">—</span>`;
+  const done = brands.filter(b => (b.taxName || '').trim() || (b.taxEmail || '').trim()).length;
+  if (done === brands.length) return `<span style="color:var(--green,#2f9e44);">입력 완료</span>`;
+  if (!done) return `<span style="color:var(--text3);">${brands.length > 1 ? brands.length + '개 모두 ' : ''}미입력</span>`;
+  return `<span style="color:var(--text2);">${brands.length}개 중 ${done} 입력</span>`;
+}
+// opts: { showType, showAgrate, q }
+function _sellerRowsHtml(list, opts) {
   const nd = '<span style="color:var(--text3)">—</span>';
-  const q  = (document.getElementById('sellerQ')?.value || '').trim().toLowerCase();
+  const hl = t => opts.q ? _plHighlight(t, opts.q) : _escHtml(t);
+  let html = '';
+  list.forEach(({ s, i, brands }, rowNum) => {
+    const allBrands = _sellerBrandObjs(s);
+    const typeBadge = s.type === '대행사' ? `<span class="badge b-테스트완료">대행사</span>`
+      : s.type === '랩사' ? `<span class="badge b-성과입력대기">랩사</span>` : `<span class="badge b-확정">광고주</span>`;
+    html += `<tr onclick="openSellerModal(${i})" style="cursor:pointer;">
+      <td class="td-dim">${rowNum + 1}</td>
+      ${opts.showType ? `<td>${typeBadge}</td>` : ''}
+      <td style="font-weight:700;">${hl(s.company)}</td>
+      <td style="font-size:12px;">${_sellerTaxSummary(allBrands)}</td>
+      ${opts.showAgrate ? `<td class="td-r">${(s.type === '대행사' || s.type === '랩사') && s.agrate ? s.agrate + '%' : nd}</td>` : ''}
+      <td class="td-dim td-r">${allBrands.length ? allBrands.length + '개' : nd}</td>
+    </tr>`;
+    brands.forEach((b, bi) => {
+      const last = bi === brands.length - 1;
+      html += `<tr onclick="openSellerModal(${i})" style="background:var(--surface2);cursor:pointer;${last ? '' : 'border-bottom-color:transparent;'}">
+        <td style="${last ? '' : 'border-bottom-color:transparent;'}"></td>
+        ${opts.showType ? `<td style="${last ? '' : 'border-bottom-color:transparent;'}"></td>` : ''}
+        <td style="font-size:12px;color:var(--text2);padding-left:16px;${last ? '' : 'border-bottom-color:transparent;'}"><span style="display:inline-flex;align-items:center;gap:8px;"><span style="color:var(--text3);">└</span>${_sellerCatChip(b.cat)}<span>${hl(b.name || '')}</span>${_brandRevBadge(s, b.name)}</span></td>
+        <td style="font-size:12px;${last ? '' : 'border-bottom-color:transparent;'}">${_sellerTaxCell(b)}</td>
+        ${opts.showAgrate ? `<td style="${last ? '' : 'border-bottom-color:transparent;'}"></td>` : ''}
+        <td style="${last ? '' : 'border-bottom-color:transparent;'}"></td>
+      </tr>`;
+    });
+  });
+  return html;
+}
+// 목록 범위(탭 또는 검색 결과) → 카테고리 필터 적용한 [{s,i,brands}]
+function _sellerFiltered(pairs) {
+  return pairs.map(({ s, i }) => {
+    const all = _sellerBrandObjs(s);
+    const brands = _sellerCatFilter ? all.filter(b => b.cat === _sellerCatFilter) : all;
+    return { s, i, brands };
+  }).filter(x => !_sellerCatFilter || x.brands.length);
+}
+function _sellerRenderChips(pairs) {
+  const el = document.getElementById('seller-cat-chips');
+  if (!el) return;
+  const brands = pairs.flatMap(({ s }) => _sellerBrandObjs(s));
+  const cnt = {}; brands.forEach(b => { if (b.cat) cnt[b.cat] = (cnt[b.cat] || 0) + 1; });
+  const chip = (cat, label, n, color) => {
+    const on = _sellerCatFilter === cat;
+    return `<button type="button" onclick="sellerSetCat('${cat}')" style="display:inline-flex;align-items:center;gap:6px;border:1px solid ${on ? 'var(--primary,#3b5bdb)' : 'var(--border)'};background:${on ? 'var(--primary-light,#e8edfd)' : 'var(--surface)'};color:${on ? 'var(--primary,#3b5bdb)' : 'var(--text2)'};border-radius:20px;padding:4px 11px;font-size:12px;font-weight:500;cursor:pointer;">${color ? `<i style="width:9px;height:9px;border-radius:50%;display:inline-block;background:${color};"></i>` : ''}${label} <small style="color:var(--text3);">${n}</small></button>`;
+  };
+  el.innerHTML = chip('', '전체', brands.length, null)
+    + CATEGORIES.filter(c => cnt[c.name]).sort((a, b) => cnt[b.name] - cnt[a.name]).map(c => chip(c.name, c.name, cnt[c.name], c.color)).join('');
+}
+function _sellerCountText(filtered) {
+  const brands = filtered.flatMap(x => x.brands);
+  const miss = brands.filter(b => !(b.taxName || '').trim() && !(b.taxEmail || '').trim()).length;
+  return `${filtered.length}개사 · 브랜드 ${brands.length}개 · 세금계산서 담당자 미입력 ${miss}개`;
+}
 
+function renderSellerList() {
+  const q  = (document.getElementById('sellerQ')?.value || '').trim().toLowerCase();
   const searchResult  = document.getElementById('seller-search-result');
   const tabWrap       = document.getElementById('seller-tab-wrap');
+  const all = SELLER_DATA.map((s, i) => ({ s, i }));
 
   if (q) {
     // ── 통합 검색 결과 ──
     if (searchResult) searchResult.style.display = '';
     if (tabWrap)      tabWrap.style.display = 'none';
-
-    const matched = SELLER_DATA.map((s, i) => ({s, i})).filter(({s}) => {
-      const matchCompany = _koMatch(s.company || '', q) >= 0;   // 초성·한영 오타(11/30)
-      const matchBrand   = (s.brands || []).some(b => _koMatch(b.name || b || '', q) >= 0);
-      return matchCompany || matchBrand;
-    });
+    const matched = all.filter(({ s }) => _koMatch(s.company || '', q) >= 0
+      || _sellerBrandObjs(s).some(b => _koMatch(b.name || '', q) >= 0));   // 초성·한영 오타(11/30)
     _usageNoteResult('seller', '검색창', matched.length, q);
-
-    let rows = '';
-    matched.forEach(({s, i}, rowNum) => {
-      const typeBadge = s.type === '대행사'
-        ? `<span class="badge b-테스트완료">대행사</span>`
-        : s.type === '랩사'
-        ? `<span class="badge b-성과입력대기">랩사</span>`
-        : `<span class="badge b-확정">광고주</span>`;
-      rows += `<tr onclick="openSellerModal(${i})" style="cursor:pointer;">
-        <td class="td-dim">${rowNum + 1}</td>
-        <td>${typeBadge}</td>
-        <td style="font-weight:600;">${_plHighlight(s.company, q)}${_sellerRevBadge(s)}</td>
-        <td class="td-r">${(s.type === '대행사' || s.type === '랩사') && s.agrate ? s.agrate + '%' : nd}</td>
-        <td class="td-dim td-r">${s.brands.length ? s.brands.length + '개' : nd}</td>
-      </tr>`;
-      (s.brands || []).forEach(b => {
-        rows += `<tr onclick="openSellerModal(${i})" style="background:var(--surface2);cursor:pointer;">
-          <td></td><td></td>
-          <td style="padding-left:20px;font-size:12px;color:var(--text2);">└ ${_plHighlight(b.name||b, q)}${b.cat?`<span style="color:var(--text3);margin-left:4px;">(${b.cat})</span>`:''}${_sellerBrandRevBadge(s, b.name||b)}</td>
-          <td></td><td></td>
-        </tr>`;
-      });
-    });
+    _sellerRenderChips(matched);
+    const filtered = _sellerFiltered(matched);
     const tbody = document.getElementById('seller-tbody-search');
-    if (tbody) tbody.innerHTML = rows || '<tr><td colspan="5" style="padding:32px;text-align:center;color:var(--text3);">검색 결과가 없습니다.</td></tr>';
+    if (tbody) tbody.innerHTML = _sellerRowsHtml(filtered, { showType: true, showAgrate: true, q }) || '<tr><td colspan="6" style="padding:32px;text-align:center;color:var(--text3);">검색 결과가 없습니다.</td></tr>';
     const cnt = document.getElementById('seller-search-count');
-    if (cnt) cnt.textContent = matched.length + '개사';
-
-  } else {
-    // ── 탭 뷰 ──
-    if (searchResult) searchResult.style.display = 'none';
-    if (tabWrap)      tabWrap.style.display = '';
-
-    // 광고주
-    const advList = SELLER_DATA.map((s, i) => ({s, i})).filter(({s}) => s.type === '광고주');
-    let advRows = '';
-    advList.forEach(({s, i}, rowNum) => {
-      advRows += `<tr onclick="openSellerModal(${i})" style="cursor:pointer;">
-        <td class="td-dim">${rowNum + 1}</td>
-        <td style="font-weight:600;">${_escHtml(s.company)}${_sellerRevBadge(s)}</td>
-        <td class="td-dim td-r">${s.brands.length ? s.brands.length + '개' : nd}</td>
-      </tr>`;
-      (s.brands || []).forEach(b => {
-        advRows += `<tr onclick="openSellerModal(${i})" style="background:var(--surface2);cursor:pointer;">
-          <td></td>
-          <td style="padding-left:20px;font-size:12px;color:var(--text2);">└ ${_escHtml(b.name||b)}${b.cat?`<span style="color:var(--text3);margin-left:4px;">(${b.cat})</span>`:''}${_sellerBrandRevBadge(s, b.name||b)}</td>
-          <td></td>
-        </tr>`;
-      });
-    });
-    const advTbody = document.getElementById('seller-tbody-adv');
-    if (advTbody) advTbody.innerHTML = advRows || '<tr><td colspan="3" style="padding:32px;text-align:center;color:var(--text3);">등록된 광고주가 없습니다.</td></tr>';
-    const advCnt = document.getElementById('seller-adv-count');
-    if (advCnt) advCnt.textContent = advList.length + '개사';
-
-    // 랩사
-    const labList = SELLER_DATA.map((s, i) => ({s, i})).filter(({s}) => s.type === '랩사');
-    let labRows = '';
-    labList.forEach(({s, i}, rowNum) => {
-      labRows += `<tr onclick="openSellerModal(${i})" style="cursor:pointer;">
-        <td class="td-dim">${rowNum + 1}</td>
-        <td style="font-weight:600;">${_escHtml(s.company)}${_sellerRevBadge(s)}</td>
-        <td class="td-r">${s.agrate ? s.agrate + '%' : nd}</td>
-        <td class="td-dim td-r">${s.brands.length ? s.brands.length + '개' : nd}</td>
-      </tr>`;
-      (s.brands || []).forEach(b => {
-        labRows += `<tr onclick="openSellerModal(${i})" style="background:var(--surface2);cursor:pointer;">
-          <td></td>
-          <td style="padding-left:20px;font-size:12px;color:var(--text2);">└ ${_escHtml(b.name||b)}${b.cat?`<span style="color:var(--text3);margin-left:4px;">(${b.cat})</span>`:''}${_sellerBrandRevBadge(s, b.name||b)}</td>
-          <td></td><td></td>
-        </tr>`;
-      });
-    });
-    const labTbody = document.getElementById('seller-tbody-lab');
-    if (labTbody) labTbody.innerHTML = labRows || '<tr><td colspan="4" style="padding:32px;text-align:center;color:var(--text3);">등록된 랩사가 없습니다.</td></tr>';
-    const labCnt = document.getElementById('seller-lab-count');
-    if (labCnt) labCnt.textContent = labList.length + '개사';
-
-    // 대행사
-    const agencyList = SELLER_DATA.map((s, i) => ({s, i})).filter(({s}) => s.type === '대행사');
-    let agencyRows = '';
-    agencyList.forEach(({s, i}, rowNum) => {
-      agencyRows += `<tr onclick="openSellerModal(${i})" style="cursor:pointer;">
-        <td class="td-dim">${rowNum + 1}</td>
-        <td style="font-weight:600;">${_escHtml(s.company)}${_sellerRevBadge(s)}</td>
-        <td class="td-r">${s.agrate ? s.agrate + '%' : nd}</td>
-        <td class="td-dim td-r">${s.brands.length ? s.brands.length + '개' : nd}</td>
-      </tr>`;
-      (s.brands || []).forEach(b => {
-        agencyRows += `<tr onclick="openSellerModal(${i})" style="background:var(--surface2);cursor:pointer;">
-          <td></td>
-          <td style="padding-left:20px;font-size:12px;color:var(--text2);">└ ${_escHtml(b.name||b)}${b.cat?`<span style="color:var(--text3);margin-left:4px;">(${b.cat})</span>`:''}${_sellerBrandRevBadge(s, b.name||b)}</td>
-          <td></td><td></td>
-        </tr>`;
-      });
-    });
-    const agencyTbody = document.getElementById('seller-tbody-agency');
-    if (agencyTbody) agencyTbody.innerHTML = agencyRows || '<tr><td colspan="4" style="padding:32px;text-align:center;color:var(--text3);">등록된 대행사가 없습니다.</td></tr>';
-    const agencyCnt = document.getElementById('seller-agency-count');
-    if (agencyCnt) agencyCnt.textContent = agencyList.length + '개사';
+    if (cnt) cnt.textContent = _sellerCountText(filtered);
+    return;
   }
+
+  // ── 탭 뷰 ──
+  if (searchResult) searchResult.style.display = 'none';
+  if (tabWrap)      tabWrap.style.display = '';
+  const tabType = { adv: '광고주', lab: '랩사', agency: '대행사' };
+  _sellerRenderChips(all.filter(({ s }) => s.type === tabType[_sellerTab || 'adv']));
+  [['adv', '광고주', false, '등록된 광고주가 없습니다.'], ['lab', '랩사', true, '등록된 랩사가 없습니다.'], ['agency', '대행사', true, '등록된 대행사가 없습니다.']]
+    .forEach(([key, type, showAgrate, emptyMsg]) => {
+      const filtered = _sellerFiltered(all.filter(({ s }) => s.type === type));
+      const tbody = document.getElementById('seller-tbody-' + key);
+      const cols = showAgrate ? 5 : 4;
+      if (tbody) tbody.innerHTML = _sellerRowsHtml(filtered, { showType: false, showAgrate }) || `<tr><td colspan="${cols}" style="padding:32px;text-align:center;color:var(--text3);">${_sellerCatFilter ? '이 카테고리 브랜드가 없습니다.' : emptyMsg}</td></tr>`;
+      const cnt = document.getElementById(`seller-${key}-count`);
+      if (cnt) cnt.textContent = _sellerCountText(filtered);
+    });
 }
 
 function searchSeller() { renderSellerList(); }
@@ -9601,22 +9607,6 @@ function _revPill(bonbu, title) {
   return ` <span style="display:inline-block;font-size:10px;font-weight:700;padding:1px 7px;border-radius:10px;background:var(--accent-light);color:var(--accent);vertical-align:middle;" title="${_escHtml(title || '매출귀속본부')}">💰${_escHtml(bonbu)}</span>`;
 }
 // 회사명 옆 뱃지 — '매출처 전체(브랜드 빈값)' 규칙만 표시(브랜드별 규칙은 브랜드 줄에 따로 표시).
-function _sellerRevBadge(s) {
-  const wide = (s && Array.isArray(s.revBonbu)) ? s.revBonbu.filter(x => x && x.ym && x.bonbu && !x.brand) : [];
-  if (!wide.length) return '';
-  const latest = wide.slice().sort((a, b) => a.ym.localeCompare(b.ym))[wide.length - 1];
-  return _revPill(latest.bonbu, '매출귀속본부(매출처 전체)');
-}
-// 브랜드 하위 줄 뱃지 — 그 브랜드 전용 규칙 우선, 없으면 매출처 전체 규칙(상속) 표시.
-function _sellerBrandRevBadge(s, brandName) {
-  const all = (s && Array.isArray(s.revBonbu)) ? s.revBonbu.filter(x => x && x.ym && x.bonbu) : [];
-  if (!all.length) return '';
-  const own = all.filter(x => x.brand === brandName);
-  if (!own.length) return ''; // 전체 규칙은 회사 줄에만 표시(중복 방지)
-  const latest = own.slice().sort((a, b) => a.ym.localeCompare(b.ym))[own.length - 1];
-  return _revPill(latest.bonbu, '매출귀속본부');
-}
-
 function addSellerBrand() {
   const inp = document.getElementById('sel-brand-input');
   const cat = document.getElementById('sel-brand-cat')?.value || '';
