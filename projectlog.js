@@ -9203,6 +9203,7 @@ const PL_XLSX_SCOPE_MAP = { '광고주': 'advertiser', '프로젝트': 'project'
 let _plXlsxRows = [];
 
 function _plXlsxDownloadTemplate() {
+  if (typeof XLSX === 'undefined') return _libLoad('xlsx').then(() => _plXlsxDownloadTemplate(), _libFail('xlsx'));
   const example = ['2026-08-01', '신지수', '프로젝트', '단비교육', '윙크', '', 'KT', '운영', '8월 소재 2종 전달, 방학 선물 문구 확정', '80', '', '', '', '', '', ''];
   const rows = [PL_XLSX_HEADERS, example];
   const ws = XLSX.utils.aoa_to_sheet(rows);
@@ -9294,8 +9295,9 @@ function _plXlsxFileSelect(input) {
   const file = input.files && input.files[0];
   if (!file) return;
   const reader = new FileReader();
-  reader.onload = (e) => {
+  reader.onload = async (e) => {
     try {
+      await _libLoad('xlsx');
       const wb = XLSX.read(e.target.result, { type: 'array', cellDates: true });
       const ws = wb.Sheets[wb.SheetNames[0]];
       const json = XLSX.utils.sheet_to_json(ws, { defval: '' });

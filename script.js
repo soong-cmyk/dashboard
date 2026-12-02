@@ -1189,7 +1189,7 @@ async function renderUsageMenuStats() {
       const snap = await window._db.collection('screenStatsDaily').get();
       snap.forEach(d => {
         const data = d.data();
-        Object.keys(data).forEach(screen => _bump(screen, data[screen]));
+        Object.keys(data).forEach(screen => { if (screen !== '_pageload') _bump(screen, data[screen]); });
       });
     } else {
       // 사람별 일별 집계(하루 1문서)에서 그 사람 칸만 더한다 — 예전엔 그 사람의 전체 방문 원본을 다 받았음
@@ -1509,6 +1509,23 @@ async function _usageLogLoad(screen, loadMs) {
       [screen]: { totalLoadMs: inc(Math.round(loadMs)), loadSampleCount: inc(1) }
     }, { merge: true });
   } catch(e) { console.error('[사용현황] 로딩시간 저장 실패:', e); }
+}
+
+// 접속(새로고침)부터 첫 화면까지 단계별 시간 — screenStatsDaily/{날짜}._pageload에 합계로 쌓음(2026-12-02).
+// 단계(페이지 열기 시작부터 ms): files=HTML·JS 받고 실행 끝(DOMContentLoaded), auth=로그인 확인 끝, data=캠페인 첫 데이터 도착, shown=화면에 보임.
+// 화면별 표(_pageload 키)에는 안 나오게 읽는 쪽에서 거른다. 탭이 가려진 채 열린 경우는 브라우저가 느리게 돌려서 뺀다.
+async function _usageLogPageLoad(t) {
+  try {
+    if (!window._db || !currentUser || document.hidden) return;
+    const nav = performance.getEntriesByType?.('navigation')?.[0];
+    const files = nav ? nav.domContentLoadedEventEnd : null;
+    console.info('[접속시간] 파일', Math.round(files), 'ms · 로그인', Math.round(t.auth), 'ms · 데이터', Math.round(t.data), 'ms · 화면', Math.round(t.shown), 'ms', t.cache ? '(캐시)' : '');
+    if (t.shown > 60000) return; // 이상치(절전 복귀 등)
+    const inc = firebase.firestore.FieldValue.increment, r = v => inc(Math.round(v || 0));
+    await window._db.collection('screenStatsDaily').doc(_usageDateStr(new Date())).set({
+      _pageload: { n: inc(1), files: r(files), auth: r(t.auth), data: r(t.data), shown: r(t.shown), cache: inc(t.cache ? 1 : 0), [_usageDevice()]: inc(1) }
+    }, { merge: true });
+  } catch (e) { console.error('[사용현황] 접속시간 저장 실패:', e); }
 }
 
 // 탭 비활성/활성 전환 시 체류시간 타이머 일시정지/재개 (자리비움이 체류시간에 안 잡히게)
@@ -1937,7 +1954,7 @@ async function renderUsageActionStats() {
       const tgt = inCur(d.id) ? visits : inPrev(d.id) ? prevVisits : null;
       if (!tgt) return;
       const data = d.data();
-      Object.keys(data).forEach(s => { tgt[s] = (tgt[s] || 0) + (data[s]?.visitCount || 0); });
+      Object.keys(data).forEach(s => { if (s !== '_pageload') tgt[s] = (tgt[s] || 0) + (data[s]?.visitCount || 0); });
     });
 
     const n = k => totals[k] || 0;
@@ -7468,8 +7485,39 @@ function _todayStr() {
   return `${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}`;
 }
 
+// ── 엑셀·PPT 라이브러리는 필요할 때 받기 (2026-12-02) ──
+// 예전엔 index.html 맨 위에서 SheetJS(0.95MB)·ExcelJS(0.95MB)를, 아래에서 PptxGenJS(0.48MB)를 매 접속 받아서
+// 둘을 다 받기 전엔 화면이 아예 안 그려졌다. 이제 엑셀/PPT 버튼을 처음 누를 때 한 번 받고, 그 탭에선 계속 재사용.
+const _LIB_SRC = {
+  xlsx:    { g: 'XLSX',      src: 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js',            label: '엑셀' },
+  exceljs: { g: 'ExcelJS',   src: 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js',               label: '엑셀' },
+  pptx:    { g: 'PptxGenJS', src: 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.min.js',      label: 'PPT' },
+};
+const _libPromises = {};
+function _libLoad(name) {
+  const L = _LIB_SRC[name];
+  if (typeof window[L.g] !== 'undefined') return Promise.resolve();
+  if (_libPromises[name]) return _libPromises[name];
+  if (typeof toast === 'function') toast(L.label + ' 도구를 불러오는 중…', 'ok');
+  _libPromises[name] = new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = L.src; s.crossOrigin = 'anonymous';
+    s.onload = () => (typeof window[L.g] !== 'undefined' ? resolve() : reject(new Error(name + ' 로드 후 전역 없음')));
+    s.onerror = () => { delete _libPromises[name]; s.remove(); reject(new Error(name + ' 라이브러리 받기 실패')); };
+    document.head.appendChild(s);
+  });
+  return _libPromises[name];
+}
+function _libFail(name) {
+  return (e) => {
+    console.error('[라이브러리] ' + name + ' 불러오기 실패:', e);
+    toast((_LIB_SRC[name]?.label || '') + ' 도구를 불러오지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요.', 'err');
+  };
+}
+window._libLoad = _libLoad; window._libFail = _libFail;
+
 function _xlsxDownload(rows, filename) {
-  if (typeof XLSX === 'undefined') { toast('엑셀 라이브러리 로드 실패. 인터넷 연결을 확인해주세요.', 'err'); return; }
+  if (typeof XLSX === 'undefined') return _libLoad('xlsx').then(() => _xlsxDownload(rows, filename), _libFail('xlsx'));
   const ws = XLSX.utils.aoa_to_sheet(rows);
   // 헤더 행 스타일 (굵게) - xlsx-lite에서 지원
   const wb = XLSX.utils.book_new();
@@ -7500,7 +7548,7 @@ const CAMP_XLSX_HEADERS_BASIC = [
   '실발송수량(비우면 성과입력대기)', '클릭수', 'DB등록수', '클릭률(%) 자동계산', 'DB등록률(%) 자동계산',
 ];
 function campXlsxDownloadTemplate() {
-  if (typeof XLSX === 'undefined') { toast('엑셀 라이브러리 로드 실패. 인터넷 연결을 확인해주세요.', 'err'); return; }
+  if (typeof XLSX === 'undefined') return _libLoad('xlsx').then(() => campXlsxDownloadTemplate(), _libFail('xlsx'));
   const example1 = [
     'LMS', '2026-01-15 11:00', '단비교육', '', '윙크', 'KT', '신학기 등록 프로모션', '신지수',
     50000, 500, 'Y', 'N',
@@ -7789,6 +7837,7 @@ function campXlsxFileSelect(input) {
   const reader = new FileReader();
   reader.onload = async (e) => {
     try {
+      await _libLoad('xlsx');
       const wb = XLSX.read(e.target.result, { type: 'array', cellDates: true });
       const ws = wb.Sheets['템플릿'] || wb.Sheets[wb.SheetNames[0]];
       // header:1 → 이름 매칭이 아니라 배열(행) 그대로 받는다(헤더 텍스트의 " *" 표시와 무관하게 안전).
@@ -8068,7 +8117,7 @@ function _getStlFilteredData() {
 
 /** 정산 엑셀 다운로드 */
 async function downloadSettlementExcel() {
-  if (typeof ExcelJS === 'undefined') { toast('ExcelJS 라이브러리 로드 실패. 인터넷 연결을 확인해주세요.', 'err'); return; }
+  try { await _libLoad('exceljs'); } catch (e) { _libFail('exceljs')(e); return; }
   const settled = _getStlFilteredData().slice().sort((a, b) => {
     const ca = (a.cat || '').localeCompare(b.cat || '', 'ko');
     if (ca !== 0) return ca;
@@ -8192,7 +8241,7 @@ async function downloadSettlementExcel() {
 
 /** 계산서 엑셀 — 매체사(매입처)별 시트 + 이미지 포함 (ExcelJS) */
 async function downloadInvoiceExcel() {
-  if (typeof ExcelJS === 'undefined') { toast('ExcelJS 라이브러리 로드 실패. 인터넷 연결을 확인해주세요.', 'err'); return; }
+  try { await _libLoad('exceljs'); } catch (e) { _libFail('exceljs')(e); return; }
   const settled = _getStlFilteredData();
   if (settled.length === 0) { toast('다운로드할 데이터가 없습니다.', 'err'); return; }
 
@@ -15161,6 +15210,12 @@ function _regBtnClick() {
 function _campApplySnapshot(snap) {
   _loadDone('campaigns'); // 첫 데이터(캐시든 서버든) 도착
   if (!_campGotData) { _campGotData = true; _regBtnSync(); }
+  const _plt = window._pageLoadT;
+  if (_plt && _plt.data == null) {
+    _plt.data = performance.now(); _plt.cache = !!snap.metadata?.fromCache;
+    // 이 함수가 DATA를 채우고 화면을 다시 그린 뒤, 두 프레임 지나 실제로 보였을 때를 '첫 화면'으로 본다
+    requestAnimationFrame(() => requestAnimationFrame(() => { _plt.shown = performance.now(); _usageLogPageLoad(_plt); }));
+  }
   _fbMarkSynced('campaigns', snap);
   if (_fbMetaOnly(snap)) return;
   snap.docChanges().forEach(ch => {
@@ -15946,6 +16001,8 @@ window._fbWhenDataStart = fn => { if (_fbDataStarted) fn(); else _fbDataQueue.pu
     location.reload();
     return;
   }
+  // 접속 시간 재기 — 저장된 로그인으로 바로 들어온 경우만(비밀번호 치는 시간이 섞이지 않게). _campApplySnapshot에서 마무리
+  if (!document.hidden) window._pageLoadT = { auth: performance.now() };
   _fbStartData();
 })();
 
@@ -17730,7 +17787,7 @@ function _applyPerfDbToggleStyle() {
 async function perfHistoryExcel() {
   const groups = _perfHistGroups || [];
   if (!groups.some(([, cs]) => cs.length)) { toast('내보낼 데이터가 없습니다.', 'warn'); return; }
-  if (typeof ExcelJS === 'undefined') { toast('엑셀 라이브러리 로드 실패. 인터넷 연결을 확인해주세요.', 'err'); return; }
+  try { await _libLoad('exceljs'); } catch (e) { _libFail('exceljs')(e); return; }
 
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet('광고주 히스토리');

@@ -471,7 +471,7 @@
 
   // ───────── PPT(PptxGenJS, 요소별 편집개체) ─────────
   function exportPPT() {
-    if (typeof PptxGenJS === 'undefined') { if (window.toast) toast('⚠ PPT 모듈을 불러오지 못했습니다', 'warn'); return; }
+    if (typeof PptxGenJS === 'undefined') { window._libLoad('pptx').then(exportPPT, window._libFail('pptx')); return; }
     if (window.toast) toast('⏳ PPT 생성 중…', 'ok');
     var land = CR.orient === 'land';
     var W = land ? 11.69 : 8.27, H = land ? 8.27 : 11.69, M = 0.45, FONT = '맑은 고딕';
