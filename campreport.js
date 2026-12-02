@@ -44,6 +44,14 @@
     // DA 소재 이미지 자동 프리필
     if (Array.isArray(c.daImage)) c.daImage.forEach(function (src) { if (src) CR.imgs.push({ type: '소재', src: src, w: 0, h: 0 }); });
     else if (c.daImage) CR.imgs.push({ type: '소재', src: c.daImage, w: 0, h: 0 });
+    // 이미지를 따로 보관하는 캠페인(2026-12-02~)은 받아서 채운 뒤 다시 그림
+    if (!CR.imgs.length && c.daImageCount > 0 && window._campImagesGet) {
+      window._campImagesGet(c).then(function (arr) {
+        if (CR.camp !== c) return;
+        arr.forEach(function (src) { if (src) CR.imgs.push({ type: '소재', src: src, w: 0, h: 0 }); });
+        if (arr.length) paginate();
+      }).catch(function () { if (window.toast) toast('⚠ 소재 이미지를 불러오지 못했습니다', 'warn'); });
+    }
 
     loadPrefs();
     buildData();

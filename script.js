@@ -3218,19 +3218,29 @@ function openDetail(idx, skipPush) {
     // 소재 이미지 (구버전 string · 신버전 array 호환)
     const daImgWrap = document.getElementById('dDaImgWrap');
     const daImgNone = document.getElementById('dDaImgNone');
-    const daImgs = Array.isArray(c.daImage) ? c.daImage : (c.daImage ? [c.daImage] : []);
-    if (daImgWrap) {
-      daImgWrap.innerHTML = '';
-      daImgs.forEach(b64 => {
-        const img = document.createElement('img');
-        img.src = b64;
-        img.style.cssText = 'max-width:300px;width:100%;height:auto;border-radius:6px;border:1px solid var(--border);cursor:zoom-in;';
-        img.title = '클릭하면 원본 크기로 열립니다';
-        img.onclick = () => openImgNewTab(b64);
-        daImgWrap.appendChild(img);
-      });
-    }
-    if (daImgNone) daImgNone.style.display = daImgs.length ? 'none' : '';
+    // 이미지는 따로 보관(campaignImages) — 열 때 받아서 그림(2026-12-02)
+    const _drawDaImgs = daImgs => {
+      if (daImgWrap) {
+        daImgWrap.innerHTML = '';
+        daImgs.forEach(b64 => {
+          const img = document.createElement('img');
+          img.src = b64;
+          img.style.cssText = 'max-width:300px;width:100%;height:auto;border-radius:6px;border:1px solid var(--border);cursor:zoom-in;';
+          img.title = '클릭하면 원본 크기로 열립니다';
+          img.onclick = () => openImgNewTab(b64);
+          daImgWrap.appendChild(img);
+        });
+      }
+      if (daImgNone) daImgNone.style.display = daImgs.length ? 'none' : '';
+    };
+    const _localImgs = _campImgArr(c.daImage);
+    if (!_localImgs.length && c.daImageCount > 0) {
+      if (daImgWrap) daImgWrap.innerHTML = _LOADING_HTML;
+      if (daImgNone) daImgNone.style.display = 'none';
+      const _forId = c.id;
+      _campImagesGet(c).then(imgs => { if (currentDetailId === _forId) _drawDaImgs(imgs); })
+        .catch(() => { if (currentDetailId === _forId && daImgWrap) daImgWrap.innerHTML = '<span style="color:var(--red);font-size:12px;">이미지를 불러오지 못했어요. 새로고침 후 다시 열어 주세요.</span>'; });
+    } else _drawDaImgs(_localImgs);
     // 특기사항/일지는 상세화면 맨 아래 전체폭 #dLogFull 로 통합(모든 상품 공통) — DA 카드엔 더 이상 표시 안 함
   }
 
@@ -4493,6 +4503,7 @@ function autoSellerEdit() { _autoSellerAgrate('e'); }
 
 let _daImagesBase64     = [];  // 등록폼
 let _daEditImagesBase64 = [];  // 수정폼
+let _daEditImgsReady = true, _daEditFor = null; // 수정폼: 따로 보관된 기존 이미지를 다 받았나 / 어느 캠페인 것인가
 
 // ── 공통: 이미지 리사이즈 후 콜백 ──
 function _daResizeAndAdd(file, arr, renderFn) {
@@ -5603,8 +5614,17 @@ function openEdit() {
     if (eDaPrfEl) { if (c.profitFixed != null) { eDaPrfEl.value = c.profitFixed; eDaPrfEl.dataset.manual = '1'; } else { eDaPrfEl.value = ''; delete eDaPrfEl.dataset.manual; } }
     calcDAEdit();
     // 구버전(string) · 신버전(array) 모두 호환
-    _daEditImagesBase64 = Array.isArray(c.daImage) ? [...c.daImage] : (c.daImage ? [c.daImage] : []);
+    // 이미지는 따로 보관 — 받기 전에 저장하면 기존 이미지를 건드리지 않도록 _daEditImgsReady로 구분(2026-12-02)
+    _daEditImagesBase64 = [];
+    _daEditImgsReady = false;
+    const _eForId = c.id; _daEditFor = c.id;
     _daRenderGrid('e_da_preview_grid', _daEditImagesBase64);
+    _campImagesGet(c).then(imgs => {
+      if (_daEditFor !== _eForId) return;
+      _daEditImagesBase64 = [...imgs, ..._daEditImagesBase64]; // 받는 사이 새로 추가한 이미지는 뒤에 유지
+      _daEditImgsReady = true;
+      _daRenderGrid('e_da_preview_grid', _daEditImagesBase64);
+    }).catch(() => { if (_daEditFor === _eForId) toast('소재 이미지를 불러오지 못했어요. 이대로 저장하면 기존 이미지는 그대로 둡니다.', 'warn', 5000); });
   }
   if (isEditPC) {
     const dateParts = (c.date || '').split('-');
@@ -5808,10 +5828,12 @@ function submitEdit() {
   const c = DATA[currentDetailIdx];
   const _origCamp = { ...c }; // 정산값 경고에서 취소하면 되돌릴 원본
   // 변경 전 스냅샷 (이력용) — id/regDate/regUser 등 등록 메타데이터를 제외한 모든 필드 추적
-  const _histSkip = new Set(['id','regDate','regUser']);
+  const _histSkip = new Set(['id','regDate','regUser','daImageCount']);
   const _histVal = (v) => Array.isArray(v) ? (v.length ? `이미지 ${v.length}장` : '') : String(v ?? '');
   const snap = {};
   Object.keys(c).forEach(k => { if (!_histSkip.has(k)) snap[k] = _histVal(c[k]); });
+  // 이미지를 따로 보관하는 캠페인은 문서에 daImage가 없으니 개수로 '수정 전'을 잡음(안 바꿨는데 이력에 남지 않게)
+  if (!snap.daImage && c.daImageCount > 0) snap.daImage = `이미지 ${c.daImageCount}장`;
 
   c.promo    = document.getElementById('e_adpromo').value;
   c.cat      = document.getElementById('e_cat').value;
@@ -5849,7 +5871,7 @@ function submitEdit() {
     c.billBase     = 'da';
     c.sellBillBase = '';
     c.buyBillBase  = '';
-    c.daImage = [..._daEditImagesBase64];
+    if (_daEditImgsReady) c.daImage = [..._daEditImagesBase64]; // 기존 이미지를 다 받은 뒤에만 이미지 갱신
     if (c.status !== '성과입력완료') c.status = '성과입력대기';
   } else if (isEditPC) {
     const yr = document.getElementById('e_da_year').value;
@@ -14975,10 +14997,42 @@ function _fbWatchCampaignYears() {
 }
 
 // 캠페인 1건 Firestore에 저장 (등록/수정)
+// ── DA 소재 이미지 따로 보관 (2026-12-02) ──
+// 예전엔 이미지(base64)를 캠페인 문서 안에 넣어서, 접속할 때마다 캠페인과 함께 받았다(25건이 3.8MB = 캠페인 전체의 약 45%).
+// 이제 campaignImages/{캠페인ID} = { images:[base64…], updatedAt } 에 따로 두고, 캠페인 문서엔 daImageCount(개수)만 남긴다.
+// 이미지는 상세보기·수정·리포트를 열 때만 받는다. 아직 안 옮긴 옛 문서(daImage가 문서 안에 있음)도 그대로 읽힌다.
+const _campImgCache = new Map(); // 캠페인ID → Promise<이미지 배열>
+function _campImgArr(v) { return Array.isArray(v) ? v.filter(Boolean) : (v ? [v] : []); }
+function _campImagesGet(c) {
+  if (!c) return Promise.resolve([]);
+  const local = _campImgArr(c.daImage);
+  if (local.length || !(c.daImageCount > 0) || !window._db) return Promise.resolve(local);
+  if (!_campImgCache.has(c.id)) {
+    _campImgCache.set(c.id, window._db.collection('campaignImages').doc(c.id).get()
+      .then(d => (d.exists ? _campImgArr(d.data().images) : []))
+      .catch(e => { _campImgCache.delete(c.id); console.error('[FB] 소재 이미지 불러오기 실패:', e); throw e; }));
+  }
+  return _campImgCache.get(c.id);
+}
+window._campImagesGet = _campImagesGet;
+
 async function _fbSaveCampaign(c) {
   if (!window._db) return;
   try {
-    await window._db.collection('campaigns').doc(c.id).set(c);
+    let doc = c;
+    if (c.daImage !== undefined) {
+      // 이번 저장에 이미지가 실려 왔으면(등록·수정 화면, 아직 안 옮긴 옛 문서) 이미지 문서로 옮기고 캠페인엔 개수만
+      const imgs = _campImgArr(c.daImage);
+      const prevCnt = c.daImageCount || 0;
+      doc = { ...c }; delete doc.daImage;
+      if (imgs.length || prevCnt) doc.daImageCount = imgs.length;
+      const ref = window._db.collection('campaignImages').doc(c.id);
+      if (imgs.length) await ref.set({ images: imgs, updatedAt: new Date().toISOString() });
+      else if (prevCnt) await ref.delete();
+      _campImgCache.set(c.id, Promise.resolve(imgs));
+      if (doc.daImageCount !== undefined) c.daImageCount = doc.daImageCount;
+    }
+    await window._db.collection('campaigns').doc(c.id).set(doc);
     const year = +((c.date || '').slice(0, 4));
     if (year && !_campKnownYears.includes(year)) {
       await window._db.collection('settings').doc('campaignYears').set({ years: firebase.firestore.FieldValue.arrayUnion(year) }, { merge: true });
