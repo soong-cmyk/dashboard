@@ -3438,7 +3438,7 @@ function _autoAdvanceBookingStatus() {
 // 화면의 상태 글자는 서버 변경이 실시간 구독으로 돌아올 때 바뀐다(보통 1초 안).
 const _autoAdvTried = new Map(); // 캠페인ID → 마지막 시도 시각(ms) — 화면을 그릴 때마다 반복 확인하지 않게 1분 간격
 function _fbAutoAdvanceStatus(c, fromList, to, nowStr) {
-  if (!window._db || !c || !c.id) return;
+  if (!window._db || !c || !c.id || _staleSince) return; // ② 최신 확인 중엔 자동 변경 안 함
   const last = _autoAdvTried.get(c.id) || 0;
   if (Date.now() - last < 60000) return;
   _autoAdvTried.set(c.id, Date.now());
@@ -15069,9 +15069,77 @@ function _campImagesGet(c) {
 }
 window._campImagesGet = _campImagesGet;
 
+// ── ③ 바꾼 칸만 저장 (2026-12-02 사고 후) ──
+// 예전엔 캠페인 저장이 문서 통째(set)라, 옛 데이터를 들고 있던 화면(절전에서 깨어난 탭 등)이 저장하면 그사이 다른 사람이
+// 고친 칸까지 옛 값으로 되돌렸다(12-02: 성과·문구·수량·계산서 발행 체크 유실). 이제 각 캠페인 객체가 서버에서 '받아진 시점의 값'을
+// 기억해 두고(_campBase), 저장할 땐 그 값과 비교해 이 화면에서 실제로 바뀐 칸만 update 한다. 다른 사람이 고친 칸은 건드리지 않는다.
+// 처음 만드는 캠페인(받은 적 없는 객체)만 문서 통째로 만든다.
+const _campBase = new WeakMap(); // 캠페인 객체 → 받은 시점 값(JSON 사본)
+function _campBaseRemember(obj) {
+  try { _campBase.set(obj, JSON.parse(JSON.stringify(obj))); } catch (e) {}
+}
+function _campDiff(doc, base) {
+  const out = {};
+  const keys = new Set([...Object.keys(doc), ...Object.keys(base)]);
+  for (const k of keys) {
+    const a = doc[k], b = base[k];
+    if (a === undefined) { if (b !== undefined) out[k] = firebase.firestore.FieldValue.delete(); continue; }
+    if (JSON.stringify(a) !== JSON.stringify(b)) out[k] = a;
+  }
+  return out;
+}
+
+// ── ② 깨어난 탭은 최신 데이터를 받을 때까지 저장 막기 (2026-12-02 사고 후) ──
+// 절전에서 깨어나거나(30초 간격 시계가 2분 넘게 건너뜀), 30분 넘게 가려졌다 돌아오거나, 인터넷이 다시 연결되면
+// '옛 데이터일 수 있음'으로 보고: Firestore 연결을 한 번 끊었다 다시 붙여 최신 데이터를 받게 하고, 받을 때까지(최대 10초)
+// 캠페인 저장을 기다리게 하며, 화면 위에 안내 띠를 띄운다. 새로고침은 하지 않는다(쓰던 내용 보호).
+let _staleSince = 0, _staleSawCache = false, _staleWaiters = [], _staleTick = Date.now(), _staleHiddenAt = 0;
+function _staleMark(why) {
+  if (!window._db || !_fbDataStarted || !currentUser) return;
+  if (!_staleSince) console.info('[최신 확인] 오래 쉬었던 화면 — 최신 데이터 확인 시작:', why);
+  _staleSince = Date.now(); _staleSawCache = false;
+  _staleBar(true);
+  window._db.disableNetwork().then(() => window._db.enableNetwork()).catch(e => console.error('[FB] 다시 연결 실패:', e));
+  setTimeout(() => { if (_staleSince && Date.now() - _staleSince >= 10000) _staleClear('시간 초과(10초) — 바꾼 칸만 저장하므로 저장은 진행'); }, 10500);
+}
+function _staleSeeSnap(fromCache) {
+  if (!_staleSince) return;
+  if (fromCache) { _staleSawCache = true; return; }
+  if (_staleSawCache || Date.now() - _staleSince > 1500) _staleClear('서버 최신 데이터 받음');
+}
+function _staleClear(why) {
+  if (!_staleSince) return;
+  console.info('[최신 확인] 끝:', why, Math.round((Date.now() - _staleSince) / 100) / 10 + '초');
+  _staleSince = 0;
+  _staleBar(false);
+  _staleWaiters.splice(0).forEach(r => r());
+}
+function _staleWait() {
+  if (!_staleSince) return Promise.resolve();
+  return new Promise(r => _staleWaiters.push(r));
+}
+function _staleBar(on) {
+  let el = document.getElementById('stale-bar');
+  if (!on) { if (el) el.remove(); return; }
+  if (el) return;
+  el = document.createElement('div');
+  el.id = 'stale-bar'; el.setAttribute('role', 'status');
+  el.style.cssText = 'position:fixed;top:0;left:50%;transform:translateX(-50%);z-index:10060;background:#fff8e1;color:#7a5a00;border:1px solid #ffe08a;border-top:none;border-radius:0 0 8px 8px;padding:6px 14px;font-size:12.5px;font-weight:600;box-shadow:0 2px 8px rgba(0,0,0,.08);';
+  el.textContent = '오래 쉬었던 화면이라 최신 데이터를 확인하는 중이에요. 저장은 확인이 끝난 뒤 진행돼요.';
+  document.body.appendChild(el);
+}
+setInterval(() => { const now = Date.now(); if (now - _staleTick > 120000) _staleMark('절전에서 깨어남'); _staleTick = now; }, 30000);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { _staleHiddenAt = Date.now(); return; }
+  if (_staleHiddenAt && Date.now() - _staleHiddenAt > 30 * 60000) _staleMark('30분 넘게 가려졌다 돌아옴');
+  _staleHiddenAt = 0;
+});
+window.addEventListener('online', () => _staleMark('인터넷 다시 연결'));
+
 async function _fbSaveCampaign(c) {
   if (!window._db) return;
   try {
+    if (_staleSince) await _staleWait(); // ② 최신 데이터 확인 뒤 저장
     let doc = c;
     if (c.daImage !== undefined) {
       // 이번 저장에 이미지가 실려 왔으면(등록·수정 화면, 아직 안 옮긴 옛 문서) 이미지 문서로 옮기고 캠페인엔 개수만
@@ -15085,7 +15153,20 @@ async function _fbSaveCampaign(c) {
       _campImgCache.set(c.id, Promise.resolve(imgs));
       if (doc.daImageCount !== undefined) c.daImageCount = doc.daImageCount;
     }
-    await window._db.collection('campaigns').doc(c.id).set(doc);
+    const ref = window._db.collection('campaigns').doc(c.id);
+    // 이 객체가 받은 시점 값이 없으면(복사본으로 저장하는 경로) 같은 캠페인의 지금 받은 값으로 비교 — 통째 저장보다는 안전
+    const base = _campBase.get(c) || (_campMap.get(c.id) && _campBase.get(_campMap.get(c.id)));
+    if (base) {
+      // ③ 받은 시점 값과 비교해 바뀐 칸만 — 다른 사람이 그사이 고친 칸은 그대로 둠
+      const diff = _campDiff(doc, base);
+      if (Object.keys(diff).length) {
+        await ref.update(diff);
+        _campBaseRemember(c); // 같은 객체로 또 저장해도 이번에 저장한 칸을 다시 보내지 않게
+        if (doc.daImage === undefined) delete _campBase.get(c)?.daImage;
+      }
+    } else {
+      await ref.set(doc); // 처음 만드는 캠페인(또는 받은 적 없는 객체)
+    }
     const year = +((c.date || '').slice(0, 4));
     if (year && !_campKnownYears.includes(year)) {
       await window._db.collection('settings').doc('campaignYears').set({ years: firebase.firestore.FieldValue.arrayUnion(year) }, { merge: true });
@@ -15393,9 +15474,10 @@ function _campApplySnapshot(snap) {
   }
   _fbMarkSynced('campaigns', snap);
   if (_fbMetaOnly(snap)) return;
+  if (_staleSince && snap.metadata) _staleSeeSnap(snap.metadata.fromCache); // ② 깨어난 탭: 서버 최신 데이터 도착 확인
   snap.docChanges().forEach(ch => {
     if (ch.type === 'removed') _campMap.delete(ch.doc.id);
-    else _campMap.set(ch.doc.id, ch.doc.data());
+    else { const d = ch.doc.data(); _campBaseRemember(d); _campMap.set(ch.doc.id, d); }
   });
   DATA.length = 0;
   DATA.push(..._campMap.values());
