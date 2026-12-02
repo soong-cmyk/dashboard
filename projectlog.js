@@ -268,17 +268,56 @@ function _plRenderAfterLogs() {
     _plRenderInlineCampLog(currentDetailId);
   }
 }
+// 단계별로 받기(2026-12-02, 사용자 요청 — 처음 열 때 약 2,070건을 한꺼번에 받느라 오래 걸렸음)
+//  ① 최근 1주일 일지 → 받자마자 화면에 표시
+//  ② 이전부터 진행중(진척률 100% 미만, 기간 무관) + 그걸 이어쓴 기록
+//  ③ 최근 2개월 중 나머지(1주일보다 오래된 것)
+// 다음 단계는 앞 단계의 서버 응답이 온 뒤(최대 1.5초 기다림)에 시작 — 같은 연결에서 큰 응답이 작은 응답을 밀지 않게.
+// ②·③을 받는 동안은 오른쪽 위 '업데이트 중'(0.4초 넘을 때만)으로 알림.
+const PL_FIRST_DAYS = 7;
+function _plFirstCutoff() {
+  const d = new Date();
+  d.setDate(d.getDate() - PL_FIRST_DAYS);
+  return d.toISOString().slice(0, 10);
+}
+// 첫 서버 응답(캐시 말고)이 오거나 ms가 지나면 next()를 한 번만 부른다
+function _plAfterFirstServer(ms, next) {
+  let fired = false;
+  const go = () => { if (!fired) { fired = true; next(); } };
+  setTimeout(go, ms);
+  return snap => { if (snap && snap.metadata && !snap.metadata.fromCache) go(); };
+}
 function _plWatchLogs() {
   if (_plWatchStarted || !window._db) return;
   _plWatchStarted = true;
   if (window._loadStart && !_plLogsLoadMarked) { _plLogsLoadMarked = true; window._loadStart('projectLogs'); }
+  const meta = typeof _FB_META !== 'undefined' ? _FB_META : {};
+  const weekCut = _plFirstCutoff(), recentCut = _plRecentCutoff();
+  let restPending = true;
+  const busy = d => { if (typeof _miniN !== 'undefined' && typeof _loadApply === 'function') { _miniN = Math.max(0, _miniN + d); _loadApply(); } };
+  busy(+1); // ②·③ 끝날 때까지
+  // ③ 2개월 중 1주일보다 오래된 나머지
+  const stage3 = () => {
+    if (weekCut <= recentCut) { if (restPending) { restPending = false; busy(-1); } return; }
+    try {
+      _plDb('projectLogs').where('logDate', '>=', recentCut).where('logDate', '<', weekCut)
+        .onSnapshot(meta, snap => {
+          _plApplySnapshot(snap);
+          if (restPending && !snap.metadata.fromCache) { restPending = false; busy(-1); }
+        }, err => { console.error('[projectlog] 나머지 구독 오류', err); if (restPending) { restPending = false; busy(-1); } });
+    } catch (e) { console.error('[projectlog] 나머지 구독 실패', e); if (restPending) { restPending = false; busy(-1); } }
+  };
+  // ② 이전부터 진행중 → 응답 오면 ③
+  const stage2 = () => _plWatchOpenLogs(_plAfterFirstServer(1500, stage3));
+  // ① 최근 1주일 → 응답 오면 ②
   try {
-    _plDb('projectLogs').where('logDate', '>=', _plRecentCutoff())
-      .onSnapshot(typeof _FB_META !== 'undefined' ? _FB_META : {}, _plApplySnapshot, err => console.error('[projectlog] 구독 오류', err));
+    const onFirst = _plAfterFirstServer(1500, stage2);
+    _plDb('projectLogs').where('logDate', '>=', weekCut)
+      .onSnapshot(meta, snap => { _plApplySnapshot(snap); onFirst(snap); }, err => { console.error('[projectlog] 구독 오류', err); onFirst({ metadata: { fromCache: false } }); });
   } catch (e) {
     console.error('[projectlog] 구독 실패', e);
+    stage2();
   }
-  _plWatchOpenLogs();
 }
 // '일지' 탭 맨 위 "이전부터 진행중" 묶음은 기간과 상관없이 끝나지 않은 일지를 전부 보여줘야 해서,
 // 최근 구독 범위(PL_RECENT_MONTHS) 밖이라도 진척률 100% 미만인 일지는 따로 전체 기간에서 구독한다
@@ -288,11 +327,13 @@ function _plWatchLogs() {
 // 최근 범위 밖 진행중 일지에 대해서는 그 일지를 이어쓴 기록(continuedFromId)도 같이 구독한다.
 let _plOpenWatchStarted = false;
 let _plWatchedContinueOf = new Set();
-function _plWatchOpenLogs() {
-  if (_plOpenWatchStarted || !window._db) return;
+function _plWatchOpenLogs(onSnap) {
+  if (_plOpenWatchStarted || !window._db) { if (onSnap) onSnap({ metadata: { fromCache: false } }); return; }
   _plOpenWatchStarted = true;
-  _plDb('projectLogs').where('progress', '<', 100).onSnapshot(snap => {
+  // 서버 응답 시점을 알아야 다음 단계를 시작하므로 메타데이터 알림도 받음(_plApplySnapshot이 메타만인 건 거름)
+  _plDb('projectLogs').where('progress', '<', 100).onSnapshot(typeof _FB_META !== 'undefined' ? _FB_META : {}, snap => {
     _plApplySnapshot(snap);
+    if (onSnap) onSnap(snap);
     if (_plFullyWatching) return;
     const cutoff = _plRecentCutoff();
     const ids = snap.docs.map(d => d.data())
@@ -304,7 +345,7 @@ function _plWatchOpenLogs() {
       _plDb('projectLogs').where('continuedFromId', 'in', ids.slice(i, i + 10))
         .onSnapshot(_plApplySnapshot, err => console.error('[projectlog] 이어쓰기 구독 오류', err));
     }
-  }, err => console.error('[projectlog] 진행중 구독 오류', err));
+  }, err => { console.error('[projectlog] 진행중 구독 오류', err); if (onSnap) onSnap({ metadata: { fromCache: false } }); });
 }
 let _plWatchedCompanies = new Set();
 let _plWatchedMedia = new Set();
