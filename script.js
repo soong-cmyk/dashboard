@@ -3122,8 +3122,7 @@ function openDetail(idx, skipPush) {
   const isCPAcamp = c.product === 'CPA';
   const isCPScamp = c.product === 'CPS';
   if (isDAcamp && c.status === '부킹확정') {
-    c.status = '성과입력대기';
-    _fbSaveCampaign(c);
+    _fbAutoAdvanceStatus(c, ['부킹확정'], '성과입력대기'); // 서버 확인 후 status만(2026-12-02 사고 후)
   }
 
   // 성과 카드: PC / CPS는 숨김
@@ -3427,10 +3426,32 @@ function _autoAdvanceBookingStatus() {
   DATA.forEach(c => {
     // '테스트완료'는 폐지된 중간 상태 — 예전에 이미 그 상태로 저장된 캠페인도 여기서 같이 정리한다.
     if ((c.status === '부킹확정' || c.status === '테스트완료') && c.date && c.date <= nowStr) {
-      c.status = '성과입력대기';
-      _fbSaveCampaign(c);
+      _fbAutoAdvanceStatus(c, ['부킹확정', '테스트완료'], '성과입력대기', nowStr);
     }
   });
+}
+// ── 자동 상태 변경은 서버 문서를 확인하고 status 한 칸만 바꾼다 (2026-12-02 사고 후) ──
+// 사고: 11-30 오후부터 열려 있던 탭이 12-02 절전에서 깨어나, 새 데이터를 받기 전에 위 자동 변경이 돌면서
+// 11-30 상태의 캠페인 12건을 문서 통째로(_fbSaveCampaign = set) 저장 → 그사이 입력한 성과·문구·수량이 지워졌다.
+// 이제 ① 서버에서 지금 문서를 읽어 아직 '부킹확정'(등)이고 발송일이 지났을 때만 ② status 한 칸만 update 한다.
+// 트랜잭션은 인터넷이 끊겨 있으면 실패하므로(쌓아 뒀다 나중에 보내지 않음) 깨어난 탭의 옛 저장이 밀려 들어가지 않는다.
+// 화면의 상태 글자는 서버 변경이 실시간 구독으로 돌아올 때 바뀐다(보통 1초 안).
+const _autoAdvTried = new Map(); // 캠페인ID → 마지막 시도 시각(ms) — 화면을 그릴 때마다 반복 확인하지 않게 1분 간격
+function _fbAutoAdvanceStatus(c, fromList, to, nowStr) {
+  if (!window._db || !c || !c.id) return;
+  const last = _autoAdvTried.get(c.id) || 0;
+  if (Date.now() - last < 60000) return;
+  _autoAdvTried.set(c.id, Date.now());
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  const ref = window._db.collection('campaigns').doc(c.id);
+  window._db.runTransaction(async tx => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) return;
+    const s = snap.data();
+    if (!fromList.includes(s.status)) return;                  // 서버에선 이미 다른 상태 — 건드리지 않음
+    if (nowStr && !(s.date && s.date <= nowStr)) return;        // 서버 기준 발송일이 아직이면 그대로
+    tx.update(ref, { status: to });
+  }).catch(e => console.error('[FB] 상태 자동 변경 실패:', e));
 }
 function updateBoardCounts() {
   _autoAdvanceBookingStatus();
