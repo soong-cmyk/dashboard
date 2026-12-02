@@ -16073,12 +16073,18 @@ function _miniPill() {
   if (!el) { el = document.createElement('div'); el.id = 'mini-loading-pill'; el.innerHTML = '<span class="btn-spin"></span>업데이트 중'; document.body.appendChild(el); }
   return el;
 }
+let _loadPhRestoreT = null;
 function _loadUnblock() {
   document.getElementById('data-loading-pill')?.classList.remove('show');
   document.querySelector('.content')?.classList.remove('data-loading-blur', 'data-loading-global');
   if (_loadObserver) { _loadObserver.disconnect(); _loadObserver = null; }
-  // 다시 안 그려진 빈 자리는 원래 문구로(진짜로 데이터가 없는 경우)
-  document.querySelectorAll('[data-loading-ph]').forEach(el => { const t = el.getAttribute('data-loading-ph'); el.removeAttribute('data-loading-ph'); el.textContent = t || '데이터가 없습니다.'; });
+  // 다시 안 그려진 빈 자리는 원래 문구로(진짜로 데이터가 없는 경우) — 단, 바로 되돌리지 않고 0.35초 기다린다.
+  // 화면에 따라(프로젝트일지는 0.08초 모아서) 데이터 도착 뒤 조금 늦게 다시 그려서, 그 사이 '없습니다'가 잠깐 보였음(2026-12-02).
+  // 그 사이 화면이 다시 그려지면 회색 줄 자리는 새 내용으로 바뀌어 여기서 찾을 게 없다.
+  clearTimeout(_loadPhRestoreT);
+  _loadPhRestoreT = setTimeout(() => {
+    document.querySelectorAll('[data-loading-ph]').forEach(el => { const t = el.getAttribute('data-loading-ph'); el.removeAttribute('data-loading-ph'); el.textContent = t || '데이터가 없습니다.'; });
+  }, 350);
 }
 // 지금 상태로 표시를 맞춤 — 시작·끝·화면 이동 때 호출
 function _loadApply() {
