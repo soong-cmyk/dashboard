@@ -18524,14 +18524,13 @@ function renderPerfDataQA() {
   const year = document.getElementById('perf-f-year')?.value || '';
   const checkedMonths = [...document.querySelectorAll('#perf-f-month-panel input[data-month]:checked')].map(b => b.dataset.month);
   const today = _dateKey(new Date());
-  // DB 모드: 같은 매출처·브랜드에 DB가 한 번이라도 입력된 적 있으면 'DB를 받는 광고주'로 보고, DB 칸이 빈 캠페인을 찾는다
+  // DB 모드: 모든 캠페인이 DB 수까지 받는다는 전제로, DB 칸이 빈 캠페인을 찾는다(2026-12-02 사용자 요청).
+  // 예전엔 '같은 매출처·브랜드에서 DB를 입력한 적 있는 캠페인'만 셌는데, CPA 한 번이나 DB 한두 번 입력으로 브랜드 전체가
+  // 대상이 되거나(부풀림), DB를 안 넣어 온 담당자는 거의 안 잡혀서(실발송 미입력 516건인데 DB 미입력 1건) 기준을 단순하게 바꿈.
   const _isDb = _perfQAMode === 'db';
-  const _dbKey = c => (c.seller || c.adv || '') + '||' + (c.content || '');
-  const _dbBrands = _isDb ? new Set(DATA.filter(c => c.status !== '삭제' && (_perfMetrics(c).conv || 0) > 0).map(_dbKey)) : null;
   const pool = DATA.filter(c => {
     if (c.status === '삭제') return false;
     if (!_perfTracked(c)) return false; // 퍼미션콜·쿠팡/네이버 CPS(등록 즉시 완료)·새 규칙 전 CPS는 대상 아님
-    if (_isDb && (c.product === 'CPA' || !_dbBrands.has(_dbKey(c)))) return false; // CPA는 DB가 핵심값이라 '핵심 성과값'에서 이미 봄
     const d = (c.date || '').slice(0, 10);
     if (!d || d > today) return false;                                 // 발송일 지난 것만
     if (year && !(c.date || '').startsWith(year)) return false;
@@ -18559,7 +18558,7 @@ function renderPerfDataQA() {
 
   const _modeBtns = `<div class="pf-seg" role="group" aria-label="점검 항목" style="margin-bottom:12px;"><button type="button" aria-pressed="${!_isDb}" onclick="_perfQAMode='key';renderPerfDataQA()">실발송·노출 미입력</button><button type="button" aria-pressed="${_isDb}" onclick="_perfQAMode='db';renderPerfDataQA()">DB 미입력</button></div>`;
   let html = _modeBtns + `<div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:14px;">
-    <span style="font-size:11.5px;color:var(--text3);">${_isDb ? '같은 매출처·브랜드에서 DB를 입력한 적이 있는데(= DB·CPA 단가를 보는 광고주), 이 캠페인은 DB 칸이 비어 있어요. CPA 단가를 계산하려면 DB 수가 필요합니다. 0건이면 0을 입력해 주세요.' : '발송일이 지났는데 핵심 성과값(실발송·DB·노출 등)이 비어있는 캠페인입니다.'} 담당자를 클릭하면 목록이 펼쳐집니다.</span>
+    <span style="font-size:11.5px;color:var(--text3);">${_isDb ? '발송일이 지났는데 DB 칸이 비어 있는 캠페인이에요. 모든 캠페인이 DB 수까지 입력하는 것을 기준으로 셉니다. DB가 없었으면 0을 입력해 주세요.' : '발송일이 지났는데 핵심 성과값(실발송·DB·노출 등)이 비어있는 캠페인입니다.'} 담당자를 클릭하면 목록이 펼쳐집니다.</span>
     <div style="margin-left:auto;display:flex;align-items:center;gap:14px;">
       <span style="font-size:13px;">담당 캠페인 <b>${totalAll.toLocaleString()}</b> · 입력 <b>${(totalAll - missAll).toLocaleString()}</b> · 미입력 <b style="color:#c0392b;">${missAll.toLocaleString()}</b> · 입력률 <b style="color:${compColor(compAll)};">${compAll.toFixed(1)}%</b></span>
       <button class="btn btn-outline btn-sm" onclick="perfDataQAExcel()">⬇ 엑셀</button>
