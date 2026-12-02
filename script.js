@@ -635,7 +635,9 @@ function logout() {
   goScreen('login');
   // Firebase 출입증도 반납하고 새로고침 — 메모리에 남은 캠페인·정산 데이터를 비우고, 다음 로그인 때
   // 새 출입증으로 구독을 처음부터 다시 건다(규칙 잠금 후엔 출입증 없는 구독이 끊겨 되살아나지 않음).
-  if (window._fbAuth) window._fbAuth.signOut().catch(() => {}).finally(() => location.reload());
+  // 일지 저장소(이 브라우저에 둔 일지 사본, 2026-12-02)도 지운다
+  const _clearCache = window._plCacheClear ? window._plCacheClear() : Promise.resolve();
+  if (window._fbAuth) Promise.all([window._fbAuth.signOut().catch(() => {}), _clearCache]).finally(() => location.reload());
 }
 // ── 사람별 마지막 활동 (2026-11-24) ──
 // 로그인 유지가 7일로 늘어 로그인 기록만으론 "요즘 쓰는지"를 알기 어려워서, 메뉴 이동 때
@@ -1189,7 +1191,7 @@ async function renderUsageMenuStats() {
       const snap = await window._db.collection('screenStatsDaily').get();
       snap.forEach(d => {
         const data = d.data();
-        Object.keys(data).forEach(screen => { if (screen !== '_pageload') _bump(screen, data[screen]); });
+        Object.keys(data).forEach(screen => { if (!screen.startsWith('_')) _bump(screen, data[screen]); });
       });
     } else {
       // 사람별 일별 집계(하루 1문서)에서 그 사람 칸만 더한다 — 예전엔 그 사람의 전체 방문 원본을 다 받았음
@@ -1509,6 +1511,35 @@ async function _usageLogLoad(screen, loadMs) {
       [screen]: { totalLoadMs: inc(Math.round(loadMs)), loadSampleCount: inc(1) }
     }, { merge: true });
   } catch(e) { console.error('[사용현황] 로딩시간 저장 실패:', e); }
+}
+
+// 메뉴를 눌러서 데이터가 다 보일 때까지 걸린 시간(2026-12-02) — 일지·세금계산서·KPI·정산처럼 데이터를 기다리는 화면만.
+// 메뉴를 누른 순간부터, 그 화면이 기다리는 불러오기(회색 줄·가운데 알약)가 모두 끝나고 한 번 그려진 때까지.
+// screenStatsDaily/{날짜}._entry.{화면} = { ms 합계, n 횟수 } — 사용현황 화면별 표에서는 거름('_'로 시작하는 키).
+const _SCR_WAIT_SCREENS = ['projectlog', 'tax', 'kpi', 'settlement'];
+let _scrWait = null;
+function _scrWaitBegin(name, t0) {
+  _scrWait = (_SCR_WAIT_SCREENS.includes(name) && !document.hidden) ? { name, t0: t0 || performance.now() } : null;
+  if (_scrWait) setTimeout(_scrWaitCheck, 0);
+}
+function _scrWaitCheck() {
+  const w = _scrWait;
+  if (!w) return;
+  const scr = _loadActiveScreen();
+  if (scr !== w.name || document.hidden) { _scrWait = null; return; }
+  if ([..._dataLoading].some(k => _loadBlocks(k, scr) || _loadQuietHere(k, scr))) return; // 아직 기다리는 중
+  _scrWait = null;
+  requestAnimationFrame(() => requestAnimationFrame(() => _usageLogEntry(w.name, performance.now() - w.t0)));
+}
+async function _usageLogEntry(screen, ms) {
+  try {
+    console.info('[메뉴 대기시간]', screen, Math.round(ms), 'ms');
+    if (!window._db || !currentUser || ms > 60000) return;
+    const inc = firebase.firestore.FieldValue.increment;
+    await window._db.collection('screenStatsDaily').doc(_usageDateStr(new Date())).set({
+      _entry: { [screen]: { ms: inc(Math.round(ms)), n: inc(1) } }
+    }, { merge: true });
+  } catch (e) { console.error('[사용현황] 메뉴 대기시간 저장 실패:', e); }
 }
 
 // 접속(새로고침)부터 첫 화면까지 단계별 시간 — screenStatsDaily/{날짜}._pageload에 합계로 쌓음(2026-12-02).
@@ -1954,7 +1985,7 @@ async function renderUsageActionStats() {
       const tgt = inCur(d.id) ? visits : inPrev(d.id) ? prevVisits : null;
       if (!tgt) return;
       const data = d.data();
-      Object.keys(data).forEach(s => { if (s !== '_pageload') tgt[s] = (tgt[s] || 0) + (data[s]?.visitCount || 0); });
+      Object.keys(data).forEach(s => { if (!s.startsWith('_')) tgt[s] = (tgt[s] || 0) + (data[s]?.visitCount || 0); });
     });
 
     const n = k => totals[k] || 0;
@@ -2941,6 +2972,7 @@ function goScreen(name, skipPush) {
   if (['campaigns', 'settlement'].includes(name)) _fbSyncFilterWrap();
 
   _usageBeginVisit(name, performance.now() - _usagePerfStart);
+  _scrWaitBegin(name, _usagePerfStart);
 }
 
 function openDetail(idx, skipPush) {
@@ -16127,6 +16159,7 @@ function _loadApply() {
     _loadUnblock();
   }
   _miniPillSet(!blocking && (_dataLoading.size > 0 || _miniN > 0));
+  if (_scrWait) setTimeout(_scrWaitCheck, 0);
 }
 let _miniPillT = null;
 function _miniPillSet(on) {

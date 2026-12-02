@@ -26,7 +26,41 @@ function _plDb(name) {
     throw new Error(`🔴 projectlog.js는 '${name}' 컬렉션에 접근할 수 없습니다`);
   }
   if (!window._db) throw new Error('Firestore 미초기화');
-  return window._db.collection(name);
+  const col = window._db.collection(name);
+  return name === 'projectLogs' ? _plLogsCol(col) : col;
+}
+// '바뀐 것만 받기'(2026-12-02)를 위해 projectLogs에 쓰는 모든 곳을 한 군데서 감싼다:
+//  · set/update에 syncAt(서버 시각)을 붙임 — 다른 사람 화면이 'syncAt이 마지막으로 본 시각 이후'인 일지만 받는다
+//  · searchText(검색용 사본)는 저장하지 않음 — 받은 뒤 화면에서 만든다(_plBuildSearchText). 용량 약 8% 절약
+//  · delete 때 projectLogTombstones/{id}에 '지웠다' 표시 — 바뀐 것만 받는 쪽은 지운 걸 알 방법이 따로 없어서
+function _plSyncStamp(data) {
+  const o = { ...data };
+  delete o.searchText;
+  o.syncAt = firebase.firestore.FieldValue.serverTimestamp();
+  return o;
+}
+function _plLogsCol(col) {
+  const wrapDoc = ref => new Proxy(ref, {
+    get(t, p) {
+      if (p === 'set') return (data, opts) => t.set(_plSyncStamp(data), opts);
+      if (p === 'update') return data => t.update(_plSyncStamp(data));
+      if (p === 'delete') return () => t.delete().then(r => {
+        window._db.collection('projectLogTombstones').doc(t.id)
+          .set({ id: t.id, syncAt: firebase.firestore.FieldValue.serverTimestamp() })
+          .catch(e => console.error('[projectlog] 삭제 표시 저장 실패:', e));
+        return r;
+      });
+      const v = t[p];
+      return typeof v === 'function' ? v.bind(t) : v;
+    },
+  });
+  return new Proxy(col, {
+    get(t, p) {
+      if (p === 'doc') return (...a) => wrapDoc(t.doc(...a));
+      const v = t[p];
+      return typeof v === 'function' ? v.bind(t) : v;
+    },
+  });
 }
 
 // ══════════════════════════════════════════════════════════
@@ -229,9 +263,113 @@ function _plApplySnapshot(snap) {
   if (typeof _fbMetaOnly === 'function' && _fbMetaOnly(snap)) return; // 데이터 변화 없는 메타데이터 알림
   snap.docChanges().forEach(ch => {
     if (ch.type === 'removed') _plLogsMap.delete(ch.doc.id);
-    else _plLogsMap.set(ch.doc.id, ch.doc.data());
+    else _plLogsMap.set(ch.doc.id, _plPrepLog(ch.doc.data()));
   });
   _plRebuildLogs();
+  if (_plSyncReady) _plCacheSaveSoon();
+}
+// 받은 일지 손질: 검색용 사본은 여기서 만들고(저장 안 함), 서버 시각(syncAt) 최댓값을 기억해 다음 접속 때 그 뒤 것만 받는다
+function _plPrepLog(l) {
+  l.searchText = _plBuildSearchText(l);
+  const ts = _plTsMs(l.syncAt);
+  if (ts > _plSyncMaxTs) _plSyncMaxTs = ts;
+  return l;
+}
+function _plTsMs(v) {
+  if (!v) return 0;
+  if (typeof v === 'number') return v;
+  if (typeof v.toMillis === 'function') return v.toMillis();
+  return v.seconds != null ? v.seconds * 1000 + Math.floor((v.nanoseconds || 0) / 1e6) : 0;
+}
+
+// ══ 일지 '바뀐 것만 받기' (2026-12-02, 사용자 요청) ══
+// 예전엔 일지 메뉴를 열 때마다 약 2,070건을 서버에서 처음부터 다시 받았다. 이제
+//  ① 한 번 받은 일지 전체를 이 브라우저 저장소(IndexedDB 'dash-cache')에 두고, 열면 거기서 바로 그린다
+//  ② 서버에는 '마지막으로 본 서버 시각(syncAt) 이후 바뀐 일지'와 '그 뒤 지운 일지 표시'만 구독한다(실시간 반영도 이걸로)
+//  ③ 하루에 한 번(20시간 지나면)은 전체를 다시 받아 저장소를 새로 맞춘다 — 예전 코드 탭·일괄 도구처럼
+//     syncAt 없이 쓴 변경이나 '지웠다' 표시 없이 지운 것을 놓치지 않게
+// 저장소를 못 쓰는 브라우저면 예전 방식(_plWatchLogsStaged: 최근 1주일 → 진행중 → 2개월)으로 받는다.
+// 로그아웃하면 저장소를 지운다(script.js logout).
+const PL_CACHE_DB = 'dash-cache', PL_CACHE_KEY = 'projectLogs.v1', PL_FULL_EVERY_MS = 20 * 3600e3;
+let _plSyncP = null, _plSyncReady = false, _plSyncMaxTs = 0, _plFullAt = 0, _plSaveT = null;
+function _plIdb() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open(PL_CACHE_DB, 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('kv');
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+}
+async function _plIdbGet(k) {
+  const db = await _plIdb();
+  return new Promise((res, rej) => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
+}
+async function _plIdbPut(k, v) {
+  const db = await _plIdb();
+  return new Promise((res, rej) => { const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').put(v, k); tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); });
+}
+window._plCacheClear = () => new Promise(res => {
+  try { const r = indexedDB.deleteDatabase(PL_CACHE_DB); r.onsuccess = r.onerror = r.onblocked = () => res(); } catch (e) { res(); }
+  setTimeout(res, 800);
+});
+function _plCacheSaveSoon() { clearTimeout(_plSaveT); _plSaveT = setTimeout(_plCacheSave, 1500); }
+async function _plCacheSave() {
+  try {
+    const logs = [..._plLogsMap.values()].map(l => { const o = { ...l }; delete o.searchText; o.syncAt = _plTsMs(o.syncAt) || null; return o; });
+    await _plIdbPut(PL_CACHE_KEY, { v: 1, maxTs: _plSyncMaxTs, fullAt: _plFullAt, logs });
+  } catch (e) { console.error('[projectlog] 일지 저장소 쓰기 실패:', e); }
+}
+function _plSyncMarkReady() {
+  if (!_plSyncReady) {
+    _plSyncReady = true;
+    _plFullyWatching = true; // 전체가 이 브라우저에 있으니 광고주·매체·날짜별 추가 구독은 필요 없음
+  }
+  _plRebuildLogs();
+  if (window._loadDone) window._loadDone('projectLogs');
+}
+async function _plFullFetch() {
+  const t0 = Date.now();
+  const snap = await _plDb('projectLogs').get();
+  _plLogsMap.clear();
+  snap.forEach(d => _plLogsMap.set(d.id, _plPrepLog(d.data())));
+  _plFullAt = t0;
+  _plSyncMarkReady();
+  _plCacheSaveSoon();
+}
+function _plSyncListen() {
+  // 서버 시각을 본 적 있으면 그 5분 전부터, 없으면(아직 syncAt 붙은 일지가 없음) 이 PC 시각 기준 하루 전부터 — 시계가 틀려도 놓치지 않게
+  const since = _plSyncMaxTs ? _plSyncMaxTs - 5 * 60e3 : Date.now() - 24 * 3600e3;
+  const ts = firebase.firestore.Timestamp.fromMillis(since);
+  _plDb('projectLogs').where('syncAt', '>', ts)
+    .onSnapshot(_plApplySnapshot, err => console.error('[projectlog] 바뀐 일지 구독 오류', err));
+  window._db.collection('projectLogTombstones').where('syncAt', '>', ts).onSnapshot(snap => {
+    let changed = false;
+    snap.docChanges().forEach(ch => {
+      if (ch.type === 'removed') return;
+      const cur = _plLogsMap.get(ch.doc.id);
+      // 지운 뒤 같은 id로 다시 만든 일지(특기사항 일지 등)는 지우지 않음
+      if (cur && _plTsMs(cur.syncAt) <= _plTsMs(ch.doc.data().syncAt)) { _plLogsMap.delete(ch.doc.id); changed = true; }
+    });
+    if (changed) { _plRebuildLogs(); _plCacheSaveSoon(); }
+  }, err => console.error('[projectlog] 지운 일지 구독 오류', err));
+}
+function _plSyncStart() {
+  if (_plSyncP) return _plSyncP;
+  if (!window._db || typeof indexedDB === 'undefined') return Promise.reject(new Error('저장소 없음'));
+  _plSyncP = (async () => {
+    let cache = null;
+    try { cache = await _plIdbGet(PL_CACHE_KEY); } catch (e) { console.error('[projectlog] 일지 저장소 읽기 실패:', e); }
+    if (cache && cache.v === 1 && Array.isArray(cache.logs)) {
+      cache.logs.forEach(l => _plLogsMap.set(l.id, _plPrepLog(l)));
+      _plSyncMaxTs = Math.max(_plSyncMaxTs, cache.maxTs || 0);
+      _plFullAt = cache.fullAt || 0;
+      _plSyncMarkReady(); // 저장소에 있던 것으로 바로 그림
+    }
+    if (!_plFullAt || Date.now() - _plFullAt > PL_FULL_EVERY_MS) await _plFullFetch(); // 처음이거나 하루 지남 — 전체 다시(저장소가 있으면 화면은 이미 떠 있음)
+    _plSyncListen();
+  })();
+  _plSyncP.catch(() => { _plSyncP = null; });
+  return _plSyncP;
 }
 // 이어쓰기 체인을 거슬러 올라가다 최근 구독 범위 밖이라 아직 안 불러온 이전 기록을 만나면 그 기록만
 // ID로 따로 구독한다 — 일지 탭이 체인의 마지막 기록만 보여주게 되면서(_plCollapseChains) 이전 기록을 볼
@@ -290,7 +428,14 @@ function _plAfterFirstServer(ms, next) {
 function _plWatchLogs() {
   if (_plWatchStarted || !window._db) return;
   _plWatchStarted = true;
+  if (_plSyncReady) { _plRebuildLogs(); return; } // 접속 직후 미리 받아 둠(_plSyncStart) — 바로 그림
   if (window._loadStart && !_plLogsLoadMarked) { _plLogsLoadMarked = true; window._loadStart('projectLogs'); }
+  _plSyncStart().catch(e => {
+    console.error('[projectlog] 바뀐 것만 받기 실패 — 예전 방식으로 받음:', e);
+    _plWatchLogsStaged();
+  });
+}
+function _plWatchLogsStaged() {
   const meta = typeof _FB_META !== 'undefined' ? _FB_META : {};
   const weekCut = _plFirstCutoff(), recentCut = _plRecentCutoff();
   let restPending = true;
@@ -9461,3 +9606,5 @@ if (document.getElementById('screen-projectlog')?.classList.contains('active')) 
 // 평균내 써야 해서, 프로젝트일지를 한 번도 안 열어도 항상 로드되도록 여기서 바로 시작한다.
 // 단 로그인(출입증) 뒤에 — script.js _fbWhenDataStart(보안 2단계, 2026-11-24).
 if (window._fbWhenDataStart) window._fbWhenDataStart(_plWatchGoals); else _plWatchGoals();
+// 일지도 접속 3초 뒤 미리 받아 둠(2026-12-02) — 저장소에 있으면 바뀐 것만, 처음이면 전체를 한 번. 메뉴를 열면 바로 그려짐
+if (window._fbWhenDataStart) window._fbWhenDataStart(() => setTimeout(() => { _plSyncStart().catch(() => {}); }, 3000));
