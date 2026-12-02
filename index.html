@@ -47,23 +47,37 @@
           style="height:28px;margin-bottom:10px;"><br>
         <span style="font-size:12px;color:var(--text2);">광고 운영 대시보드</span>
       </div>
-      <div style="display:flex;flex-direction:column;gap:8px;">
-        <input class="form-input" id="login-id" type="text" placeholder="아이디"
-          onkeydown="if(event.key==='Enter')document.getElementById('login-pw').focus()">
-        <input class="form-input" id="login-pw" type="password" placeholder="비밀번호"
-          onkeydown="if(event.key==='Enter')login()">
+      <!-- 로그인 칸을 form으로 감싸고 autocomplete를 달아 브라우저(크롬)가 로그인 화면으로 알아보고 비밀번호 저장·자동 채우기를 하게 함(2026-12-02).
+           비밀번호는 대시보드가 저장하지 않는다 — '아이디 저장'만 이 브라우저에 아이디를 남김 -->
+      <form id="login-form" autocomplete="on" style="display:flex;flex-direction:column;gap:8px;margin:0;" onsubmit="event.preventDefault();login();">
+        <div id="login-info" style="display:none;color:#7a5a00;background:#fff8e1;border:1px solid #ffe08a;border-radius:8px;font-size:12px;text-align:center;padding:6px 8px;"></div>
+        <input class="form-input" id="login-id" name="username" type="text" placeholder="아이디" autocomplete="username"
+          onkeydown="if(event.key==='Enter'){event.preventDefault();document.getElementById('login-pw').focus();}">
+        <input class="form-input" id="login-pw" name="password" type="password" placeholder="비밀번호" autocomplete="current-password">
+        <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--text2);cursor:pointer;user-select:none;">
+          <input type="checkbox" id="login-save-id" style="margin:0;"> 아이디 저장
+        </label>
         <div id="login-err" style="display:none;color:#c92a2a;font-size:12px;text-align:center;padding:4px 0;">아이디 또는
           비밀번호가 올바르지 않습니다.</div>
-      </div>
-      <button id="login-btn" class="btn btn-primary" style="width:100%;justify-content:center;" onclick="login()">로그인</button>
+        <button id="login-btn" type="submit" class="btn btn-primary" style="width:100%;justify-content:center;margin-top:10px;">로그인</button>
+      </form>
     </div>
   </div>
   <script>
     // 로그인 안 된 상태(로그아웃 직후 새로고침 등)면 로그인 화면을 바로 덮는다 — script.js가 다 읽힐
-    // 때까지 기다리면 그 사이 대시보드 뼈대가 잠깐 보였다(2026-11-24). 판단 기준은 checkAuth와 같음(세션 7일).
+    // 때까지 기다리면 그 사이 대시보드 뼈대가 잠깐 보였다(2026-11-24). 판단 기준은 checkAuth와 같음(세션 12시간, 2026-12-02).
     try {
       var _cu = localStorage.getItem('cu'), _la = +localStorage.getItem('_loginAt') || 0;
-      if (!_cu || (_la && Date.now() - _la > 7 * 24 * 60 * 60 * 1000)) document.getElementById('screen-login').style.display = 'flex';
+      if (!_cu || (_la && Date.now() - _la > 12 * 60 * 60 * 1000)) document.getElementById('screen-login').style.display = 'flex';
+      // 아이디 저장: 저장해 둔 아이디를 채우고 체크박스를 켜 둠
+      var _sid = localStorage.getItem('savedLoginId');
+      if (_sid) { document.getElementById('login-id').value = _sid; document.getElementById('login-save-id').checked = true; }
+      // 12시간이 지나 로그아웃된 경우 안내
+      if (sessionStorage.getItem('_sessionExpiredMsg')) {
+        sessionStorage.removeItem('_sessionExpiredMsg');
+        var _li = document.getElementById('login-info');
+        _li.textContent = '로그인한 지 12시간이 지나 로그아웃됐어요. 다시 로그인해 주세요.'; _li.style.display = '';
+      }
     } catch (e) {}
   </script>
 

@@ -315,15 +315,47 @@ function canEdit(c) {
   return false;
   */
 }
+const SESSION_MS = 12 * 60 * 60 * 1000;
+// ── 12시간 지나면 열어 둔 탭도 로그아웃 (2026-12-02) ──
+// 1분마다, 탭이 다시 보일 때, 메뉴를 옮길 때 확인. 작성 중(팝업·수정 화면 등, _deployBusy)이면 바로 끊지 않고 위에 안내 띠를 띄운 뒤
+// 탭이 가려지거나 메뉴를 옮길 때 로그아웃한다. 단 만료 뒤 2시간이 더 지나면 작성 중이어도 로그아웃(밤새 열어 둔 수정 화면 등).
+function _sessionExpired() {
+  if (!currentUser) return false;
+  const at = +localStorage.getItem('_loginAt') || 0;
+  return !localStorage.getItem('cu') || (at > 0 && Date.now() - at > SESSION_MS);
+}
+function _sessionLogout() {
+  try { sessionStorage.setItem('_sessionExpiredMsg', '1'); } catch (e) {}
+  logout();
+}
+function _sessionCheck(trigger) {
+  if (!_sessionExpired()) return false;
+  const at = +localStorage.getItem('_loginAt') || 0;
+  const wayOver = at > 0 && Date.now() - at > SESSION_MS + 2 * 60 * 60 * 1000;
+  if (trigger !== 'goScreen' && !wayOver && _deployBusy()) { _sessionBar(); return false; }
+  _sessionLogout();
+  return true;
+}
+function _sessionBar() {
+  if (document.getElementById('session-bar')) return;
+  const el = document.createElement('div');
+  el.id = 'session-bar'; el.setAttribute('role', 'status');
+  el.style.cssText = 'position:fixed;top:0;left:50%;transform:translateX(-50%);z-index:20001;background:#fff4e6;color:#8a4b08;border:1px solid #ffc078;border-top:none;border-radius:0 0 8px 8px;padding:6px 14px;font-size:12.5px;font-weight:600;box-shadow:0 2px 8px rgba(0,0,0,.08);';
+  el.textContent = '로그인한 지 12시간이 지났어요. 쓰던 내용을 저장하면, 메뉴를 옮길 때 다시 로그인 화면으로 가요.';
+  document.body.appendChild(el);
+}
+setInterval(() => _sessionCheck(document.hidden ? 'hidden' : 'tick'), 60000);
+document.addEventListener('visibilitychange', () => { _sessionCheck(document.hidden ? 'hidden' : 'visible'); });
 function checkAuth() {
   const saved = localStorage.getItem('cu');
   if (!saved) return false;
   try {
     const u = JSON.parse(saved);
     if (!u || !u.id || !u.name) { localStorage.removeItem('cu'); return false; }
-    // 7일 세션 만료 (2026-11-24, 12시간 → 7일. 새 코드 반영은 배포 감지 새로고침이 맡으므로 매일 재로그인할 필요 없음)
+    // 세션 12시간 (2026-12-02 다시 12시간으로 — 7일 세션 동안 11-30에 열어 둔 탭이 절전에서 깨어나 옛 데이터로 캠페인을 덮어쓴 사고 후.
+    // 열어 둔 탭도 _sessionCheck가 1분마다·깨어날 때 확인해 로그아웃시킨다)
     const loginAt = +localStorage.getItem('_loginAt') || 0;
-    if (loginAt && Date.now() - loginAt > 7 * 24 * 60 * 60 * 1000) {
+    if (loginAt && Date.now() - loginAt > SESSION_MS) {
       localStorage.removeItem('cu');
       localStorage.removeItem('_loginAt');
       return false;
@@ -563,6 +595,12 @@ async function login() {
   currentUser = user;
   localStorage.setItem('cu', JSON.stringify(user));
   localStorage.setItem('_loginAt', Date.now());
+  // 아이디 저장 체크박스(2026-12-02) — 아이디만 저장, 비밀번호는 브라우저 비밀번호 저장 기능에 맡김
+  try {
+    if (document.getElementById('login-save-id')?.checked) localStorage.setItem('savedLoginId', id);
+    else localStorage.removeItem('savedLoginId');
+  } catch (e) {}
+  document.getElementById('login-info')?.style.setProperty('display', 'none');
   // 마지막 로그인 시각 — 사용자관리 목록에 표시한다. users 문서에 바로 기록(merge)하고,
   // 세션의 user 객체에도 즉시 반영해 두어 onSnapshot 반영 전에도 UI가 맞게 보이게 한다.
   if (window._db && user.id) {
@@ -2800,7 +2838,8 @@ function closeSidebar() {
 
 function goScreen(name, skipPush) {
   const _usagePerfStart = performance.now();
-  // 세션 만료 체크 (로그인 화면 전환 시 제외)
+  // 세션 만료 체크 (로그인 화면 전환 시 제외) — 12시간 지났으면 로그아웃(구독·출입증 정리 후 로그인 화면)
+  if (name !== 'login' && _sessionCheck('goScreen')) return;
   if (name !== 'login' && !checkAuth()) { goScreen('login', true); return; }
   if (!_screenAllowed(name)) { goScreen('dashboard', true); return; }
   // 메뉴 이동(=goScreen 실행)마다 배포 버전을 가볍게 체크 — 로그인/새로고침 때만 확인하던 걸
