@@ -15950,6 +15950,8 @@ function _taxEnsureLoaded() {
   if (!window._db) return Promise.resolve();
   if (_taxLoadStarted) return _taxLoadedP;
   _taxLoadStarted = true;
+  const quick = _taxQuickLoad();
+  _taxQuickApply(); // 미리 받아 둔 게 있으면 바로 넣고 화면 막기 해제(이 안에서 _loadApply)
   _loadStart('tax');
   const col = window._db.collection('taxInvoices');
   const fail = e => console.error('[FB] 세금계산서 구독 실패:', e);
@@ -15963,14 +15965,18 @@ function _taxEnsureLoaded() {
     _taxRebuild();
     _taxLoadedResolve(); _loadDone('tax');
   };
-  _taxQuickLoad(col);
-  col.where('monthKey', '>=', _taxWindowKey()).onSnapshot(_FB_META, snap => {
-    _fbMarkSynced('taxInvoices', snap);
-    _taxApplySnap('win', snap); gotWin = true; done();
-  }, e => { fail(e); gotWin = true; done(); });
-  col.where('monthKey', '==', '').onSnapshot(_FB_META, snap => {
-    _taxApplySnap('nomonth', snap); gotNoMonth = true; done();
-  }, e => { fail(e); gotNoMonth = true; done(); });
+  // 큰 구독(약 3천 건)은 빠른 불러오기가 끝난 뒤 시작 — 같은 연결에서 큰 응답이 작은 조회를 뒤로 밀어 1~2초 걸렸음(최대 1.5초만 기다림)
+  const startBig = () => {
+    col.where('monthKey', '>=', _taxWindowKey()).onSnapshot(_FB_META, snap => {
+      _fbMarkSynced('taxInvoices', snap);
+      _taxApplySnap('win', snap); gotWin = true; done();
+    }, e => { fail(e); gotWin = true; done(); });
+    col.where('monthKey', '==', '').onSnapshot(_FB_META, snap => {
+      _taxApplySnap('nomonth', snap); gotNoMonth = true; done();
+    }, e => { fail(e); gotNoMonth = true; done(); });
+  };
+  Promise.race([quick, new Promise(r => setTimeout(r, 1500))]).then(() => { _taxQuickApply(); startBig(); });
+  quick.then(_taxQuickApply);
   col.orderBy('id', 'desc').limit(1).onSnapshot(snap => { snap.forEach(d => { _taxMaxId = Math.max(_taxMaxId, +d.data().id || 0); }); }, fail);
   col.orderBy('groupId', 'desc').limit(1).onSnapshot(snap => { snap.forEach(d => { _taxMaxGroupId = Math.max(_taxMaxGroupId, +d.data().groupId || 0); }); }, fail);
   return _taxLoadedP;
@@ -15978,20 +15984,34 @@ function _taxEnsureLoaded() {
 // 빠른 불러오기(2026-12-02): 세금계산서 화면 기본 보기(미발행)는 20건 안팎인데 예전엔 3천 건을 다 받을 때까지
 // 화면을 막았다. 미발행 문서(taxStatus '')와 그 묶음(groupId)의 나머지 문서만 먼저 받아 바로 그리고, 화면 막기를 푼다.
 // 나머지는 위 정식 구독이 이어서 받는다(그동안 다른 숫자는 '불러오는 중…').
-async function _taxQuickLoad(col) {
-  try {
-    const first = await col.where('taxStatus', '==', '').get();
-    if (_taxLoaded) return;
-    const gids = [...new Set(first.docs.map(d => _taxGroupId(d.data())))];
-    const snaps = [first];
-    for (let i = 0; i < gids.length; i += 10) snaps.push(await col.where('groupId', 'in', gids.slice(i, i + 10)).get());
-    if (_taxLoaded) return;
-    snaps.forEach(sn => _taxApplySnap('quick', sn));
-    // 세금계산서 화면은 이제 막지 않고, 빈 결과 자리만 잠깐 회색 줄로
-    delete _LOAD_SCREENS.tax;
-    if (!_LOAD_QUIET.tax.includes('tax')) _LOAD_QUIET.tax.push('tax');
-    _loadApply();
-  } catch (e) { console.error('[FB] 세금계산서 빠른 불러오기 실패:', e); }
+// 접속 몇 초 뒤 한가할 때 미리 받아 두므로(문서 70건 안팎, _fbStartData) 메뉴에 들어가면 바로 그려진다.
+// 미리 받은 것은 _taxQuickSnaps에만 두고, 세금계산서를 실제로 쓰기 시작할 때(_taxEnsureLoaded) TAX_DATA에 넣는다
+// — 다른 화면이 '일부만 받은 세금계산서'를 전체로 오해하지 않게.
+let _taxQuickP = null, _taxQuickSnaps = null, _taxQuickApplied = false;
+function _taxQuickLoad() {
+  if (_taxQuickP) return _taxQuickP;
+  if (!window._db) return Promise.resolve();
+  const col = window._db.collection('taxInvoices');
+  _taxQuickP = (async () => {
+    try {
+      const first = await col.where('taxStatus', '==', '').get();
+      const gids = [...new Set(first.docs.map(d => _taxGroupId(d.data())))];
+      const chunks = [];
+      for (let i = 0; i < gids.length; i += 10) chunks.push(gids.slice(i, i + 10));
+      const rest = await Promise.all(chunks.map(g => col.where('groupId', 'in', g).get())); // 한 번에 같이 보냄
+      _taxQuickSnaps = [first, ...rest];
+    } catch (e) { _taxQuickP = null; console.error('[FB] 세금계산서 빠른 불러오기 실패:', e); }
+  })();
+  return _taxQuickP;
+}
+function _taxQuickApply() {
+  if (_taxQuickApplied || !_taxQuickSnaps || _taxLoaded || !_taxLoadStarted) return;
+  _taxQuickApplied = true;
+  _taxQuickSnaps.forEach(sn => _taxApplySnap('quick', sn));
+  // 세금계산서 화면은 이제 막지 않고, 빈 결과 자리만 잠깐 회색 줄로
+  delete _LOAD_SCREENS.tax;
+  if (!_LOAD_QUIET.tax.includes('tax')) _LOAD_QUIET.tax.push('tax');
+  _loadApply();
 }
 function _taxEnsureFull() {
   if (!window._db) return Promise.resolve();
@@ -16147,6 +16167,12 @@ function _fbStartData() {
   _fbWatchUsers();
   if (currentUser) _fbWatchNotifications();
   _fbDataQueue.splice(0).forEach(fn => { try { fn(); } catch (e) { console.error('[FB] 구독 시작 실패:', e); } });
+  // 첫 화면이 뜬 뒤 한가할 때 작은 것들을 미리 받아 둠(2026-12-02) — 메뉴에 들어가면 바로 그려지게.
+  // KPI 목표(문서 1개), 세금계산서 미발행 묶음(70건 안팎). 큰 세금계산서 전체는 여전히 들어갈 때 받음.
+  setTimeout(() => {
+    try { if (!_kpiUnsub) _fbWatchKpiTargets(_kpiYear, true); } catch (e) { console.error('[FB] KPI 미리 받기 실패:', e); }
+    if (!_taxLoadStarted) _taxQuickLoad();
+  }, 3000);
 }
 window._fbWhenDataStart = fn => { if (_fbDataStarted) fn(); else _fbDataQueue.push(fn); };
 (async function _fbBoot() {
@@ -16383,7 +16409,7 @@ const _KPI_QTR_COLS = ['01','02','03','Q1','04','05','06','Q2','07','08','09','Q
 const _KPI_QTR_MAP  = { Q1:['01','02','03'], Q2:['04','05','06'], Q3:['07','08','09'], Q4:['10','11','12'] };
 
 let _kpiWatchYear = null;
-function _fbWatchKpiTargets(year) {
+function _fbWatchKpiTargets(year, silent) {
   if (_kpiUnsub && _kpiWatchYear === String(year)) {
     // 이미 이 연도를 구독 중 — 받은 목표로 바로 그림(2026-12-02, 들어올 때마다 다시 구독하던 것 중단)
     if (document.getElementById('screen-kpi')?.classList.contains('active')) renderKpi();
@@ -16392,7 +16418,7 @@ function _fbWatchKpiTargets(year) {
   if (_kpiUnsub) { _kpiUnsub(); _kpiUnsub = null; }
   if (!window._db) return;
   _kpiWatchYear = String(year);
-  _loadStart('kpi');
+  if (!silent) _loadStart('kpi');
   _kpiUnsub = window._db.collection('settings').doc('kpi_targets_' + year)
     .onSnapshot(doc => {
       KPI_DATA = doc.exists ? doc.data() : {};
