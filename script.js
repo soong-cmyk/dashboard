@@ -12752,16 +12752,19 @@ function renderTaxList() {
   const issuedCnt  = displayGroups.filter(([gid, items]) => !_isSuperseded(gid) && _repOf(items).taxStatus === '완료').length;
   const paidCnt    = displayGroups.filter(([gid, items]) => !_isSuperseded(gid) && _repOf(items).paid === '완료').length;
   const totalGroups = new Set(TAX_DATA.map(t => _taxGroupId(t))).size;
-  if (_el('tax-cnt'))     _el('tax-cnt').innerHTML        = `${displayGroups.length}건 <span style="font-size:13px;font-weight:400;color:var(--text3);">/ 전체 ${totalGroups}건</span>`;
-  if (_el('tax-cnt-sub')) _el('tax-cnt-sub').textContent = `발행 ${issuedCnt}건 · 입금완료 ${paidCnt}건`;
-  if (_el('tax-supply')) _el('tax-supply').textContent = _v(totalSupply);
-  if (_el('tax-vat'))    _el('tax-vat').textContent    = _v(totalVat);
-  if (_el('tax-unpaid')) _el('tax-unpaid').textContent = totalUnpaid ? totalUnpaid.toLocaleString() : '—';
+  // 빠른 불러오기(미발행 건만 먼저)로 그린 상태 — 미발행 건수·목록만 정확하고 나머지 숫자는 다 받은 뒤에 채움(2026-12-02)
+  const _part = !_taxLoaded, _wait = '<span style="color:var(--text3);font-weight:400;">불러오는 중…</span>';
+  const _exact = !_part || _taxQuickFilter === 'unissued';
+  if (_el('tax-cnt'))     _el('tax-cnt').innerHTML        = _exact ? `${displayGroups.length}건 <span style="font-size:13px;font-weight:400;color:var(--text3);">/ 전체 ${_part ? '불러오는 중…' : totalGroups + '건'}</span>` : _wait;
+  if (_el('tax-cnt-sub')) _el('tax-cnt-sub').textContent = _exact ? `발행 ${issuedCnt}건 · 입금완료 ${paidCnt}건` : '';
+  if (_el('tax-supply')) _el('tax-supply').textContent = _exact ? _v(totalSupply) : '…';
+  if (_el('tax-vat'))    _el('tax-vat').textContent    = _exact ? _v(totalVat) : '…';
+  if (_el('tax-unpaid')) _el('tax-unpaid').textContent = _exact ? (totalUnpaid ? totalUnpaid.toLocaleString() : '—') : '…';
 
   // 퀵필터 카드 업데이트
   if (_el('tax-unissued-cnt'))   _el('tax-unissued-cnt').textContent   = unissuedCnt   + '건';
-  if (_el('tax-unpaid-cnt'))     _el('tax-unpaid-cnt').textContent     = unpaidCnt     + '건';
-  if (_el('tax-correction-cnt')) _el('tax-correction-cnt').textContent = correctionCnt + '건';
+  if (_el('tax-unpaid-cnt'))     _el('tax-unpaid-cnt').textContent     = _part ? '…' : unpaidCnt     + '건';
+  if (_el('tax-correction-cnt')) _el('tax-correction-cnt').textContent = _part ? '…' : correctionCnt + '건';
   _el('tax-card-unissued')?.classList.toggle('tax-qf-active', _taxQuickFilter === 'unissued');
   _el('tax-card-unpaid')?.classList.toggle('tax-qf-active', _taxQuickFilter === 'unpaid');
   const chipCorr = _el('tax-chip-correction');
@@ -15879,6 +15882,9 @@ function _taxApplySnap(key, snap) {
       _taxMap.set(id, ch.doc.data());
     }
   });
+  _taxRebuild();
+}
+function _taxRebuild() {
   TAX_DATA.length = 0;
   TAX_DATA.push(..._taxMap.values());
   TAX_DATA.sort((a, b) => (b.id || 0) - (a.id || 0));
@@ -15894,7 +15900,16 @@ function _taxEnsureLoaded() {
   const col = window._db.collection('taxInvoices');
   const fail = e => console.error('[FB] 세금계산서 구독 실패:', e);
   let gotWin = false, gotNoMonth = false;
-  const done = () => { if (gotWin && gotNoMonth && !_taxLoaded) { _taxLoaded = true; _taxLoadedResolve(); _loadDone('tax'); } };
+  const done = () => {
+    if (!(gotWin && gotNoMonth) || _taxLoaded) return;
+    _taxLoaded = true;
+    // 빠른 불러오기로 먼저 받은 문서는 이제 정식 구독이 갖고 있음 — 'quick' 표시만 떼고, 그 사이 지워진 건 정리
+    let gone = false;
+    _taxSrc.forEach((src, id) => { if (src.delete('quick') && !src.size) { _taxSrc.delete(id); _taxMap.delete(id); gone = true; } });
+    _taxRebuild();
+    _taxLoadedResolve(); _loadDone('tax');
+  };
+  _taxQuickLoad(col);
   col.where('monthKey', '>=', _taxWindowKey()).onSnapshot(_FB_META, snap => {
     _fbMarkSynced('taxInvoices', snap);
     _taxApplySnap('win', snap); gotWin = true; done();
@@ -15905,6 +15920,24 @@ function _taxEnsureLoaded() {
   col.orderBy('id', 'desc').limit(1).onSnapshot(snap => { snap.forEach(d => { _taxMaxId = Math.max(_taxMaxId, +d.data().id || 0); }); }, fail);
   col.orderBy('groupId', 'desc').limit(1).onSnapshot(snap => { snap.forEach(d => { _taxMaxGroupId = Math.max(_taxMaxGroupId, +d.data().groupId || 0); }); }, fail);
   return _taxLoadedP;
+}
+// 빠른 불러오기(2026-12-02): 세금계산서 화면 기본 보기(미발행)는 20건 안팎인데 예전엔 3천 건을 다 받을 때까지
+// 화면을 막았다. 미발행 문서(taxStatus '')와 그 묶음(groupId)의 나머지 문서만 먼저 받아 바로 그리고, 화면 막기를 푼다.
+// 나머지는 위 정식 구독이 이어서 받는다(그동안 다른 숫자는 '불러오는 중…').
+async function _taxQuickLoad(col) {
+  try {
+    const first = await col.where('taxStatus', '==', '').get();
+    if (_taxLoaded) return;
+    const gids = [...new Set(first.docs.map(d => _taxGroupId(d.data())))];
+    const snaps = [first];
+    for (let i = 0; i < gids.length; i += 10) snaps.push(await col.where('groupId', 'in', gids.slice(i, i + 10)).get());
+    if (_taxLoaded) return;
+    snaps.forEach(sn => _taxApplySnap('quick', sn));
+    // 세금계산서 화면은 이제 막지 않고, 빈 결과 자리만 잠깐 회색 줄로
+    delete _LOAD_SCREENS.tax;
+    if (!_LOAD_QUIET.tax.includes('tax')) _LOAD_QUIET.tax.push('tax');
+    _loadApply();
+  } catch (e) { console.error('[FB] 세금계산서 빠른 불러오기 실패:', e); }
 }
 function _taxEnsureFull() {
   if (!window._db) return Promise.resolve();
@@ -15935,8 +15968,11 @@ _renderCalLegend();
 //  ② 그동안 화면에 그려지는 빈 결과 문구('…가 없습니다', '데이터 없음' 등)를 '불러오는 중…'으로 바꿔 보여줌
 //     (데이터가 도착하면 각 화면이 다시 그려지면서 진짜 결과로 바뀜)
 const _dataLoading = new Set();
-const _EMPTY_RE = /^(해당 조건의 )?(데이터가 없습니다|데이터 없음|캠페인이 없습니다|세금계산서가 없습니다|조건에 맞는 (일지|캠페인)가 없습니다|기록이 없습니다|대상 캠페인이 없습니다|정산 완료된 캠페인이 없습니다|CTR 데이터가 없습니다|검색 결과가 없습니다|발송 시각이 있는 CTR 데이터가 없습니다|해당 조건의 캠페인이 없습니다)\.?$/;
-const _LOADING_HTML = '&nbsp;'; // 빈 결과 자리는 잠깐 비움 const _LOADING_HTML_OLD = '<span class="data-loading-inline"><span class="btn-spin" style="border-color:var(--border2);border-top-color:var(--accent);"></span>불러오는 중…</span>';
+const _EMPTY_RE = /^(해당 조건의 )?(데이터가 없습니다|데이터 없음|캠페인이 없습니다|세금계산서가 없습니다|조건에 맞는 (일지|캠페인|광고주|매체)가 없습니다|(조건에 맞는 |내부업무 )?기록이 없습니다|등록된 일지가 없습니다|이력이 없습니다|해당 월 캠페인이 없습니다|대상 캠페인이 없습니다|정산 완료된 캠페인이 없습니다|CTR 데이터가 없습니다|검색 결과가 없습니다|발송 시각이 있는 CTR 데이터가 없습니다|해당 조건의 캠페인이 없습니다)\.?$/;
+// 빈 결과 자리는 데이터가 올 때까지 회색 줄(스켈레톤)로 — 예전엔 비워 둬서 0.2초쯤 아무것도 없는 화면이 어색했음(2026-12-02)
+const _LOADING_HTML = '<span class="ld-skel" aria-label="불러오는 중"><i style="width:92%"></i><i style="width:76%"></i><i style="width:58%"></i></span>';
+const _LOADING_HTML_SM = '<span class="ld-skel ld-skel-sm" aria-label="불러오는 중"><i></i></span>';
+const _LOADING_HTML_BLANK = '&nbsp;'; // 예전 방식 const _LOADING_HTML_OLD = '<span class="data-loading-inline"><span class="btn-spin" style="border-color:var(--border2);border-top-color:var(--accent);"></span>불러오는 중…</span>';
 let _loadObserver = null;
 function _loadPill() {
   let el = document.getElementById('data-loading-pill');
@@ -15952,7 +15988,7 @@ function _loadSwapEmpty(root) {
     const t = (el.textContent || '').trim();
     if (t.length > 40 || !_EMPTY_RE.test(t)) continue;
     el.setAttribute('data-loading-ph', t);
-    el.innerHTML = _LOADING_HTML;
+    el.innerHTML = el.tagName === 'SPAN' ? _LOADING_HTML_SM : _LOADING_HTML;
   }
 }
 // 2026-11-27 속도 개선: 예전엔 무엇을 불러오든 본문 전체를 흐리게 막았다(메뉴마다 막혀 무겁게 느껴짐).
