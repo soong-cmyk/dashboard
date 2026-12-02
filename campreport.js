@@ -362,14 +362,18 @@
     }
     if (!window._fbFns || !window._fbFns.httpsCallable) { CR.insightErr = 'AI 호출 불가(로그인/함수 미연결)'; CR.insightLoading = false; paginate(); return; }
     CR.insightLoading = true; CR.insightErr = null; paginate();
+    var bz = window._busyStart ? window._busyStart('AI 인사이트를 만드는 중…', 12000, 0) : null;
+    var bzDone = function () { if (bz) { bz.done(); bz = null; } };
     try {
       window._fbFns.httpsCallable('generateReportInsight')({ stats: statsPayload() }).then(function (r) {
+        bzDone();
         var txt = (r && r.data && r.data.text) || '';
         CR.insightText = txt || '• 인사이트를 생성하지 못했습니다. [✨ 다시 생성]을 눌러주세요.';
         CR.insightLoading = false;
         try { localStorage.setItem(key, CR.insightText); } catch (x) {}
         paginate();
       }).catch(function (err) {
+        bzDone();
         CR.insightLoading = false;
         var code = (err && err.code) ? String(err.code) : '';
         var msg = (err && err.message) || '';
@@ -383,7 +387,7 @@
         CR.insightErr = hint + (code ? ' [' + code + ']' : '');
         paginate();
       });
-    } catch (e) { CR.insightLoading = false; CR.insightErr = 'AI 호출 오류'; paginate(); }
+    } catch (e) { bzDone(); CR.insightLoading = false; CR.insightErr = 'AI 호출 오류'; paginate(); }
   }
 
   // ───────── 페이지 분할(블록 단위) ─────────
@@ -472,7 +476,14 @@
   // ───────── PPT(PptxGenJS, 요소별 편집개체) ─────────
   function exportPPT() {
     if (typeof PptxGenJS === 'undefined') { window._libLoad('pptx').then(exportPPT, window._libFail('pptx')); return; }
-    if (window.toast) toast('⏳ PPT 생성 중…', 'ok');
+    // 진행 막대를 먼저 칠한 뒤 만든다(2026-12-02) — 만드는 동안은 화면이 멈춤
+    var bz = window._busyStart ? window._busyStart('PPT 파일을 만드는 중…', 4000, 0) : null;
+    requestAnimationFrame(function () { setTimeout(function () {
+      try { buildPPT(bz); }
+      catch (e) { console.error('[리포트] PPT 만들기 실패:', e); if (bz) bz.done(); if (window.toast) toast('⚠ PPT 만들기 실패', 'warn'); }
+    }, 0); });
+  }
+  function buildPPT(bz) {
     var land = CR.orient === 'land';
     var W = land ? 11.69 : 8.27, H = land ? 8.27 : 11.69, M = 0.45, FONT = '맑은 고딕';
     var pptx = new PptxGenJS();
@@ -564,7 +575,7 @@
     });
 
     var fname = 'campaign_report_' + (CR.camp.id || Date.now()) + '.pptx';
-    pptx.writeFile({ fileName: fname }).then(function () { if (window.toast) toast('✓ PPT 저장됨', 'ok'); if (window._usageLogDownload) _usageLogDownload('캠페인리포트PPT'); }).catch(function (e) { if (window.toast) toast('⚠ PPT 저장 실패', 'warn'); });
+    pptx.writeFile({ fileName: fname }).then(function () { if (bz) bz.done(); if (window.toast) toast('✓ PPT 저장됨', 'ok'); if (window._usageLogDownload) _usageLogDownload('캠페인리포트PPT'); }).catch(function (e) { if (bz) bz.done(); console.error('[리포트] PPT 저장 실패:', e); if (window.toast) toast('⚠ PPT 저장 실패', 'warn'); });
   }
   function fitBox(w, h, bw, bh) {
     if (!w || !h) return { w: bw, h: bh };

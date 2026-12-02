@@ -7493,17 +7493,66 @@ const _LIB_SRC = {
   exceljs: { g: 'ExcelJS',   src: 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js',               label: '엑셀' },
   pptx:    { g: 'PptxGenJS', src: 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.min.js',      label: 'PPT' },
 };
+// ── 진행 막대: 엑셀·PPT·AI 리포트처럼 몇 초 걸리는 일 (2026-12-02, 사용자 요청 — 일지 빠른작성 막대 모양) ──
+// const bz = _busyStart('엑셀 파일을 만드는 중…', 예상ms, 보이기까지ms); … bz.done();
+// 실제 진행률을 알 수 없는 일이라 예상 시간에 맞춰 92%까지 천천히 차고, 끝나면 100%로 채운 뒤 사라진다.
+// 여러 일이 겹치면 막대 하나로 보여 주고 글자는 가장 최근 일, 막대는 뒤로 가지 않는다.
+const _busyJobs = [];
+let _busyTick = null, _busyPct = 0, _busyHideT = null;
+function _busyEl() {
+  let el = document.getElementById('busy-prog');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'busy-prog'; el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite');
+    el.innerHTML = '<div class="busy-top"><span id="busy-prog-label"></span><span id="busy-prog-time" class="busy-time"></span></div><div class="busy-bar"><div class="busy-fill" id="busy-prog-fill"></div></div>';
+    document.body.appendChild(el);
+  }
+  return el;
+}
+function _busyStart(label, estMs, delayMs) {
+  const job = { label, est: estMs || 3000, delay: delayMs == null ? 0 : delayMs, t0: performance.now(), on: true };
+  _busyJobs.push(job);
+  clearTimeout(_busyHideT); _busyHideT = null;
+  if (!_busyTick) _busyTick = setInterval(_busyRender, 200);
+  _busyRender();
+  return {
+    set(l) { job.label = l; _busyRender(); },
+    done() { if (!job.on) return; job.on = false; const i = _busyJobs.indexOf(job); if (i >= 0) _busyJobs.splice(i, 1); _busyRender(); },
+  };
+}
+function _busyRender() {
+  const el = _busyEl(), fill = document.getElementById('busy-prog-fill');
+  if (!_busyJobs.length) {
+    clearInterval(_busyTick); _busyTick = null;
+    if (el.classList.contains('show')) {
+      fill.style.width = '100%';
+      _busyHideT = setTimeout(() => { _busyHideT = null; if (!_busyJobs.length) { el.classList.remove('show'); _busyPct = 0; fill.style.width = '0%'; } }, 400);
+    } else _busyPct = 0;
+    return;
+  }
+  const now = performance.now(), first = _busyJobs[0], last = _busyJobs[_busyJobs.length - 1];
+  const t = now - first.t0;
+  if (!el.classList.contains('show') && _busyJobs.every(j => now - j.t0 < j.delay)) return; // 금방 끝나는 일은 막대 안 띄움
+  const est = Math.max(..._busyJobs.map(j => j.est));
+  _busyPct = Math.max(_busyPct, 3 + 89 * (1 - Math.exp(-t / est)));
+  fill.style.width = _busyPct.toFixed(1) + '%';
+  document.getElementById('busy-prog-label').textContent = last.label;
+  document.getElementById('busy-prog-time').textContent = t >= 1000 ? Math.floor(t / 1000) + '초' : '';
+  el.classList.add('show');
+}
+window._busyStart = _busyStart;
+
 const _libPromises = {};
 function _libLoad(name) {
   const L = _LIB_SRC[name];
   if (typeof window[L.g] !== 'undefined') return Promise.resolve();
   if (_libPromises[name]) return _libPromises[name];
-  if (typeof toast === 'function') toast(L.label + ' 도구를 불러오는 중…', 'ok');
+  const bz = _busyStart(L.label + ' 도구를 불러오는 중…', 1500, 200);
   _libPromises[name] = new Promise((resolve, reject) => {
     const s = document.createElement('script');
     s.src = L.src; s.crossOrigin = 'anonymous';
-    s.onload = () => (typeof window[L.g] !== 'undefined' ? resolve() : reject(new Error(name + ' 로드 후 전역 없음')));
-    s.onerror = () => { delete _libPromises[name]; s.remove(); reject(new Error(name + ' 라이브러리 받기 실패')); };
+    s.onload = () => { bz.done(); typeof window[L.g] !== 'undefined' ? resolve() : reject(new Error(name + ' 로드 후 전역 없음')); };
+    s.onerror = () => { bz.done(); delete _libPromises[name]; s.remove(); reject(new Error(name + ' 라이브러리 받기 실패')); };
     document.head.appendChild(s);
   });
   return _libPromises[name];
@@ -7518,13 +7567,29 @@ window._libLoad = _libLoad; window._libFail = _libFail;
 
 function _xlsxDownload(rows, filename) {
   if (typeof XLSX === 'undefined') return _libLoad('xlsx').then(() => _xlsxDownload(rows, filename), _libFail('xlsx'));
-  const ws = XLSX.utils.aoa_to_sheet(rows);
-  // 헤더 행 스타일 (굵게) - xlsx-lite에서 지원
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, 'Sheet1');
-  XLSX.writeFile(wb, filename);
-  _usageLogDownload(String(filename).split('_')[0]);   // 캠페인목록·데이터점검·매체수익성·광고주수익성
+  // 막대를 먼저 칠한 뒤 파일을 만든다(만드는 동안은 화면이 멈춰서, 그 전에 보여야 함)
+  const bz = _busyStart('엑셀 파일을 만드는 중…', 800, 0);
+  requestAnimationFrame(() => setTimeout(() => {
+    try {
+      const ws = XLSX.utils.aoa_to_sheet(rows);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Sheet1');
+      XLSX.writeFile(wb, filename);
+      _usageLogDownload(String(filename).split('_')[0]);   // 캠페인목록·데이터점검·매체수익성·광고주수익성
+    } catch (e) { console.error('[엑셀] 파일 만들기 실패:', e); toast('엑셀 파일을 만들지 못했습니다.', 'err'); }
+    finally { bz.done(); }
+  }, 0));
 }
+// ExcelJS로 만드는 큰 엑셀(정산·계산서 이미지 포함·광고주 히스토리)은 함수 전체에 진행 막대를 씌운다
+['downloadSettlementExcel', 'downloadInvoiceExcel', 'perfHistoryExcel'].forEach(n => {
+  const f = window[n];
+  if (typeof f !== 'function') return;
+  window[n] = async function (...args) {
+    const bz = _busyStart('엑셀 파일을 만드는 중…', 3000, 0);
+    try { await new Promise(r => requestAnimationFrame(() => setTimeout(r, 0))); return await f.apply(this, args); }
+    finally { bz.done(); }
+  };
+});
 
 // ══════════════════════════════════════════
 // 캠페인 일괄등록 템플릿 (기본형: MMS·LMS·실시간발송·PUSH·카플친·카플친(이미지형)·브랜드M 공통)
@@ -15225,6 +15290,7 @@ function _campApplySnapshot(snap) {
   DATA.length = 0;
   DATA.push(..._campMap.values());
   DATA.sort((a, b) => (b.regDate || '').localeCompare(a.regDate || ''));
+  _kpiIdx = null; // KPI 집계 색인 무효화
   _campRecalcNextNum();
   // 새로고침 시 캠페인 상세 복원 (최초 1회) — windowing으로 로드 범위 밖의 옛날 캠페인이면
   // 그 1건만 추가로 조회해서 링크가 깨지지 않게 한다.
@@ -15944,7 +16010,14 @@ function _loadApply() {
   } else {
     _loadUnblock();
   }
-  _miniPill().classList.toggle('show', !blocking && (_dataLoading.size > 0 || _miniN > 0));
+  _miniPillSet(!blocking && (_dataLoading.size > 0 || _miniN > 0));
+}
+let _miniPillT = null;
+function _miniPillSet(on) {
+  const el = _miniPill();
+  if (!on) { clearTimeout(_miniPillT); _miniPillT = null; el.classList.remove('show'); return; }
+  if (el.classList.contains('show') || _miniPillT) return;
+  _miniPillT = setTimeout(() => { _miniPillT = null; if (_dataLoading.size > 0 || _miniN > 0) el.classList.add('show'); }, 400);
 }
 function _loadStart(key) {
   _dataLoading.add(key);
@@ -16213,9 +16286,16 @@ const _KPI_ML = {'01':'1월','02':'2월','03':'3월','04':'4월','05':'5월','06
 const _KPI_QTR_COLS = ['01','02','03','Q1','04','05','06','Q2','07','08','09','Q3','10','11','12','Q4'];
 const _KPI_QTR_MAP  = { Q1:['01','02','03'], Q2:['04','05','06'], Q3:['07','08','09'], Q4:['10','11','12'] };
 
+let _kpiWatchYear = null;
 function _fbWatchKpiTargets(year) {
+  if (_kpiUnsub && _kpiWatchYear === String(year)) {
+    // 이미 이 연도를 구독 중 — 받은 목표로 바로 그림(2026-12-02, 들어올 때마다 다시 구독하던 것 중단)
+    if (document.getElementById('screen-kpi')?.classList.contains('active')) renderKpi();
+    return;
+  }
   if (_kpiUnsub) { _kpiUnsub(); _kpiUnsub = null; }
   if (!window._db) return;
+  _kpiWatchYear = String(year);
   _loadStart('kpi');
   _kpiUnsub = window._db.collection('settings').doc('kpi_targets_' + year)
     .onSnapshot(doc => {
@@ -16303,19 +16383,44 @@ function _kpiHouseBonbus() {
   return set;
 }
 
+// KPI 집계 색인(2026-12-02): 예전엔 칸 하나(본부·팀·월·기준)마다 DATA 전체(2,600건)를 훑고, 캠페인마다
+// 담당자 찾기(USERS.find)·매출귀속 확인을 다시 해서 KPI 화면 한 번 그리는 데 수십만 번 반복했다.
+// 이제 삭제 아닌 캠페인을 KPI 월(YYYY-MM)·연(YYYY)별로 한 번 묶고, 담당자·매출·취급고는 캠페인당 처음 한 번만
+// 계산해 둔다. 색인은 같은 순간(동기 실행 한 덩어리)에만 쓰고 바로 버려서, 데이터가 바뀌면 다음 계산 때 새로 만든다.
+let _kpiIdx = null;
+function _kpiIndex() {
+  if (_kpiIdx) return _kpiIdx;
+  const map = new Map();
+  for (const c of DATA) {
+    if (c.status === '삭제') continue;
+    const d = _campKpiMonth(c) || '';
+    const e = { c };
+    const ym = d.slice(0, 7), y = d.slice(0, 4);
+    if (ym) { let a = map.get(ym); if (!a) map.set(ym, a = []); a.push(e); }
+    if (y && y !== ym) { let a = map.get(y); if (!a) map.set(y, a = []); a.push(e); }
+  }
+  _kpiIdx = map;
+  Promise.resolve().then(() => { _kpiIdx = null; });
+  return map;
+}
+function _kpiEntries(year, month, bonbu, team) {
+  const list = _kpiIndex().get(month ? `${year}-${month}` : String(year)) || [];
+  if (!bonbu && !team) return list;
+  return list.filter(e => {
+    if (e.u === undefined) e.u = _campKpiUser(e.c) || null;
+    return _kpiOpsMatch(e.u || undefined, bonbu, team);
+  });
+}
 function _kpiCalcActual(year, bonbu, team, month, basis) {
-  const fn = basis === 'turnover' ? _campTurnover : _campNetSales;
-  return DATA.filter(c => {
-    if (c.status === '삭제') return false;
-    if (!_stlHas(c)) return false;
-    const d = _campKpiMonth(c);
-    if (!d.startsWith(month ? `${year}-${month}` : year)) return false;
-    if (bonbu || team) {
-      const u = _campKpiUser(c);
-      if (!_kpiOpsMatch(u, bonbu, team)) return false;
-    }
-    return true;
-  }).reduce((s, c) => s + fn(c), 0);
+  const tv = basis === 'turnover';
+  let sum = 0;
+  for (const e of _kpiEntries(year, month, bonbu, team)) {
+    if (e.stl === undefined) e.stl = _stlHas(e.c);
+    if (!e.stl) continue;
+    if (tv) { if (e.tv === undefined) e.tv = _campTurnover(e.c); sum += e.tv; }
+    else    { if (e.ns === undefined) e.ns = _campNetSales(e.c); sum += e.ns; }
+  }
+  return sum;
 }
 
 // 본부(팀 인자를 주면 그 팀만) 소속 담당자가 등록한 캠페인의 광고주+브랜드 중, 그 달
@@ -16356,16 +16461,7 @@ function _kpiBonbuAdvKpiRateAvg(bonbu, ym, team) {
 // 몇 개든 같은 화면(그 회사 전체)으로 가므로 브랜드별로 줄을 나누지 않고 회사당 하나로 묶는다.
 function _kpiCalcClientList(year, bonbu, team, month) {
   const map = new Map(); // 회사명 -> 브랜드 Set
-  DATA.filter(c => {
-    if (c.status === '삭제') return false;
-    const d = _campKpiMonth(c);
-    if (!d.startsWith(month ? `${year}-${month}` : year)) return false;
-    if (bonbu || team) {
-      const u = _campKpiUser(c);
-      if (!_kpiOpsMatch(u, bonbu, team)) return false;
-    }
-    return true;
-  }).forEach(c => {
+  _kpiEntries(year, month, bonbu, team).map(e => e.c).forEach(c => {
     const k = c.seller || c.adv;
     if (!k) return;
     if (!map.has(k)) map.set(k, new Set());
