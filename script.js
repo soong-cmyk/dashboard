@@ -10725,6 +10725,12 @@ function _taxAutoSupply(c, taxType) {
     return { amt: Math.round(stl.buyAmt || 0), basis: '매입액' };
   }
   const amt = Math.round(stl.amt || 0), ag = Math.round(stl.agFee || 0);
+  // 예외(2026-12-03, 사용자 결정): 마더브레인의 CPA 광고는 '매입액 − 대행수수료'
+  // 예) DB 40건 × 매입단가 22,000 = 880,000 − 대행수수료 132,000 = 748,000원
+  if ((c.seller || c.adv) === '마더브레인' && c.product === 'CPA') {
+    const buy = Math.round(stl.buyAmt || 0);
+    return { amt: buy - ag, basis: `매입액 ${buy.toLocaleString()} − 대행수수료 ${ag.toLocaleString()}원 (마더브레인 CPA)` };
+  }
   if (ag > 0) {
     const sellerName = c.seller || c.adv;
     const sType = SELLER_DATA.find(x => x.company === sellerName)?.type || '';
