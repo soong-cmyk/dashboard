@@ -13,6 +13,8 @@ let _aiMessages = [];                 // Anthropic 포맷 대화(사용자/어�
 let _aiConvId = _aiNewConvId();
 let _aiTurn = 0;
 let _aiBusy = false;
+let _aiLastTables = [];               // 이번 질문에서 집계 도구가 만든 표(엑셀로 받기용, 2026-12-03)
+const _aiTableStore = [];             // 화면에 그린 표들(버튼 번호 → 행)
 let _aiAutoTried = false;             // 최초 로그인 1회 자동 열기 시도 여부(세션 내)
 const _AI_WINDOW_TURNS = 5;           // 슬라이딩 윈도우: 최근 N개 사용자 텍스트 턴만 유지
 
@@ -65,7 +67,7 @@ function _aiToolQueryCampaigns(a) {
   a = a || {};
   const camps = _aiFilterCampaigns(a);
   const groupBy = a.groupBy || 'none';
-  const keyFn = {
+  const KEYS = {
     team: _aiTeamLabel,
     month: c => _campKpiMonth(c),
     advertiser: c => (c.seller || c.adv || '(미지정)'),
@@ -74,7 +76,10 @@ function _aiToolQueryCampaigns(a) {
     category: c => (_getCat(c) || '(미지정)'),
     product: c => (c.product || '(미지정)'),
     none: () => '전체',
-  }[groupBy] || (() => '전체');
+  };
+  // 여러 기준으로 동시에 나누기(2026-12-03): groupBy 다음에 thenBy(최대 2개) — 예: 월 × 카테고리 × 광고주
+  const dims = [groupBy, ...(Array.isArray(a.thenBy) ? a.thenBy : [])].filter((d, i, arr) => d !== 'none' && KEYS[d] && arr.indexOf(d) === i).slice(0, 3);
+  const keyFn = dims.length ? (c => dims.map(d => KEYS[d](c)).join(' | ')) : (() => '전체');
 
   // 성과(발송·클릭·전환)는 상품군별로 따로 집계 — 성과분석 '매체 추천' 탭과 같은 규칙(2026-11-19).
   //  · 상품마다 발송 칸 뜻이 달라(CPA는 c.actual=노출수, DA는 daImp) 섞어 더하면 CTR이 무의미해짐
@@ -126,7 +131,16 @@ function _aiToolQueryCampaigns(a) {
     else if (pgs.length > 1) out.상품군별성과 = Object.fromEntries(pgs.map(k => [k, finishPerf(g.perf[k])])); // 섞이면 합치지 않고 나눠서
     return out;
   };
-  const rows = Object.values(groups).map(finish);
+  const DIM_LABEL = { team: '팀', month: '월', advertiser: '광고주', media: '매체', mediaCategory: '매체구분', category: '카테고리', product: '상품' };
+  let rows = Object.values(groups).map(finish);
+  if (dims.length > 1) {
+    // 기준별 칸으로 풀어 줌 + 월이 있으면 월 순, 그다음 취급고 큰 순
+    rows.forEach(r => { const parts = String(r.group).split(' | '); dims.forEach((d, i) => { r[DIM_LABEL[d]] = parts[i]; }); });
+    rows.sort((x, y) => (dims[0] === 'month' ? String(x.group).localeCompare(String(y.group)) : 0) || y.turnover - x.turnover);
+  }
+  const ROW_CAP = 400, rowTotal = rows.length;
+  if (rows.length > ROW_CAP) rows = rows.slice(0, ROW_CAP);
+  _aiLastTables.push({ title: dims.map(d => DIM_LABEL[d]).join('×') || '합계', dims: dims.map(d => DIM_LABEL[d]), rows: dims.length ? rows : [finish(Object.values(groups)[0] || blank('전체'))] });
   // 합계
   const tot = blank('합계');
   Object.values(groups).forEach(g => {
@@ -134,8 +148,10 @@ function _aiToolQueryCampaigns(a) {
     Object.entries(g.perf).forEach(([pg, p]) => { const t = tot.perf[pg] || (tot.perf[pg] = blankPerf()); PERF_KEYS.forEach(k => t[k] += p[k]); });
   });
   return {
-    groupBy, rows: groupBy === 'none' ? undefined : rows, total: finish(tot),
-    참고: '취급고=실청구액(VAT별도), 매출=취급고−대행료, 마진=이익, 마진율=이익율. 금액 원. ' +
+    groupBy, thenBy: dims.slice(1), rows: groupBy === 'none' ? undefined : rows, total: finish(tot),
+    ...(rowTotal > ROW_CAP ? { 잘림: `행이 ${rowTotal}개라 취급고 큰 순 ${ROW_CAP}개만 담음. 답변 아래 엑셀 버튼으로 받을 수 있는 것도 이 ${ROW_CAP}개` } : {}),
+    엑셀: '이 집계 결과는 답변 아래 [📥 엑셀로 받기] 버튼으로 사용자가 바로 받을 수 있다. 엑셀을 원하면 표를 길게 다시 쓰지 말고 핵심만 요약하고 버튼 안내.',
+    참고: '취급고=실청구액(VAT별도), 매출=취급고−대행료, 마진=매출이익(대시보드 KPI 용어 "매출이익"으로 부를 것), 마진율=이익율. 금액 원. ' +
       '성과(발송·클릭·전환·CTR·전환율·CPA)는 상품군(문자/DA·IPTV/CPA)별로만 집계한다 — 상품군 하나면 그 행에 바로(성과기준=상품군), 여러 개가 섞이면 상품군별성과에 나눠 담았으니 서로 더하거나 평균내지 말 것. ' +
       '발송=문자는 실발송, DA·IPTV·CPA는 노출. 전환=DB등록(문자·CPA)/전환(DA). CTR=클릭÷발송, 전환율=전환÷발송, CPA=취급고÷전환이며 각 비율은 두 값이 모두 입력된 캠페인끼리만 계산(미입력 제외). CPS·퍼미션콜은 성과지표 없음. 성과 미입력 건은 금액 0.',
   };
@@ -474,6 +490,7 @@ async function _aiSendAdminRequest(rawText) {
 
 // ── 에이전트 루프 ──
 async function _aiRun(userText) {
+  _aiLastTables = [];
   _aiMessages.push({ role: 'user', content: userText });
   let guard = 0, lastTool = null, lastArgs = null, tin = 0, tout = 0;
   if (!window._fbFns) { _aiLog({ question: userText, error: 'no-functions' }); return '서버 연결이 안 돼 있어요(로그인 후 다시 시도).'; }
@@ -523,8 +540,59 @@ async function _aiRun(userText) {
 
 /* ───────────────────────────── 위젯 UI ───────────────────────────── */
 function _aiEsc(s) { return String(s == null ? '' : s).replace(/[&<>]/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[m])); }
+// 집계 도구 결과 → 엑셀 행(한글 머리글)
+function _aiAggRowsForXlsx(tb) {
+  const head = [...tb.dims, '건수', '취급고', '대행료', '매출', '매입', '매출이익', '이익율(%)'];
+  const rows = tb.rows.map(r => [...tb.dims.map(d => r[d] ?? (tb.dims.length === 1 ? r.group : '')), r.count, r.turnover, r.agencyFee, r.netSales, r.cost, r.margin, r.marginRate]);
+  return [head, ...rows];
+}
+function _aiTableXlsx(i) {
+  const tb = _aiTableStore[i];
+  if (!tb) return;
+  const d = new Date(), ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+  _xlsxDownload(tb.rows, `AI질의_${String(tb.title || '표').replace(/[\\/:*?"<>|×]/g, '_')}_${ymd}.xlsx`);
+}
+// 답변 속 마크다운 표(| a | b |)를 진짜 표로 그리고 엑셀 버튼을 단다(2026-12-03, 예전엔 글자 그대로 보였음)
+function _aiMdTables(text) {
+  const lines = String(text).split('\n'), out = [];
+  for (let i = 0; i < lines.length; i++) {
+    const isRow = l => /^\s*\|.*\|\s*$/.test(l || '');
+    const isSep = l => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(l || '');
+    if (isRow(lines[i]) && isSep(lines[i + 1])) {
+      const cells = l => l.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(x => x.trim());
+      const rows = [cells(lines[i])];
+      i += 2;
+      while (i < lines.length && isRow(lines[i])) rows.push(cells(lines[i++]));
+      i--;
+      out.push({ table: rows });
+    } else out.push({ line: lines[i] });
+  }
+  return out;
+}
+function _aiCellVal(v) {
+  const t = String(v).replace(/\*\*/g, '').trim();
+  const n = t.replace(/[,원%건\s]/g, '');
+  return /^-?\d+(\.\d+)?$/.test(n) ? +n : t;
+}
 function _aiFmt(text) {
-  // 안전 렌더: 이스케이프 후 내부 딥링크·**굵게**·줄바꿈만. (마크다운 표는 그대로 텍스트로 보임)
+  // 안전 렌더: 이스케이프 후 내부 딥링크·**굵게**·줄바꿈 + 마크다운 표는 표로
+  const parts = _aiMdTables(text);
+  if (parts.some(p => p.table)) {
+    let html = '', buf = [];
+    const flush = () => { if (buf.length) { html += _aiFmtText(buf.join('\n')) + '<br>'; buf = []; } };
+    parts.forEach(p => {
+      if (p.line != null) { buf.push(p.line); return; }
+      flush();
+      const i = _aiTableStore.push({ title: '답변표', rows: p.table.map(r => r.map(_aiCellVal)) }) - 1;
+      html += `<div class="aic-tblwrap"><table class="aic-tbl"><thead><tr>${p.table[0].map(c => `<th>${_aiFmtText(c)}</th>`).join('')}</tr></thead><tbody>${p.table.slice(1).map(r => `<tr>${r.map(c => `<td>${_aiFmtText(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+        <button type="button" class="aic-xlsx" onclick="_aiTableXlsx(${i})">📥 이 표 엑셀로 받기</button>`;
+    });
+    flush();
+    return html.replace(/(<br>)+$/, '');
+  }
+  return _aiFmtText(text);
+}
+function _aiFmtText(text) {
   let h = _aiEsc(text);
   // 캠페인 등 내부 딥링크: [표시](#detail/ID) → 일반클릭=같은 탭(hashchange가 openDetail 호출),
   // Ctrl/Shift/휠클릭=새 탭(딥링크 initRoute 복원). href는 내부 해시(detail/edit/pljump/taxjump)만 허용.
@@ -563,6 +631,12 @@ function _aiInjectStyle() {
 .aic-u{background:var(--accent);color:#fff;border-radius:14px 14px 4px 14px;padding:9px 13px;font-size:13px;line-height:1.5;white-space:pre-wrap;word-break:break-word;}
 .aic-a{background:var(--surface);border:1px solid var(--border);border-left:3px solid var(--accent);border-radius:12px;padding:11px 13px;font-size:13px;line-height:1.6;color:var(--text);word-break:break-word;}
 .aic-a .mut{color:var(--text3);}
+.aic-tblwrap{overflow-x:auto;margin:6px 0 4px;}
+.aic-tbl{border-collapse:collapse;font-size:12px;white-space:nowrap;}
+.aic-tbl th,.aic-tbl td{border:1px solid var(--border);padding:3px 7px;text-align:left;}
+.aic-tbl th{background:var(--surface2);font-weight:600;}
+.aic-xlsx{font-size:11.5px;font-weight:600;color:#1f7a4d;background:#eaf7ef;border:1px solid #b7e1c7;border-radius:6px;padding:4px 9px;cursor:pointer;margin:2px 0;}
+.aic-xlsx:hover{background:#d9f0e2;}
 .aic-link{color:var(--accent);text-decoration:none;border-bottom:1px dashed var(--accent);cursor:pointer;font-weight:500;}
 .aic-link:hover{text-decoration:none;border-bottom-style:solid;}
 .aic-sugg{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px;}
@@ -723,12 +797,17 @@ function _aiAddTyping() {
   d.innerHTML = `<div class="aic-a" style="border-left-color:var(--border);"><div class="aic-typing"><i></i><i></i><i></i></div></div>`;
   t.appendChild(d); _aiScroll();
 }
-function _aiAddBot(text) {
+function _aiAddBot(text, tables) {
   const tp = document.getElementById('aic-typing'); if (tp) tp.remove();
   const t = document.getElementById('aic-thread');
   const d = document.createElement('div');
   d.className = 'aic-msg a';
-  d.innerHTML = `<div class="aic-a">${_aiFmt(text)}</div>`;
+  // 집계 원본(도구 결과) 엑셀 버튼 — AI가 표를 줄여 써도 원본 전체를 받을 수 있게
+  const btns = (tables || []).map(tb => {
+    const i = _aiTableStore.push({ title: tb.title, rows: _aiAggRowsForXlsx(tb) }) - 1;
+    return `<button type="button" class="aic-xlsx" onclick="_aiTableXlsx(${i})">📥 엑셀로 받기 (${_aiEsc(tb.title)} ${tb.rows.length}줄)</button>`;
+  }).join('');
+  d.innerHTML = `<div class="aic-a">${_aiFmt(text)}${btns ? `<div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:6px;">${btns}</div>` : ''}</div>`;
   t.appendChild(d); _aiScroll();
   // 최소화(접힌) 상태에서 답변이 완료되면 런처 아이콘에 빨간 점 표시
   const chat = document.getElementById('aic-chat');
@@ -762,7 +841,7 @@ async function _aiSubmit() {
   let answer;
   try { answer = await _aiRun(text); }
   catch (e) { answer = '오류가 발생했어요: ' + (e?.message || e); }
-  _aiAddBot(answer);
+  _aiAddBot(answer, _aiLastTables.filter(t => t.rows && t.rows.length > 1));
   const nUser = _aiMessages.filter(m => m.role === 'user' && typeof m.content === 'string').length;
   document.getElementById('aic-ctx').textContent = `대화 진행 중 · ${nUser}턴 (최근 5턴 기억)`;
   _aiBusy = false;
