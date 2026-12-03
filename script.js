@@ -13990,7 +13990,12 @@ function openTaxAutoGen() {
   _taxEditGid = null; // 이전 수정발행 세션이 취소/X/ESC로 종료돼 남아있을 수 있는 상태 초기화
   _taxGenAdvSet   = new Set(TAX_DATA.filter(t => t.campaignId && (t.taxType === 'adv' || !t.taxType)).map(t => t.campaignId));
   _taxGenMediaSet = new Set(TAX_DATA.filter(t => t.campaignId && t.taxType === 'media').map(t => t.campaignId));
+  // 최근 3개월(이번 달 포함, 세금계산서 월 = 정산월 있으면 정산월 기준)만(2026-12-03, 사용자 결정 — 스크롤로 찾지 않음,
+  // 예전엔 1월분부터 1,868건이 다 나와 창이 늦게 떴다)
+  const _n = new Date(), _from = new Date(_n.getFullYear(), _n.getMonth() - 2, 1);
+  const _fromYm = `${_from.getFullYear()}-${String(_from.getMonth() + 1).padStart(2, '0')}`;
   _taxGenEligible = DATA.filter(c => {
+    if (_taxYm(c) < _fromYm) return false;
     if (!_taxIsSettled(c)) return false;
     const mediaRec = MEDIA_DATA.find(m => m.company === c.media);
     const canAdv   = !c.taxAdvReq   && !_taxGenAdvSet.has(c.id);
