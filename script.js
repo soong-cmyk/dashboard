@@ -14035,6 +14035,9 @@ function openTaxAutoGen() {
   const sellers  = [...new Set(_taxGenEligible.map(c => c.seller||c.adv||'').filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ko'));
   const medias   = [...new Set(_taxGenEligible.map(c => c.media||'').filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ko'));
   const managers = [...new Set(_taxGenEligible.map(c => c.ops||'').filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ko'));
+  const products = [...new Set(_taxGenEligible.map(c => c.product||'').filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ko'));
+  const fProd = document.getElementById('tax-gen-fProduct');
+  if (fProd) { fProd.innerHTML = '<option value="">상품 전체</option>' + products.map(v=>`<option>${_escHtml(v)}</option>`).join(''); fProd.value = ''; }
   const fMonth  = document.getElementById('tax-gen-fMonth');
   const fSeller = document.getElementById('tax-gen-fSeller');
   const fMedia  = document.getElementById('tax-gen-fMedia');
@@ -14090,17 +14093,19 @@ function taxGenRenderList() {
   const fSeller = document.getElementById('tax-gen-fSeller')?.value || '';
   const fMedia  = document.getElementById('tax-gen-fMedia')?.value  || '';
   const fMgr    = document.getElementById('tax-gen-fManager')?.value || '';
+  const fProd   = document.getElementById('tax-gen-fProduct')?.value || '';
   const fSearch = (document.getElementById('tax-gen-fSearch')?.value || '').trim().toLowerCase();
   const filtered = _taxGenEligible.filter(c => {
     if (fMonth  && _taxMonthLabel(c) !== fMonth)                    return false;
     if (fSeller && (c.seller||c.adv||'') !== fSeller)              return false;
     if (fMedia  && (c.media||'') !== fMedia)                        return false;
     if (fMgr    && (c.ops||'') !== fMgr)                            return false;
+    if (fProd   && (c.product||'') !== fProd)                       return false;
     if (fSearch && !_stlQMatch(c, fSearch)) return false; // 정산 검색창과 같은 기준(매체사·매입처 포함)
     return true;
   });
   // 필터·검색이 바뀌면 다시 150줄부터
-  const _key = [fMonth, fSeller, fMedia, fMgr, fSearch].join('|');
+  const _key = [fMonth, fSeller, fMedia, fMgr, fProd, fSearch].join('|');
   if (_key !== _taxGenLastKey && !_taxGenKeepN) _taxGenShowN = TAX_GEN_PAGE;
   _taxGenLastKey = _key; _taxGenKeepN = false;
   const shown = filtered.slice(0, _taxGenShowN);
