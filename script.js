@@ -14040,7 +14040,7 @@ function openTaxAutoGen() {
   const fMedia  = document.getElementById('tax-gen-fMedia');
   const fMgr    = document.getElementById('tax-gen-fManager');
   if (fMonth) {
-    fMonth.innerHTML = '<option value="">발송월 전체</option>' + months.map(v=>`<option>${_escHtml(v)}</option>`).join('');
+    fMonth.innerHTML = '<option value="">월 전체</option>' + months.map(v=>`<option>${_escHtml(v)}</option>`).join('');
     fMonth.value = '';
   }
   if (fSeller) fSeller.innerHTML = '<option value="">광고주/대행사 전체</option>' + sellers.map(v=>`<option>${_escHtml(v)}</option>`).join('');
@@ -14105,7 +14105,7 @@ function taxGenRenderList() {
   _taxGenLastKey = _key; _taxGenKeepN = false;
   const shown = filtered.slice(0, _taxGenShowN);
   const countEl = document.getElementById('tax-gen-count');
-  if (countEl) countEl.textContent = filtered.length > shown.length ? `${filtered.length}건 (최근 ${shown.length}건 표시)` : `${filtered.length}건`;
+  if (countEl) countEl.textContent = `${filtered.length}건`;
   const tbody = document.getElementById('tax-gen-tbody');
   if (!tbody) return;
   if (!filtered.length) {

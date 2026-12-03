@@ -2911,7 +2911,7 @@
           <!-- 필터 -->
           <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap;">
             <select class="form-sel" id="tax-gen-fMonth" onchange="taxGenRenderList()" style="width:100px;">
-              <option value="">발송월 전체</option>
+              <option value="">월 전체</option>
             </select>
             <select class="form-sel" id="tax-gen-fSeller" onchange="taxGenRenderList()" style="width:150px;">
               <option value="">광고주/대행사 전체</option>
@@ -2925,6 +2925,7 @@
             <input class="form-input" id="tax-gen-fSearch" placeholder="캠페인·매출처·매체사" title="캠페인명 / ID / 매출처 / 매체사 / 매입처 검색" oninput="_inputDebounce('taxgen', taxGenRenderList)" style="width:160px;">
             <span id="tax-gen-count" style="font-size:12px;color:var(--text3);margin-left:4px;"></span>
           </div>
+          <div style="font-size:11.5px;color:var(--text3);margin:-6px 0 10px;">월은 <b>정산월이 있는 상품(CPA · CPS · DA · IPTV)은 정산월</b>, 나머지는 발송월 기준이에요. 최근 3개월(이번 달 포함)만 나와요.</div>
           <!-- 전체선택 + 일괄설정 + 실시간 합계 -->
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;gap:10px;">
             <div style="display:flex;align-items:center;gap:12px;">
