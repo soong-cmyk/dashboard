@@ -483,6 +483,7 @@ window.addEventListener('storage', (e) => {
 });
 function _deployReloadNow(logEntry) {
   console.log('[deploy] 새로고침', logEntry);
+  if (logEntry && logEntry.reloadAt === 'goScreen') _reloadAimTarget();
   // reload 직후엔 콘솔이 지워지므로 localStorage에도 남겨 다음 로드 때 다시 찍는다(_plReportPastDeployReload)
   localStorage.setItem('_deployReloadLog', JSON.stringify(logEntry));
   // 해시는 그대로 둔 채 새로고침 — initRoute()가 딥링크(#pljump/#taxjump/#detail)까지 복원(2026-09-08)
@@ -2903,8 +2904,17 @@ function closeSidebar() {
   document.getElementById('sidebar-overlay').classList.remove('show');
 }
 
+// 메뉴를 눌러 새로고침될 때(새 배포·끊긴 연결) 새로고침 뒤 '누른 메뉴'가 열리게, 새로고침 직전 주소를 그 메뉴로 바꿔 둔다(2026-12-03).
+// 예전엔 화면을 바꾸기 전에 새로고침해서 원래 보던 화면이 다시 열렸다.
+let _goScreenTarget = null;
+function _reloadAimTarget() {
+  const n = _goScreenTarget;
+  if (!n || n === 'login' || n === 'detail' || n === 'edit' || !document.getElementById('screen-' + n)) return;
+  try { history.replaceState({ screen: n }, '', '#' + n); } catch (e) {}
+}
 function goScreen(name, skipPush) {
   const _usagePerfStart = performance.now();
+  _goScreenTarget = name;
   // 세션 만료 체크 (로그인 화면 전환 시 제외) — 12시간 지났으면 로그아웃(구독·출입증 정리 후 로그인 화면)
   if (name !== 'login' && _sessionCheck('goScreen')) return;
   // 실시간 구독이 죽은 탭이면 메뉴 이동 때 새로고침(쓰는 중이 아니면)
@@ -15240,6 +15250,7 @@ function _fbBrokenTryReload(trigger) {
   if (!window._fbListenersBroken) return false;
   if (trigger !== 'hidden' && _deployBusy()) return false;
   if (trigger === 'hidden' && _deployBusy()) return false;
+  if (trigger === 'goScreen') _reloadAimTarget();
   location.reload();
   return true;
 }
