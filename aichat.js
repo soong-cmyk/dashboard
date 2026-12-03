@@ -662,6 +662,7 @@ function _aiInjectStyle() {
 .aic-u{background:var(--accent);color:#fff;border-radius:14px 14px 4px 14px;padding:9px 13px;font-size:13px;line-height:1.5;white-space:pre-wrap;word-break:break-word;}
 .aic-a{background:var(--surface);border:1px solid var(--border);border-left:3px solid var(--accent);border-radius:12px;padding:11px 13px;font-size:13px;line-height:1.6;color:var(--text);word-break:break-word;}
 .aic-a .mut{color:var(--text3);}
+.aic-new{background:#eaf7ef;border:1px solid #b7e1c7;border-radius:8px;padding:8px 10px;margin-bottom:10px;font-size:12.5px;line-height:1.55;color:var(--text);}
 .aic-tblwrap{overflow-x:auto;margin:6px 0 4px;}
 .aic-tbl{border-collapse:collapse;font-size:12px;white-space:nowrap;}
 .aic-tbl th,.aic-tbl td{border:1px solid var(--border);padding:3px 7px;text-align:left;}
@@ -698,6 +699,7 @@ function _aiBuild() {
   launch.innerHTML = '✦<span class="aic-dot" id="aic-dot"></span>';
   launch.onclick = _aiOpen;
   document.body.appendChild(launch);
+
 
   const chat = document.createElement('div');
   chat.className = 'aic-chat';
@@ -770,7 +772,13 @@ function _aiInitResize(chat) {
   });
 }
 
+// 새 기능 알림: 기능이 바뀔 때 AI_NEW_FEATURE 값만 바꾸면 모두에게 다시 빨간 점이 뜬다
+const AI_NEW_FEATURE = 'excel-20261203';
+function _aiNewFeatureKey() { return '_aicNew_' + AI_NEW_FEATURE + '_' + (typeof currentUser !== 'undefined' && currentUser ? currentUser.id : ''); }
+function _aiNewFeatureUnseen() { try { return !localStorage.getItem(_aiNewFeatureKey()); } catch (e) { return false; } }
+function _aiNewFeatureSeen() { try { localStorage.setItem(_aiNewFeatureKey(), '1'); } catch (e) {} }
 function _aiOpen() {
+  _aiNewFeatureSeen();
   document.getElementById('aic-chat').style.display = 'flex';
   document.getElementById('aic-launch').style.display = 'none';
   const dot = document.getElementById('aic-dot'); if (dot) dot.style.display = 'none';  // 열면 완료 표시 해제
@@ -792,7 +800,9 @@ function _aiSeed() {
   const t = document.getElementById('aic-thread');
   const d = document.createElement('div');
   d.className = 'aic-msg a';
-  d.innerHTML = `<div class="aic-a">안녕하세요 👋 저는 <b>캠페인·정산 데이터와 프로젝트일지를 조회·집계</b>해 답하는 도우미예요. 이런 걸 물어볼 수 있어요:
+  // 새 기능 안내(2026-12-03~12-31) — 맨 위
+  const _newNote = new Date() < new Date('2026-12-31T23:59:59') ? `<div class="aic-new"><b>🆕 엑셀로 받을 수 있어요</b><br>답변 아래 <b>[📥 엑셀로 받기]</b> 버튼을 누르면 집계 결과를 엑셀 파일로 받아요. 답변 속 표도 표마다 받을 수 있어요.<br><span class="mut">예: "11월 월별·카테고리별·광고주별 매출, 매출이익 엑셀로"</span></div>` : '';
+  d.innerHTML = `<div class="aic-a">${_newNote}안녕하세요 👋 저는 <b>캠페인·정산 데이터와 프로젝트일지를 조회·집계</b>해 답하는 도우미예요. 이런 걸 물어볼 수 있어요:
     <div style="margin-top:9px;display:flex;flex-direction:column;gap:8px;">
       <div><b>📊 숫자 집계</b> — 취급고·대행료·매출·마진·발송량 등을 본부/팀/월/광고주/매체/상품별로<br><span class="mut">예: "10월 1본부 CPA 취급고", "르노 월별 마진 추이", "매체별 매출"</span></div>
       <div><b>📋 캠페인 목록</b> — 조건에 맞는 캠페인 명단<br><span class="mut">예: "성과 안 넣은 캠페인", "온리원 10월 캠페인", "ㅇㅇㅇ 담당 캠페인"</span></div>
@@ -891,6 +901,8 @@ function _aiInit() {
     const loggedIn = (typeof currentUser !== 'undefined' && !!currentUser);
     const chatOpen = chat.style.display === 'flex';
     if (!loggedIn) { launch.style.display = 'none'; if (chatOpen) chat.style.display = 'none'; return; }
+    // 새 기능 알림 빨간 점(2026-12-03, 성과분석 메뉴의 N처럼) — 로그인한 사람이 아직 안 열어 봤으면 표시, 열면 사라짐
+    if (!chatOpen && _aiNewFeatureUnseen()) { const dot = document.getElementById('aic-dot'); if (dot) dot.style.display = 'block'; }
     // 최초 로그인(이 브라우저에서 처음)엔 챗을 한 번 열어 사용법을 보여준다 — 프로젝트일지 온보딩과 동일 패턴.
     if (!_aiAutoTried) {
       _aiAutoTried = true;
