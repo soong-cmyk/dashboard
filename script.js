@@ -3055,7 +3055,8 @@ function goScreen(name, skipPush) {
   }
   if (name === 'users')  { _renderUserMgmtList(); }
   if (name === 'usage')  { usageSwitchTab('menu'); }
-  if (name === 'tax' || name === 'settlement') _taxEnsureLoaded(); // 세금계산서는 쓰는 화면에서만 불러옴(읽기 절감)
+  if (name === 'settlement') _taxEnsureLoaded(); // 세금계산서는 쓰는 화면에서만 불러옴(읽기 절감)
+  if (name === 'tax') _taxScreenEnter();          // 세금계산서 화면은 필터 기간만(renderTaxList가 _taxEnsureForView로) — 2026-12-03
   if (name === 'aiquery' && typeof _aiqRenderScreen === 'function') { _aiqRenderScreen(); }
   if (name === 'report-3bonbu' && typeof window.r3Enter === 'function') window.r3Enter();
   _loadApply();
@@ -12857,8 +12858,9 @@ function resetTaxFilter() {
   _taxQuickFilter = 'unissued';
   const now = new Date();
   const el = id => document.getElementById(id);
+  if (el('tax-fBasis'))   el('tax-fBasis').value   = 'req';   // 기본: 요청일 기준 이번 달(2026-12-03, 사용자 결정)
   if (el('tax-year'))     el('tax-year').value     = String(now.getFullYear());
-  if (el('tax-month'))    el('tax-month').value     = '';
+  if (el('tax-month'))    el('tax-month').value     = String(now.getMonth() + 1).padStart(2, '0');
   if (el('tax-fManager')) el('tax-fManager').value  = '';
   if (el('tax-fCompany')) el('tax-fCompany').value  = '';
   _taxPopulateManagerFilter();
@@ -12889,12 +12891,13 @@ function renderTaxList() {
   const logBtn = document.getElementById('btn-tax-delete-log');
   if (logBtn) logBtn.style.display = currentUser?.isAdmin ? '' : 'none';
   _taxPopulateManagerFilter();
+  const basis   = document.getElementById('tax-fBasis')?.value   || 'req'; // 요청일(기본)·발행일·집행월(2026-12-03)
   const year    = document.getElementById('tax-year')?.value     || '';
   const month   = document.getElementById('tax-month')?.value    || '';
   const manager = document.getElementById('tax-fManager')?.value || '';
   const company = (document.getElementById('tax-fCompany')?.value || '').trim().toLowerCase();
   // 기본 범위(작년 1월~) 밖을 볼 때만 전체 불러오기 — 옛날 연도 선택, 검색
-  if (!_taxFullStarted && ((year && +year < _taxWindowYear()) || company)) _taxEnsureFull();
+  const _viewReady = _taxEnsureForView(basis, year, month, company); // 보는 기간의 세금계산서만 받기
 
   // 캠페인을 번호로 바로 찾기(2026-12-03) — 예전엔 검색 때 세금계산서 줄마다 DATA.find로 캠페인 2,600건을 훑어
   // (약 3,000줄 × 2,600) 한 글자 칠 때마다 화면이 멈췄다
@@ -12917,8 +12920,14 @@ function renderTaxList() {
   // 그룹 단위 필터링 (어느 항목이라도 조건에 맞으면 그룹 전체 유지)
   const _groupMatches = (items, gid) => {
     const rep = _repOf(items);
-    if (year    && !(rep.month || '').includes(year+'년')) return false;
-    if (month   && !(rep.month || '').includes(parseInt(month)+'월')) return false;
+    if (basis === 'month') {
+      if (year    && !(rep.month || '').includes(year+'년')) return false;
+      if (month   && !(rep.month || '').includes(parseInt(month)+'월')) return false;
+    } else {
+      const d = (basis === 'issue' ? rep.issueDate : rep.reqDate) || '';
+      if (year  && d.slice(0, 4) !== year) return false;
+      if (month && d.slice(5, 7) !== month) return false;
+    }
     if (manager && rep.createdBy !== manager) return false;
     if (company) {
       // 공통 검색(2026-11-30): T번호·업체명·법인명·캠페인ID + 연결된 캠페인의 공통 검색 범위. 초성·여러 단어 지원
@@ -12990,7 +12999,7 @@ function renderTaxList() {
   const paidCnt    = displayGroups.filter(([gid, items]) => !_isSuperseded(gid) && _repOf(items).paid === '완료').length;
   const totalGroups = new Set(TAX_DATA.map(t => _taxGroupId(t))).size;
   // 빠른 불러오기(미발행 건만 먼저)로 그린 상태 — 미발행 건수·목록만 정확하고 나머지 숫자는 다 받은 뒤에 채움(2026-12-02)
-  const _part = !_taxLoaded, _wait = '<span style="color:var(--text3);font-weight:400;">불러오는 중…</span>';
+  const _part = !_viewReady, _wait = '<span style="color:var(--text3);font-weight:400;">불러오는 중…</span>';
   const _exact = !_part || _taxQuickFilter === 'unissued';
   if (_el('tax-cnt'))     _el('tax-cnt').innerHTML        = _exact ? `${displayGroups.length}건 <span style="font-size:13px;font-weight:400;color:var(--text3);">/ 전체 ${_part ? '불러오는 중…' : totalGroups + '건'}</span>` : _wait;
   if (_el('tax-cnt-sub')) _el('tax-cnt-sub').textContent = _exact ? `발행 ${issuedCnt}건 · 입금완료 ${paidCnt}건` : '';
@@ -16449,8 +16458,7 @@ function _taxEnsureLoaded(silent) {
   };
   Promise.race([quick, new Promise(r => setTimeout(r, 1500))]).then(() => { _taxQuickApply(); startBig(); });
   quick.then(_taxQuickApply);
-  col.orderBy('id', 'desc').limit(1).onSnapshot(snap => { snap.forEach(d => { _taxMaxId = Math.max(_taxMaxId, +d.data().id || 0); }); }, fail);
-  col.orderBy('groupId', 'desc').limit(1).onSnapshot(snap => { snap.forEach(d => { _taxMaxGroupId = Math.max(_taxMaxGroupId, +d.data().groupId || 0); }); }, fail);
+  _taxWatchMax();
   return _taxLoadedP;
 }
 // 빠른 불러오기(2026-12-02): 세금계산서 화면 기본 보기(미발행)는 20건 안팎인데 예전엔 3천 건을 다 받을 때까지
@@ -16476,8 +16484,8 @@ function _taxQuickLoad() {
   })();
   return _taxQuickP;
 }
-function _taxQuickApply() {
-  if (_taxQuickApplied || !_taxQuickSnaps || _taxLoaded || !_taxLoadStarted) return;
+function _taxQuickApply(force) {
+  if (_taxQuickApplied || !_taxQuickSnaps || _taxLoaded || (!_taxLoadStarted && !force)) return;
   _taxQuickApplied = true;
   _taxQuickSnaps.forEach(sn => _taxApplySnap('quick', sn));
   // 세금계산서 화면은 이제 막지 않고, 빈 결과 자리만 잠깐 회색 줄로
@@ -16485,6 +16493,58 @@ function _taxQuickApply() {
   if (!_LOAD_QUIET.tax.includes('tax')) _LOAD_QUIET.tax.push('tax');
   _loadApply();
 }
+// ── 세금계산서 화면: 보는 기간만 받기 (2026-12-03, 사용자 제안) ──
+// 예전엔 세금계산서 메뉴에 들어가면 약 3,100줄을 다 받았다. 이제 필터 기준(요청일·발행일)과 기간(기본 이번 달)에 맞는 것만
+// 날짜 범위로 받는다(이번 달 요청일 기준 약 110줄). 요청일·발행일은 한 묶음 안에서 같아 묶음이 쪼개지지 않는다(실측).
+// 집행월 기준·연도 전체는 예전처럼 넓게, 검색은 전체에서. 받은 범위는 계속 구독(다른 사람 변경 실시간).
+const _taxRanges = new Map(); // 'r:필드:시작' → { ready }
+let _taxMaxStarted = false;
+function _taxWatchMax() {
+  if (_taxMaxStarted || !window._db) return;
+  _taxMaxStarted = true;
+  const col = window._db.collection('taxInvoices'), fail = e => console.error('[FB] 세금계산서 구독 실패:', e);
+  col.orderBy('id', 'desc').limit(1).onSnapshot(snap => { snap.forEach(d => { _taxMaxId = Math.max(_taxMaxId, +d.data().id || 0); }); }, fail);
+  col.orderBy('groupId', 'desc').limit(1).onSnapshot(snap => { snap.forEach(d => { _taxMaxGroupId = Math.max(_taxMaxGroupId, +d.data().groupId || 0); }); }, fail);
+}
+function _taxScreenEnter() {
+  _taxWatchMax();
+  // 미발행 묶음(미리 받아 둔 것)도 바로 넣음 — 기간 밖의 미발행이 있어도 '세발 미완료'에 잡히게
+  _taxQuickLoad().then(() => _taxQuickApply(true));
+}
+function _taxEnsureRange(field, from, to, silent) {
+  if (!window._db) return true;
+  if (_taxFullStarted && _taxFullDone) return true;
+  const key = `r:${field}:${from}:${to}`;
+  const st = _taxRanges.get(key);
+  if (st) return st.ready;
+  const ns = { ready: false };
+  _taxRanges.set(key, ns);
+  _taxWatchMax();
+  _LOAD_QUIET[key] = ['tax'];   // 세금계산서 화면은 막지 않고 빈 자리만 회색 줄
+  if (!silent) _loadStart(key); // 접속 후 미리 받기는 표시 없이
+  window._db.collection('taxInvoices').where(field, '>=', from).where(field, '<', to).onSnapshot(_FB_META, snap => {
+    _taxApplySnap(key, snap);
+    if (!ns.ready) { ns.ready = true; _loadDone(key); _taxRebuild(); }
+  }, e => { console.error('[FB] 세금계산서 기간 구독 실패:', e); if (!ns.ready) { ns.ready = true; _loadDone(key); } });
+  return false;
+}
+// 필터에 맞게 받기 — 다 받았으면 true(위쪽 숫자를 바로 보여도 됨), 받는 중이면 false('…')
+function _taxEnsureForView(basis, year, month, company) {
+  if (company) { _taxEnsureFull(); return _taxFullDone; }                 // 검색은 전체에서
+  if (basis === 'month' || !year) {                                        // 집행월 기준·연도 전체는 예전처럼
+    if (year && +year < _taxWindowYear()) { _taxEnsureFull(); return _taxFullDone; }
+    _taxEnsureLoaded(); return _taxLoaded || _taxFullDone;
+  }
+  const field = basis === 'issue' ? 'issueDate' : 'reqDate';
+  let from, to;
+  if (month) {
+    const m = +month, y = +year;
+    from = `${y}-${String(m).padStart(2, '0')}-01`;
+    to = m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`;
+  } else { from = `${year}-01-01`; to = `${+year + 1}-01-01`; }
+  return _taxEnsureRange(field, from, to);
+}
+let _taxFullDone = false;
 function _taxEnsureFull() {
   if (!window._db) return Promise.resolve();
   _taxEnsureLoaded();
@@ -16493,7 +16553,7 @@ function _taxEnsureFull() {
   _loadStart('taxFull');
   window._db.collection('taxInvoices').onSnapshot(_FB_META, snap => {
     _taxApplySnap('full', snap);
-    if (!snap.metadata.fromCache) { _taxFullResolve(); _loadDone('taxFull'); }
+    if (!snap.metadata.fromCache) { _taxFullDone = true; _taxFullResolve(); _loadDone('taxFull'); }
   }, e => { console.error('[FB] 세금계산서 전체 구독 실패:', e); _taxFullResolve(); _loadDone('taxFull'); });
   return _taxFullP;
 }
@@ -16646,7 +16706,11 @@ function _fbStartData() {
     try { if (!_kpiUnsub) _fbWatchKpiTargets(_kpiYear, true); } catch (e) { console.error('[FB] KPI 미리 받기 실패:', e); }
     if (!_taxLoadStarted) _taxQuickLoad();
   }, 3000);
-  setTimeout(() => { if (!_taxLoadStarted) _taxEnsureLoaded(true); }, 6000);
+  // 세금계산서 화면 기본 보기(요청일 기준 이번 달)만 6초 뒤 미리 받아 둠 — 전체(약 3,100줄) 대신 약 110줄(2026-12-03)
+  setTimeout(() => {
+    const n = new Date(), y = n.getFullYear(), m = n.getMonth() + 1;
+    _taxEnsureRange('reqDate', `${y}-${String(m).padStart(2, '0')}-01`, m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`, true);
+  }, 6000);
 }
 window._fbWhenDataStart = fn => { if (_fbDataStarted) fn(); else _fbDataQueue.push(fn); };
 if (localStorage.getItem('cu')) {
