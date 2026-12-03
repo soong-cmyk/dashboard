@@ -1951,6 +1951,45 @@ function _usageLogWarn(msg, type) {
   window._db.collection('warnStatsDaily').doc(_usageDateStr(new Date())).set({
     [k]: { m, s, t: type, n: inc(1), u: { [currentUser.id]: inc(1) } }
   }, { merge: true }).catch(e => { try { (console.__origError || console.warn)('[사용현황] 경고 기록 실패', e); } catch (_) {} });
+  // 자세히 보기용 한 줄(2026-12-03) — 위 합계는 '같은 문구 몇 번'만 남아 언제·누가·어떤 캠페인·어떤 칸인지 알 수 없었다.
+  // 원래 문구(칸 이름·숫자 그대로), 사람, 화면, 보고 있던 캠페인, 열린 팝업을 남긴다. 사용현황 '경고 문구' 줄을 누르면 보인다.
+  try {
+    const scr = document.querySelector('.screen.active')?.id || '';
+    const camp = (scr === 'screen-detail' || scr === 'screen-edit') && typeof currentDetailId !== 'undefined' ? (currentDetailId || null) : null;
+    window._db.collection('warnEvents').add({
+      k, m, raw: String(msg || '').replace(/\s+/g, ' ').trim().slice(0, 200), s, t: type || '',
+      uid: currentUser.id, name: currentUser.name || '', at: new Date().toISOString(), date: _usageDateStr(new Date()),
+      camp, modal: document.querySelector('.modal-overlay.open')?.id || null,
+    }).catch(() => {});
+  } catch (_) {}
+}
+// 사용현황 '경고 문구' 줄을 누르면 그 문구가 뜬 기록을 펼침(2026-12-03~ 기록분)
+async function _usageWarnDetail(k, tr) {
+  const next = tr.nextElementSibling;
+  if (next && next.classList.contains('usage-warn-detail')) { next.remove(); return; }
+  const row = document.createElement('tr');
+  row.className = 'usage-warn-detail';
+  row.innerHTML = `<td colspan="4" style="background:var(--surface2);padding:10px 14px;font-size:12px;color:var(--text3);">불러오는 중…</td>`;
+  tr.after(row);
+  try {
+    const snap = await window._db.collection('warnEvents').where('k', '==', k).limit(300).get();
+    const list = snap.docs.map(d => d.data()).sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 50);
+    const cell = row.firstElementChild;
+    if (!list.length) { cell.textContent = '자세한 기록이 없어요. 12월 3일부터 쌓이고, 그 전 것은 합계만 있어요.'; return; }
+    const fmt = iso => { const d = new Date(iso); return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+    cell.style.color = 'var(--text)';
+    cell.innerHTML = `<div style="font-weight:600;margin-bottom:6px;">최근 ${list.length}건 (12월 3일부터 기록)</div>
+      <table style="width:100%;border-collapse:collapse;font-size:12px;"><tbody>${list.map(e => `<tr>
+        <td style="padding:3px 8px 3px 0;white-space:nowrap;color:var(--text3);">${fmt(e.at)}</td>
+        <td style="padding:3px 8px;white-space:nowrap;">${_escHtml(e.name || e.uid || '')}</td>
+        <td style="padding:3px 8px;">${_escHtml(e.raw || e.m || '')}</td>
+        <td style="padding:3px 8px;white-space:nowrap;">${e.camp ? `<a href="#detail/${_escHtml(e.camp)}" style="color:var(--accent);">${_escHtml(e.camp)}</a>` : ''}</td>
+        <td style="padding:3px 0 3px 8px;white-space:nowrap;color:var(--text3);">${_escHtml(e.modal || '')}</td>
+      </tr>`).join('')}</tbody></table>`;
+  } catch (e) {
+    row.firstElementChild.textContent = '기록을 불러오지 못했어요.';
+    console.error('[사용현황] 경고 문구 자세히 불러오기 실패:', e);
+  }
 }
 
 async function _usageLogAction(label) {
@@ -2158,7 +2197,7 @@ async function renderUsageActionStats() {
     warnSnap?.forEach(d => {
       if (!inCur(d.id)) return;
       Object.entries(d.data()).forEach(([k, w]) => {
-        const x = warns[k] || (warns[k] = { m: w.m, s: w.s, t: w.t, n: 0, u: {} });
+        const x = warns[k] || (warns[k] = { k, m: w.m, s: w.s, t: w.t, n: 0, u: {} });
         x.n += w.n || 0;
         Object.entries(w.u || {}).forEach(([uid, c]) => { if (!uMap[uid]?.isAdmin) x.u[uid] = (x.u[uid] || 0) + c; });
       });
@@ -2166,11 +2205,11 @@ async function renderUsageActionStats() {
     const warnRows = Object.values(warns).filter(w => w.n).sort((a, b) => b.n - a.n).slice(0, 30);
     const warnCard = `<div class="table-card" style="margin-top:16px;">
       <div class="table-header"><span class="card-title" style="font-size:15px;font-weight:600;">⚠ 많이 뜬 경고 문구</span>
-        <span style="font-size:11px;color:var(--text3);margin-left:8px;">${periodTxt} · 11/30부터 기록 · 숫자는 #, 따옴표 속 이름은 …로 묶음 · 여러 사람에게 자주 뜨면 그 입력칸·안내가 헷갈린다는 신호</span></div>
+        <span style="font-size:11px;color:var(--text3);margin-left:8px;">${periodTxt} · 11/30부터 기록 · 숫자는 #, 따옴표 속 이름은 …로 묶음 · 여러 사람에게 자주 뜨면 그 입력칸·안내가 헷갈린다는 신호 · <b>줄을 누르면 언제·누가·어떤 캠페인에서 떴는지</b>(12/3부터)</span></div>
       ${warnRows.length ? `<div class="table-wrap"><table class="data-table" style="font-size:12.5px;"><thead><tr>
         ${th('문구')}${th('화면')}${th('횟수', 1)}${th('사람 수', 1)}
-      </tr></thead><tbody>${warnRows.map(w => `<tr>
-        <td>${w.t === 'err' ? '<span style="color:var(--red);font-weight:600;">오류</span> ' : ''}${_escHtml(w.m)}</td>
+      </tr></thead><tbody>${warnRows.map(w => `<tr style="cursor:pointer;" onclick="_usageWarnDetail('${_escHtml(w.k)}', this)" title="눌러서 자세히 보기">
+        <td>${w.t === 'err' ? '<span style="color:var(--red);font-weight:600;">오류</span> ' : w.t === 'info' ? '<span style="color:var(--text3);font-weight:600;">안내</span> ' : ''}${_escHtml(w.m)}</td>
         <td style="white-space:nowrap;color:var(--text2);">${_escHtml(USAGE_SCREEN_LABELS[w.s] || w.s || '—')}</td>
         <td style="text-align:right;font-weight:600;">${w.n.toLocaleString()}</td>
         <td style="text-align:right;" title="${_escHtml(Object.entries(w.u).sort((a, b) => b[1] - a[1]).map(([uid, c]) => (uMap[uid]?.name || uid) + ' ' + c + '회').join('\n'))}">${Object.keys(w.u).length}명</td>
@@ -6325,6 +6364,7 @@ function openDelModal() {
 
 function confirmDel() {
   const c = DATA[currentDetailIdx];
+  const _delId = c?.id || '';
   if (c) {
     _fbSaveDeletedCampaign({ ...c, deletedAt: _nowStr(), deletedBy: currentUser?.name || '—' });
     _fbDeleteCampaign(c.id);
@@ -6342,7 +6382,10 @@ function confirmDel() {
   } else {
     goScreen('campaigns');
   }
-  toast('🗑 캠페인이 삭제되었습니다', 'err');
+  // 사용자가 직접 지운 것이라 오류가 아님 — 안내로 보여 주고 사용현황엔 '안내'로 번호와 함께 남김(2026-12-03)
+  const _delMsg = `🗑 캠페인${_delId ? `(${_delId})` : ''}이 삭제되었습니다`;
+  toast(_delMsg, 'ok');
+  _usageLogWarn(_delMsg, 'info');
 }
 
 function openEditTarget() {
