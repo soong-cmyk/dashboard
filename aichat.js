@@ -29,13 +29,18 @@ function _aiCampMonthMatch(c, a) {
   if (a.year) return m.startsWith(a.year);
   return true;
 }
+// 이름 느슨하게 비교(2026-12-03): 'TMAP'↔'Tmap', '헬로 100'↔'헬로100', '주식회사 키즈노트'↔'키즈노트'
+function _aiLoose(v) { return String(v || '').replace(/주식회사|\(주\)|㈜|\s/g, '').toLowerCase(); }
+function _aiNameHit(name, want) { const a = _aiLoose(name), b = _aiLoose(want); return !!a && !!b && (a === b || a.includes(b) || b.includes(a)); }
 function _aiFilterCampaigns(a) {
   a = a || {};
+  const mediaList = Array.isArray(a.mediaList) ? a.mediaList.filter(Boolean) : null;
   return DATA.filter(c => {
     if (c.status === '삭제') return false;
     if (!_aiCampMonthMatch(c, a)) return false;
     if (a.product && c.product !== a.product) return false;
-    if (a.media && c.media !== a.media) return false;
+    if (a.media && !_aiNameHit(c.media, a.media)) return false;
+    if (mediaList && mediaList.length && !mediaList.some(m => _aiNameHit(c.media, m))) return false;
     if (a.mediaCategory && _aiMediaCat(c.media) !== a.mediaCategory) return false;
     if (a.advertiser && (c.seller || c.adv) !== a.advertiser) return false;
     if (a.brand && c.content !== a.brand) return false;
@@ -165,17 +170,39 @@ function _aiPerfGroup(c) {
 }
 
 // ── 도구 ②: listCampaigns (명단) ──
+// 캠페인에 연결된 세금계산서(묶음번호·발행상태) — 광고주(매출)/매체(매입·수수료) 따로(2026-12-03)
+function _aiCampTax(c) {
+  const all = (typeof TAX_DATA !== 'undefined' ? TAX_DATA : []);
+  const superseded = new Set(all.filter(t => t.correctionOf != null).map(t => t.correctionOf));
+  const out = { 광고주: [], 매체: [] };
+  const seen = new Set();
+  all.forEach(t => {
+    if (t.campaignId !== c.id) return;
+    const g = t.groupId != null ? t.groupId : t.id;
+    if (superseded.has(g)) return;
+    const kind = t.taxType === 'media' ? '매체' : '광고주';
+    const key = kind + g; if (seen.has(key)) return; seen.add(key);
+    out[kind].push(`T${g} ${t.company || ''} ${t.taxStatus === '완료' ? '발행완료' : '등록·미발행'}`);
+  });
+  return out;
+}
 function _aiToolListCampaigns(a) {
   a = a || {};
-  const limit = Math.min(Math.max(+a.limit || 20, 1), 50);
-  const camps = _aiFilterCampaigns(a).slice().sort((x, y) => (y.date || '').localeCompare(x.date || ''));
-  const rows = camps.slice(0, limit).map(c => { const pm = _perfMetrics(c); return {
+  const withTax = !!(a.withTax || a.taxMissing);
+  const limit = Math.min(Math.max(+a.limit || (withTax ? 100 : 20), 1), withTax ? 200 : 50);
+  let camps = _aiFilterCampaigns(a).slice().sort((x, y) => (y.date || '').localeCompare(x.date || ''));
+  const taxOf = new Map();
+  if (withTax) camps.forEach(c => taxOf.set(c.id, _aiCampTax(c)));
+  if (a.taxMissing) camps = camps.filter(c => !taxOf.get(c.id)[a.taxMissing === '매체' ? '매체' : '광고주'].length);
+  const rows = camps.slice(0, limit).map(c => { const pm = _perfMetrics(c); const r = {
     id: c.id, 캠페인: _cName(c), 상품: c.product, 발송일시: c.date || null, 종료일: c.dateEnd || null,
     담당: c.ops || null, 광고주: c.seller || c.adv || null, 브랜드: c.content || null, 매체: c.media || null, 매체구분: _aiMediaCat(c.media), 카테고리: _getCat(c) || null,
     상태: c.status || null, 취급고: Math.round(_campTurnover(c)), 성과입력: _stlPerfEntered(c),
     발송노출: pm.reach ?? null, 클릭: pm.clicks ?? null, CTR: pm.ctr ?? null, 전환: pm.conv ?? null,
-  }; });
-  return { total: camps.length, shown: rows.length, rows };
+  }; if (withTax) r.세금계산서 = taxOf.get(c.id); return r; });
+  return { total: camps.length, shown: rows.length, rows,
+    ...(rows.length < camps.length ? { 잘림: `조건에 맞는 ${camps.length}건 중 ${rows.length}건만 담음 — 나머지를 보지 않고 '없다'고 단정하지 말 것(조건을 좁히거나 limit을 늘려 다시 조회)` } : {}),
+    ...(withTax ? { 세금계산서_참고: '세금계산서.광고주=매출(발행) 계산서, 세금계산서.매체=매체 쪽 계산서(매입·대행수수료 청구). 빈 배열이면 이 캠페인에 연결된 계산서가 없음. "등록·미발행"은 등록만 되고 아직 발행 전' } : {}) };
 }
 
 // ── 도구 ③: getCampaign (단건 상세 + 발송문구/추출링크) ──
@@ -388,7 +415,8 @@ function _aiToolQueryTax(a) {
   const list = all.filter(t => {
     if (superseded.has(t.groupId != null ? t.groupId : t.id)) return false;
     if (wantType && (t.taxType || 'adv') !== wantType) return false;
-    if (a.company && (t.company || '') !== a.company) return false;
+    if (a.company && !_aiNameHit(t.company, a.company)) return false;
+    if (a.createdBy && (t.createdBy || '') !== a.createdBy) return false;
     if (a.month && (t.month || '') !== a.month) return false;
     if (a.status === '완료' && t.taxStatus !== '완료') return false;
     if (a.status === '미완료' && t.taxStatus === '완료') return false;
@@ -411,15 +439,18 @@ function _aiToolQueryTax(a) {
   }
   const limit = Math.min(Math.max(+a.limit || 50, 1), 200);
   const rows = list.slice(0, limit).map(t => ({
+    묶음: 'T' + (t.groupId != null ? t.groupId : t.id), 연결캠페인: t.campaignId || null, 작성자: t.createdBy || null,
     발행구분: t.taxType === 'media' ? '매체(매입)' : '광고주(매출)',
     업체: t.company || null, 상호: t.bizName || null, 집행월: t.month || null,
     품목: t.content || null, 공급가액: supplyOf(t), 부가세포함: t.vatAmt || Math.round(supplyOf(t) * 1.1),
     발행상태: t.taxStatus === '완료' ? '발행완료' : '미발행', 입금: t.paid === '완료' ? '완료' : '미입금',
   }));
-  return { 합계: total, 구분: groups, shown: rows.length, rows, 참고: '미완료 건의 공급가액은 연결 캠페인의 현재 정산값(라이브), 발행완료 건은 발행 당시 스냅샷. 아예 등록 안 된 미발행 예정분은 집계에 없음.' };
+  return { 합계: total, 구분: groups, shown: rows.length, rows,
+    ...(rows.length < list.length ? { 잘림: `조건에 맞는 ${list.length}줄 중 ${rows.length}줄만 담음 — 여기 없다고 '없다'고 단정하지 말 것(company·createdBy·taxType으로 좁히거나 limit을 늘려 다시 조회). 캠페인별로 계산서를 뗐는지 보려면 listCampaigns의 withTax/taxMissing이 정확함` } : {}),
+    참고: '한 묶음(T번호)은 여러 줄(대행수수료 합계 줄 + 캠페인별 줄)로 되어 있다. 미완료 건의 공급가액은 연결 캠페인의 현재 정산값(라이브), 발행완료 건은 발행 당시 스냅샷. 아예 등록 안 된 미발행 예정분은 집계에 없음.' };
 }
 
-const _AI_TOOLS = { queryCampaigns: _aiToolQueryCampaigns, listCampaigns: _aiToolListCampaigns, getCampaign: _aiToolGetCampaign, summarizeProjectLogs: _aiToolSummarizeProjectLogs, searchCampaignTargets: _aiToolSearchCampaignTargets, listMedia: _aiToolListMedia, listSellers: _aiToolListSellers, queryTax: async x => { if (typeof _taxEnsureFull === 'function') await _taxEnsureFull(); return _aiToolQueryTax(x); } }; // 세금계산서는 필요할 때만 불러오므로 전부 받은 뒤 조회
+const _AI_TOOLS = { queryCampaigns: _aiToolQueryCampaigns, listCampaigns: async x => { if ((x?.withTax || x?.taxMissing) && typeof _taxEnsureFull === 'function') await _taxEnsureFull(); return _aiToolListCampaigns(x); }, getCampaign: _aiToolGetCampaign, summarizeProjectLogs: _aiToolSummarizeProjectLogs, searchCampaignTargets: _aiToolSearchCampaignTargets, listMedia: _aiToolListMedia, listSellers: _aiToolListSellers, queryTax: async x => { if (typeof _taxEnsureFull === 'function') await _taxEnsureFull(); return _aiToolQueryTax(x); } }; // 세금계산서는 필요할 때만 불러오므로 전부 받은 뒤 조회
 
 // ── 슬라이딩 윈도우 ──
 function _aiTrimmed() {
