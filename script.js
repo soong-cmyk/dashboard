@@ -15128,6 +15128,22 @@ function _campDiff(doc, base) {
   return out;
 }
 
+// 세금계산서·매출처·매체도 같은 방식(2026-12-03) — 객체가 받아진 시점 값(없으면 그 문서의 최근 받은 값)과 비교해 바뀐 칸만.
+// 받은 적 없는 문서(새로 만듦·이름 바꿔 새 키)만 통째로 만든다.
+const _docBaseObj = new WeakMap(), _docBaseKey = new Map();
+function _docRemember(col, key, obj) {
+  try { const b = JSON.parse(JSON.stringify(obj)); _docBaseObj.set(obj, b); _docBaseKey.set(col + '/' + key, b); } catch (e) {}
+}
+async function _fbSaveDiff(col, key, obj, doc) {
+  const ref = window._db.collection(col).doc(key);
+  const base = _docBaseObj.get(obj) || _docBaseKey.get(col + '/' + key);
+  if (!base) { await ref.set(doc); _docRemember(col, key, obj); return; }
+  const diff = _campDiff(doc, base);
+  if (!Object.keys(diff).length) return;
+  await ref.update(diff);
+  _docRemember(col, key, obj);
+}
+
 // ── ② 깨어난 탭은 최신 데이터를 받을 때까지 저장 막기 (2026-12-02 사고 후) ──
 // 절전에서 깨어나거나(30초 간격 시계가 2분 넘게 건너뜀), 30분 넘게 가려졌다 돌아오거나, 인터넷이 다시 연결되면
 // '옛 데이터일 수 있음'으로 보고: Firestore 연결을 한 번 끊었다 다시 붙여 최신 데이터를 받게 하고, 받을 때까지(최대 10초)
@@ -15179,17 +15195,13 @@ async function _fbSaveCampaign(c) {
   if (!window._db) return;
   try {
     if (_staleSince) await _staleWait(); // ② 최신 데이터 확인 뒤 저장
-    let doc = c;
+    let doc = c, imgs = null, prevCnt = 0;
     if (c.daImage !== undefined) {
       // 이번 저장에 이미지가 실려 왔으면(등록·수정 화면, 아직 안 옮긴 옛 문서) 이미지 문서로 옮기고 캠페인엔 개수만
-      const imgs = _campImgArr(c.daImage);
-      const prevCnt = c.daImageCount || 0;
+      imgs = _campImgArr(c.daImage);
+      prevCnt = c.daImageCount || 0;
       doc = { ...c }; delete doc.daImage;
       if (imgs.length || prevCnt) doc.daImageCount = imgs.length;
-      const ref = window._db.collection('campaignImages').doc(c.id);
-      if (imgs.length) await ref.set({ images: imgs, updatedAt: new Date().toISOString() });
-      else if (prevCnt) await ref.delete();
-      _campImgCache.set(c.id, Promise.resolve(imgs));
       if (doc.daImageCount !== undefined) c.daImageCount = doc.daImageCount;
     }
     const ref = window._db.collection('campaigns').doc(c.id);
@@ -15204,7 +15216,13 @@ async function _fbSaveCampaign(c) {
         if (doc.daImage === undefined) delete _campBase.get(c)?.daImage;
       }
     } else {
-      await ref.set(doc); // 처음 만드는 캠페인(또는 받은 적 없는 객체)
+      await _fbCreateCampaign(c, doc); // 처음 만드는 캠페인 — 그 번호가 서버에 없을 때만 만든다
+    }
+    if (imgs) {
+      const iref = window._db.collection('campaignImages').doc(c.id);
+      if (imgs.length) await iref.set({ images: imgs, updatedAt: new Date().toISOString() });
+      else if (prevCnt) await iref.delete();
+      _campImgCache.set(c.id, Promise.resolve(imgs));
     }
     const year = +((c.date || '').slice(0, 4));
     if (year && !_campKnownYears.includes(year)) {
@@ -15212,7 +15230,45 @@ async function _fbSaveCampaign(c) {
     }
   } catch(e) {
     console.error('[FB] 캠페인 저장 실패:', e);
+    // 예전엔 조용히 실패해서 화면엔 저장된 것처럼 보였다 — 알림
+    const off = /offline|unavailable/i.test(String(e?.code || e?.message || ''));
+    toast(off ? '인터넷 연결이 없어 캠페인을 저장하지 못했어요. 연결을 확인하고 다시 저장해 주세요.' : '캠페인을 저장하지 못했어요. 새로고침 후 다시 시도해 주세요.', 'err', 6000);
   }
+}
+// ── 새 캠페인 만들기: 그 번호가 서버에 없을 때만 (2026-12-03) ──
+// 사고: 11-26 김연주 님 탭이 인터넷이 끊긴 채 C-2026-2779~2787로 등록 → 저장이 쌓여 있다가 11-30에 서버로 가면서,
+// 그사이 같은 번호로 등록된 서동국 님 캠페인 9건을 통째로 덮어씀. 이제 트랜잭션으로 '없으면 만들기'만 하고,
+// 이미 있으면 서버에서 그 해 가장 큰 번호 다음으로 바꿔 만든다. 트랜잭션은 오프라인이면 바로 실패해 쌓이지 않는다.
+async function _fbCreateCampaign(c, doc) {
+  const col = window._db.collection('campaigns');
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const ref = col.doc(c.id);
+    const made = await window._db.runTransaction(async tx => {
+      const snap = await tx.get(ref);
+      if (snap.exists) return false;
+      tx.set(ref, doc);
+      return true;
+    });
+    if (made) return;
+    const oldId = c.id;
+    const newId = await _campNextIdFromServer(oldId);
+    c.id = newId; doc = { ...doc, id: newId };
+    try { _log(newId, 'register', null, null, `번호 겹침으로 ${oldId} → ${newId}`); } catch (e) {}
+    toast(`캠페인 번호 ${oldId}가 이미 있어서 ${newId}로 등록했어요.`, 'warn', 7000);
+    console.warn('[FB] 캠페인 번호 겹침:', oldId, '→', newId);
+  }
+  throw new Error('빈 캠페인 번호를 찾지 못했어요');
+}
+// 서버에서 같은 해(C-YYYY-) 가장 큰 번호를 찾아 다음 번호를 돌려준다
+async function _campNextIdFromServer(id) {
+  const m = String(id).match(/^(.*?)(\d+)$/);
+  if (!m) return id + '-1';
+  const prefix = m[1], width = m[2].length;
+  const FP = firebase.firestore.FieldPath.documentId();
+  const snap = await window._db.collection('campaigns').where(FP, '>=', prefix).where(FP, '<', prefix + '\uf8ff').orderBy(FP, 'desc').limit(1).get();
+  let max = +m[2];
+  snap.forEach(d => { const n = +(d.id.match(/(\d+)$/) || [0, 0])[1]; if (n > max) max = n; });
+  return prefix + String(max + 1).padStart(width, '0');
 }
 
 // 캠페인 1건 Firestore에서 삭제
@@ -15663,8 +15719,8 @@ async function _fbSaveSeller(s) {
   const key = s.company.replace(/\//g, '_');
   try { await _ensureSellerIds(s, key); }
   catch (e) { console.error('[FB] 매출처 ID 발급 실패:', e); } // 실패해도 저장은 진행 — 빠진 ID는 다음 저장 때 채움
-  try { await window._db.collection('sellers').doc(key).set(s); }
-  catch(e) { console.error('[FB] 매출처 저장 실패:', e); }
+  try { if (_staleSince) await _staleWait(); await _fbSaveDiff('sellers', key, s, s); }
+  catch(e) { console.error('[FB] 매출처 저장 실패:', e); toast('매출처를 저장하지 못했어요. 새로고침 후 다시 시도해 주세요.', 'err', 6000); }
 }
 async function _fbDeleteSeller(company) {
   if (!window._db) return;
@@ -15687,7 +15743,7 @@ function _fbWatchSellers() {
   if (!window._db) return;
   window._db.collection('sellers').onSnapshot(snap => {
     SELLER_DATA.length = 0;
-    snap.forEach(d => SELLER_DATA.push(d.data()));
+    snap.forEach(d => { const o = d.data(); _docRemember('sellers', d.id, o); SELLER_DATA.push(o); });
     _populateAdvFilter();
     if (typeof _rptPopulateSeller === 'function') _rptPopulateSeller();
     if (document.getElementById('screen-seller')?.classList.contains('active')) renderSellerList();
@@ -15786,8 +15842,8 @@ function renderMediaLog() {
 async function _fbSaveMedia(m) {
   if (!window._db) return;
   const key = m.company.replace(/\//g, '_');
-  try { await window._db.collection('media').doc(key).set(m); }
-  catch(e) { console.error('[FB] 매체사 저장 실패:', e); }
+  try { if (_staleSince) await _staleWait(); await _fbSaveDiff('media', key, m, m); }
+  catch(e) { console.error('[FB] 매체사 저장 실패:', e); toast('매체사를 저장하지 못했어요. 새로고침 후 다시 시도해 주세요.', 'err', 6000); }
 }
 async function _fbDeleteMedia(company) {
   if (!window._db) return;
@@ -15868,7 +15924,7 @@ function _fbWatchMedia() {
   if (!window._db) return;
   window._db.collection('media').onSnapshot(snap => {
     MEDIA_DATA.length = 0;
-    snap.forEach(d => MEDIA_DATA.push(d.data()));
+    snap.forEach(d => { const o = d.data(); _docRemember('media', d.id, o); MEDIA_DATA.push(o); });
     _populateMediaSelects();
     if (document.getElementById('screen-media')?.classList.contains('active')) renderMediaList();
     if (document.getElementById('screen-settlement')?.classList.contains('active')) renderSettlement();
@@ -15967,7 +16023,7 @@ function _fbWatchUsers() {
 async function _fbSaveTax(t) {
   if (!window._db) return;
   t.monthKey = _taxMonthKey(t.month); // 기간 제한 조회용(_taxEnsureLoaded) — month 글자에서 만든 'YYYY-MM'
-  try { await window._db.collection('taxInvoices').doc(String(t.id)).set(t); }
+  try { if (_staleSince) await _staleWait(); await _fbSaveDiff('taxInvoices', String(t.id), t, t); }
   catch(e) { console.error('[FB] 세금계산서 저장 실패:', e); throw e; }
 }
 async function _fbDeleteTax(id) {
@@ -16107,7 +16163,8 @@ function _taxApplySnap(key, snap) {
     } else {
       if (!src) { src = new Set(); _taxSrc.set(id, src); }
       src.add(key);
-      _taxMap.set(id, ch.doc.data());
+      const o = ch.doc.data(); _docRemember('taxInvoices', id, o);
+      _taxMap.set(id, o);
     }
   });
   _taxRebuild();
