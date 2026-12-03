@@ -16418,13 +16418,13 @@ function _taxRebuild() {
   clearTimeout(_taxRenderT);
   _taxRenderT = setTimeout(() => { if (document.getElementById('screen-tax')?.classList.contains('active')) renderTaxList(); }, 30);
 }
-function _taxEnsureLoaded() {
+function _taxEnsureLoaded(silent) {
   if (!window._db) return Promise.resolve();
   if (_taxLoadStarted) return _taxLoadedP;
   _taxLoadStarted = true;
   const quick = _taxQuickLoad();
   _taxQuickApply(); // 미리 받아 둔 게 있으면 바로 넣고 화면 막기 해제(이 안에서 _loadApply)
-  _loadStart('tax');
+  if (!silent) _loadStart('tax'); // 접속 후 미리 받기(silent)는 '업데이트 중' 표시 없이
   const col = window._db.collection('taxInvoices');
   const fail = e => console.error('[FB] 세금계산서 구독 실패:', e);
   let gotWin = false, gotNoMonth = false;
@@ -16640,11 +16640,13 @@ function _fbStartData() {
   if (currentUser) _fbWatchNotifications();
   _fbDataQueue.splice(0).forEach(fn => { try { fn(); } catch (e) { console.error('[FB] 구독 시작 실패:', e); } });
   // 첫 화면이 뜬 뒤 한가할 때 작은 것들을 미리 받아 둠(2026-12-02) — 메뉴에 들어가면 바로 그려지게.
-  // KPI 목표(문서 1개), 세금계산서 미발행 묶음(70건 안팎). 큰 세금계산서 전체는 여전히 들어갈 때 받음.
+  // KPI 목표(문서 1개), 세금계산서 미발행 묶음(70건 안팎). 세금계산서 전체(약 3,000줄)도 6초 뒤 조용히 받아 둠(2026-12-03,
+  // 사용자 결정 — 메뉴 진입 때 받기 시작해 위쪽 숫자가 0.5초쯤 '…'였음. 비용은 접속당 읽기 약 3,000건, 한 달 몇 천 원 수준)
   setTimeout(() => {
     try { if (!_kpiUnsub) _fbWatchKpiTargets(_kpiYear, true); } catch (e) { console.error('[FB] KPI 미리 받기 실패:', e); }
     if (!_taxLoadStarted) _taxQuickLoad();
   }, 3000);
+  setTimeout(() => { if (!_taxLoadStarted) _taxEnsureLoaded(true); }, 6000);
 }
 window._fbWhenDataStart = fn => { if (_fbDataStarted) fn(); else _fbDataQueue.push(fn); };
 if (localStorage.getItem('cu')) {
