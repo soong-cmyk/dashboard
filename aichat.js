@@ -640,7 +640,7 @@ function _aiInjectStyle() {
   s.id = 'aic-style';
   s.textContent = `
 .aic-launch{position:fixed;right:max(20px,env(safe-area-inset-right,0px));bottom:max(20px,env(safe-area-inset-bottom,0px));z-index:90;width:52px;height:52px;border-radius:50%;border:none;cursor:pointer;background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;font-size:21px;box-shadow:var(--shadow-md);display:none;align-items:center;justify-content:center;}
-.aic-dot{position:absolute;top:8px;right:8px;width:13px;height:13px;border-radius:50%;background:#ff5630;border:2px solid #fff;display:none;animation:aicpop .25s ease;}
+.aic-dot{position:absolute;top:-1px;right:-1px;width:13px;height:13px;border-radius:50%;background:#ff5630;border:2px solid #fff;display:none;animation:aicpop .25s ease;}
 @keyframes aicpop{from{transform:scale(0)}to{transform:scale(1)}}
 @media (prefers-reduced-motion:reduce){.aic-dot{animation:none}}
 .aic-chat{position:fixed;right:max(20px,env(safe-area-inset-right,0px));bottom:max(20px,env(safe-area-inset-bottom,0px));z-index:95;width:380px;max-width:calc(100vw - 32px);height:560px;max-height:calc(100vh - 40px);background:var(--surface);border:1px solid var(--border);border-radius:16px;box-shadow:var(--shadow-md);display:none;flex-direction:column;overflow:hidden;}
