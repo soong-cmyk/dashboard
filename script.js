@@ -541,6 +541,20 @@ document.addEventListener('visibilitychange', () => {
   else _checkDeployVersionThrottled('visible');
 });
 let _loginBusy = false;
+// ① 로그인 서버 함수 미리 깨우기(2026-12-03): 한동안 아무도 안 쓰면 꺼져 있다가 첫 로그인 때 켜지느라 2~5초 걸렸다.
+// 로그인 화면이 뜨거나 아이디·비밀번호 칸을 누르면 빈 값으로 한 번 불러 켜 둔다(빈 값은 DB를 보지 않고 바로 '입력해주세요'로 끝나
+// 실패 횟수·잠금과 무관). 4분 안에 다시 깨우지 않음.
+let _loginWarmAt = 0;
+function _loginWarm() {
+  if (!window._fbFns || currentUser) return;
+  if (Date.now() - _loginWarmAt < 4 * 60000) return;
+  _loginWarmAt = Date.now();
+  window._fbFns.httpsCallable('verifyLogin')({}).catch(() => {});
+}
+setTimeout(() => {
+  if (!localStorage.getItem('cu') || document.getElementById('screen-login')?.style.display === 'flex') _loginWarm();
+  ['login-id', 'login-pw'].forEach(id => document.getElementById(id)?.addEventListener('focus', _loginWarm));
+}, 0);
 async function login() {
   if (_loginBusy) return; // Cloud Function 콜드스타트로 수 초 걸릴 수 있어 Enter 연타·버튼 재클릭 중복 차단
   const id = document.getElementById('login-id').value.trim();
@@ -634,6 +648,12 @@ async function login() {
   // 로그인 시점에 한 번은 걸리게 별도로 호출한다(2026-09-17, 사용자 리포트 — 딥링크로
   // 로그인하면 배포 감지가 빠지는 구멍이 있었음).
   _checkDeployVersionThrottled();
+  // ③ 기다림을 한 번으로(2026-12-03): 예전엔 로그인 확인 → 대시보드(빈 화면) → 데이터 로딩, 두 번 기다렸다.
+  // 이제 버튼에서 '데이터 불러오는 중…'으로 이어서 기다렸다가(최대 5초) 데이터가 오면 대시보드로 넘어간다.
+  if (!_campGotData) {
+    if (_loginBtn) _loginBtn.innerHTML = '<span class="btn-spin"></span>데이터 불러오는 중…';
+    await Promise.race([_campFirstDataP, new Promise(r => setTimeout(r, 5000))]);
+  }
   const afterHash = sessionStorage.getItem('_afterLoginHash');
   if (afterHash) {
     sessionStorage.removeItem('_afterLoginHash');
@@ -665,6 +685,7 @@ async function login() {
   }
 }
 function logout() {
+  window._loggingOut = true; // 로그아웃하며 끊기는 구독들의 '권한 없음'은 에러로 기록하지 않음
   if (_notifUnsub) { _notifUnsub(); _notifUnsub = null; }
   NOTIFICATIONS.length = 0;
   currentUser = null;
@@ -1618,6 +1639,9 @@ window.addEventListener('beforeunload', () => { _usageEndVisit(); });
     // '[FB] … 실패' 외에 '[projectlog] 저장 실패'·'[빠른작성] …실패' 같은 다른 꼬리표도 잡는다(2026-12-01) —
     // 예전엔 [FB]만 봐서 일지·세금계산서 등 화면별 저장 실패가 에러 현황에 하나도 안 남았음
     const m = typeof args[0] === 'string' && args[0].match(/^\[([^\]]+)\]\s*(.*)$/);
+    // 로그아웃 중이거나 로그인이 풀린 뒤(다른 탭 로그아웃·12시간 만료) 구독들이 한꺼번에 받는 '권한 없음'은 실제 오류가 아니라 기록 안 함(2026-12-03)
+    const _pd = args.some(a => a && (a.code === 'permission-denied' || /permission-denied|insufficient permissions/i.test(String(a.message || a))));
+    if (_pd && (window._loggingOut || !currentUser || (window._fbAuth && !window._fbAuth.currentUser))) return;
     if (m && (m[1] === 'FB' || /실패|오류|error/i.test(m[2]))) {
       const rest = m[2].replace(/\s*실패:?\s*$/, '').trim();
       const label = m[1] === 'FB' ? rest : (m[1] + ' ' + rest).trim();
@@ -15542,6 +15566,9 @@ async function _fbIdGuard(keys) {
 // ── 캠페인 등록 버튼: 서버 데이터를 받기 전엔 '불러오는 중'으로 잠금(2026-11-30) ──
 // 8초가 지나도 안 되면 눌렀을 때 해결 방법을 안내한다(영영 못 누르는 버튼이 되지 않게).
 let _campGotData = false, _regWaitLong = false;
+// 첫 캠페인 데이터가 도착하면 풀리는 약속 — 로그인 버튼이 이걸 기다렸다가 대시보드로 넘어감(2026-12-03, 기다림 한 번으로)
+let _campFirstResolve = null;
+const _campFirstDataP = new Promise(r => { _campFirstResolve = r; });
 const _REG_LABEL = '+ 캠페인 등록';
 function _regReady() { return window._fbPersistOn ? _fbSynced.campaigns : _campGotData; }
 function _regBtnSync() {
@@ -15560,7 +15587,7 @@ function _regBtnClick() {
 
 function _campApplySnapshot(snap) {
   _loadDone('campaigns'); // 첫 데이터(캐시든 서버든) 도착
-  if (!_campGotData) { _campGotData = true; _regBtnSync(); }
+  if (!_campGotData) { _campGotData = true; _regBtnSync(); if (_campFirstResolve) _campFirstResolve(); }
   const _plt = window._pageLoadT;
   if (_plt && _plt.data == null) {
     _plt.data = performance.now(); _plt.cache = !!snap.metadata?.fromCache;
