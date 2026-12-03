@@ -10735,6 +10735,9 @@ function _taxAutoSupply(c, taxType) {
   return { amt, basis: '실청구액' };
 }
 // 대행사의 가장 최근 발행(완료·캠페인 1건 연결)이 실청구액 그대로였는지 — 대행사마다 공제 여부가 달라서 이력으로 판단
+// 검색창: 타자를 멈추고 0.25초 뒤 한 번만(2026-12-03, 글자마다 목록 전체를 다시 그려 입력이 멈춰 보였음)
+const _inputDebT = {};
+function _inputDebounce(key, fn, ms) { clearTimeout(_inputDebT[key]); _inputDebT[key] = setTimeout(fn, ms || 250); }
 function _taxSellerUsesGross(sellerName) {
   if (typeof TAX_DATA === 'undefined' || !TAX_DATA.length) return false;
   const groups = {};
@@ -12859,6 +12862,9 @@ function renderTaxList() {
   // 기본 범위(작년 1월~) 밖을 볼 때만 전체 불러오기 — 옛날 연도 선택, 검색
   if (!_taxFullStarted && ((year && +year < _taxWindowYear()) || company)) _taxEnsureFull();
 
+  // 캠페인을 번호로 바로 찾기(2026-12-03) — 예전엔 검색 때 세금계산서 줄마다 DATA.find로 캠페인 2,600건을 훑어
+  // (약 3,000줄 × 2,600) 한 글자 칠 때마다 화면이 멈췄다
+  const _campById = new Map(DATA.map(c => [c.id, c]));
   // 전체를 groupId 기준으로 먼저 묶기
   const groupMap = new Map();
   TAX_DATA.forEach(t => {
@@ -12885,7 +12891,7 @@ function renderTaxList() {
       const toks = _searchTokens(company);
       const label = _taxGroupLabel(gid);
       return items.some(t => {
-        const lc = t.campaignId ? DATA.find(c => c.id === t.campaignId) : null;
+        const lc = t.campaignId ? _campById.get(t.campaignId) : null;
         return _hayMatch([label, t.company, t.bizName, t.campaignId, lc ? _campSearchHay(lc) : ''].filter(Boolean).join(' '), toks);
       });
     }
@@ -13037,7 +13043,7 @@ function renderTaxList() {
         : '';
 
     const _makeRow = (t, canDel) => {
-      const camp = DATA.find(c => c.id === t.campaignId);
+      const camp = _campById.get(t.campaignId);
       const campName = t.content || (camp ? _cName(camp) : '—');
       // 직접 입력 품목은 담당자를 빈 값으로 저장함 → 참조 캠페인 담당자가 전부 같으면 그 이름을 대신 표시,
       // 하나라도 다르거나 비어 있으면 '—'(2026-12-01, 사용자 결정). 화면 표시만, 저장값은 그대로.
