@@ -14028,9 +14028,30 @@ function openTaxAutoGen() {
   const allChk = document.getElementById('tax-gen-chk-all');
   if (allChk) allChk.checked = false;
 
+  _taxGenShowN = TAX_GEN_PAGE;
   taxGenRenderList();
   openModal('modalTaxAutoGen');
 }
+// 캠페인에서 가져오기 목록은 처음 150줄만 그리고 [더 보기]로 이어 그림(2026-12-03) — 요청 안 된 정산 완료 캠페인이
+// 1,868건(1월분부터)이라 열 때마다 줄·선택 칸을 전부 만드느라 오래 걸렸다. 필터·검색을 바꾸면 다시 150줄부터.
+const TAX_GEN_PAGE = 150;
+let _taxGenShowN = TAX_GEN_PAGE, _taxGenLastKey = '';
+function taxGenMore() {
+  // 이미 체크한 줄·고른 발행구분은 다시 그린 뒤 되살림
+  const keep = {};
+  document.querySelectorAll('.tax-gen-chk:checked').forEach(ch => { keep[ch.dataset.id] = ch.closest('tr')?.querySelector('.tax-gen-type')?.value || ''; });
+  _taxGenShowN += TAX_GEN_PAGE; _taxGenKeepN = true;
+  taxGenRenderList();
+  Object.entries(keep).forEach(([id, type]) => {
+    const ch = document.querySelector(`.tax-gen-chk[data-id="${CSS.escape(id)}"]`);
+    if (!ch) return;
+    ch.checked = true; taxGenRowToggle(ch);
+    const sel = ch.closest('tr')?.querySelector('.tax-gen-type');
+    if (sel && type) { sel.value = type; }
+  });
+  taxGenUpdateTotal();
+}
+let _taxGenKeepN = false;
 
 function taxGenRenderList() {
   const fMonth  = document.getElementById('tax-gen-fMonth')?.value  || '';
@@ -14046,15 +14067,20 @@ function taxGenRenderList() {
     if (fSearch && !_stlQMatch(c, fSearch)) return false; // 정산 검색창과 같은 기준(매체사·매입처 포함)
     return true;
   });
+  // 필터·검색이 바뀌면 다시 150줄부터
+  const _key = [fMonth, fSeller, fMedia, fMgr, fSearch].join('|');
+  if (_key !== _taxGenLastKey && !_taxGenKeepN) _taxGenShowN = TAX_GEN_PAGE;
+  _taxGenLastKey = _key; _taxGenKeepN = false;
+  const shown = filtered.slice(0, _taxGenShowN);
   const countEl = document.getElementById('tax-gen-count');
-  if (countEl) countEl.textContent = `${filtered.length}건`;
+  if (countEl) countEl.textContent = filtered.length > shown.length ? `${filtered.length}건 (최근 ${shown.length}건 표시)` : `${filtered.length}건`;
   const tbody = document.getElementById('tax-gen-tbody');
   if (!tbody) return;
   if (!filtered.length) {
     tbody.innerHTML = `<tr><td colspan="8" style="padding:28px;text-align:center;color:var(--text3);">해당 조건의 캠페인이 없습니다.</td></tr>`;
     return;
   }
-  tbody.innerHTML = filtered.map(c => {
+  tbody.innerHTML = shown.map(c => {
     const supply    = _stlAmt(c).amt || 0;
     const mediaRec  = MEDIA_DATA.find(m => m.company === c.media);
     const mediaNoTax = mediaRec && mediaRec.taxYn === false;
@@ -14083,7 +14109,9 @@ function taxGenRenderList() {
       <td class="td-r tax-gen-supply-cell">${supply ? supply.toLocaleString() : '—'}</td>
       <td>${_escHtml(c.ops||'—')}</td>
     </tr>`;
-  }).join('');
+  }).join('') + (filtered.length > shown.length
+    ? `<tr><td colspan="8" style="padding:10px;text-align:center;"><button type="button" class="btn btn-outline btn-sm" onclick="taxGenMore()">더 보기 (${Math.min(TAX_GEN_PAGE, filtered.length - shown.length)}건 · 남은 ${filtered.length - shown.length}건)</button> <span style="font-size:11.5px;color:var(--text3);margin-left:6px;">위쪽 월·광고주·검색으로 좁히면 더 빨라요</span></td></tr>`
+    : '');
   taxGenUpdateTotal();
 }
 
