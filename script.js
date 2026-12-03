@@ -1612,7 +1612,7 @@ async function _usageLogPageLoad(t) {
     if (!window._db || !currentUser || document.hidden) return;
     const nav = performance.getEntriesByType?.('navigation')?.[0];
     const files = nav ? nav.domContentLoadedEventEnd : null;
-    console.info('[접속시간] 파일', Math.round(files), 'ms · 로그인', Math.round(t.auth), 'ms · 데이터', Math.round(t.data), 'ms · 화면', Math.round(t.shown), 'ms', t.cache ? '(캐시)' : '');
+    console.info('[접속시간] 파일', Math.round(files), 'ms · 로그인', Math.round(t.auth), 'ms · 데이터', Math.round(t.data), 'ms · 화면', Math.round(t.shown), 'ms', t.local ? '(브라우저 저장소에서 먼저)' : t.cache ? '(Firestore 캐시)' : '(서버)');
     if (t.shown > 60000) return; // 이상치(절전 복귀 등)
     const inc = firebase.firestore.FieldValue.increment, r = v => inc(Math.round(v || 0));
     await window._db.collection('screenStatsDaily').doc(_usageDateStr(new Date())).set({
