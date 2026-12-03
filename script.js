@@ -1606,6 +1606,8 @@ async function _usageLogEntry(screen, ms) {
 // 단계(페이지 열기 시작부터 ms): files=HTML·JS 받고 실행 끝(DOMContentLoaded), auth=로그인 확인 끝, data=캠페인 첫 데이터 도착, shown=화면에 보임.
 // 화면별 표(_pageload 키)에는 안 나오게 읽는 쪽에서 거른다. 탭이 가려진 채 열린 경우는 브라우저가 느리게 돌려서 뺀다.
 async function _usageLogPageLoad(t) {
+  // 저장소로 먼저 그린 경우 로그인 확인 전에 여기 올 수 있음 — 확인 뒤에 기록(최대 10초 기다림)
+  if (t.auth == null) { t._wait = (t._wait || 0) + 1; if (t._wait < 20) setTimeout(() => _usageLogPageLoad(t), 500); return; }
   try {
     if (!window._db || !currentUser || document.hidden) return;
     const nav = performance.getEntriesByType?.('navigation')?.[0];
@@ -1614,7 +1616,7 @@ async function _usageLogPageLoad(t) {
     if (t.shown > 60000) return; // 이상치(절전 복귀 등)
     const inc = firebase.firestore.FieldValue.increment, r = v => inc(Math.round(v || 0));
     await window._db.collection('screenStatsDaily').doc(_usageDateStr(new Date())).set({
-      _pageload: { n: inc(1), files: r(files), auth: r(t.auth), data: r(t.data), shown: r(t.shown), cache: inc(t.cache ? 1 : 0), [_usageDevice()]: inc(1) }
+      _pageload: { n: inc(1), files: r(files), auth: r(t.auth), data: r(t.data), shown: r(t.shown), cache: inc(t.cache ? 1 : 0), local: inc(t.local ? 1 : 0), [_usageDevice()]: inc(1) }
     }, { merge: true });
   } catch (e) { console.error('[사용현황] 접속시간 저장 실패:', e); }
 }
@@ -15693,7 +15695,7 @@ function _campApplySnapshot(snap) {
   if (!_campGotData) { _campGotData = true; _regBtnSync(); if (_campFirstResolve) _campFirstResolve(); }
   const _plt = window._pageLoadT;
   if (_plt && _plt.data == null) {
-    _plt.data = performance.now(); _plt.cache = !!snap.metadata?.fromCache;
+    _plt.data = performance.now(); _plt.cache = !!snap.metadata?.fromCache; _plt.local = !!window._campFromLocal;
     // 이 함수가 DATA를 채우고 화면을 다시 그린 뒤, 두 프레임 지나 실제로 보였을 때를 '첫 화면'으로 본다
     requestAnimationFrame(() => requestAnimationFrame(() => { _plt.shown = performance.now(); _usageLogPageLoad(_plt); }));
   }
@@ -15765,8 +15767,58 @@ function _fbWatchCampaigns() {
   if (!window._db || _campWatchStarted) return;
   _campWatchStarted = true;
   window._db.collection('campaigns').where('date', '>=', _campRecentCutoff())
-    .onSnapshot(_FB_META, _campApplySnapshot, e => console.error('[FB] 캠페인 구독 실패:', e));
+    .onSnapshot(_FB_META, snap => {
+      // 이 브라우저에 저장해 둔 캠페인으로 먼저 그렸다면, 첫 진짜 데이터가 올 때 그사이 지워진 캠페인을 뺀다
+      if (_campLocalIds && !_fbMetaOnly(snap)) {
+        const ids = new Set(snap.docs.map(d => d.id));
+        _campLocalIds.forEach(id => { if (!ids.has(id)) _campMap.delete(id); });
+        _campLocalIds = null;
+      }
+      _campApplySnapshot(snap);
+      if (!snap.metadata.hasPendingWrites && !_fbMetaOnly(snap)) _campCacheSaveSoon();
+    }, e => console.error('[FB] 캠페인 구독 실패:', e));
 }
+// ── 캠페인 한 덩어리 저장 → 새로고침 때 먼저 그리기 (2026-12-03) ──
+// 측정: 새로고침 3.3~3.5초 중 1.9초가 Firestore 캐시에서 캠페인 2,600건을 한 건씩 조립하는 시간이었고, 두 번째 탭부터는
+// 그 캐시도 못 써서(11-30 탭 공유 끔) 서버에서 받았다. 이제 최근 범위 캠페인을 이 브라우저 저장소(IndexedDB 'dash-cache',
+// 일지 저장소와 같은 곳 — 로그아웃 때 같이 지움)에 한 덩어리로 두고, 새로고침하면 그걸로 먼저 그린 뒤 Firestore가 최신으로 맞춘다.
+// 모든 탭이 같은 저장소를 읽는다. 저장은 안전: 먼저 그린 캠페인도 '받은 시점 값'을 기억해 바꾼 칸만 저장하고(③),
+// 새 번호는 서버 확인 뒤(_fbIdGuard·_fbCreateCampaign), 자동 상태 변경은 서버 문서를 읽어서(_fbAutoAdvanceStatus) 한다.
+const CAMP_CACHE_KEY = 'campaigns.v1', CAMP_CACHE_MAX_AGE = 3 * 24 * 3600e3;
+let _campLocalIds = null, _campCacheT = null;
+function _dashIdb() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open('dash-cache', 1);
+    r.onupgradeneeded = () => { if (!r.result.objectStoreNames.contains('kv')) r.result.createObjectStore('kv'); };
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+}
+async function _campCacheLoad() {
+  if (typeof indexedDB === 'undefined') return;
+  const db = await _dashIdb();
+  const rec = await new Promise((res, rej) => { const q = db.transaction('kv').objectStore('kv').get(CAMP_CACHE_KEY); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
+  if (!rec || rec.v !== 1 || !Array.isArray(rec.docs) || !rec.docs.length) return;
+  if (Date.now() - (rec.savedAt || 0) > CAMP_CACHE_MAX_AGE) return;   // 너무 오래된 건 안 씀
+  if (_campGotData || !currentUser) return;                            // 진짜 데이터가 이미 왔거나 로그인 안 됨
+  _campLocalIds = new Set(rec.docs.map(d => d.id));
+  window._campFromLocal = true;
+  _campApplySnapshot({
+    metadata: { fromCache: true, hasPendingWrites: false }, empty: false,
+    docChanges: () => rec.docs.map(d => ({ type: 'added', doc: { id: d.id, data: () => d } })),
+  });
+}
+function _campCacheSaveSoon() { clearTimeout(_campCacheT); _campCacheT = setTimeout(_campCacheSave, 4000); }
+async function _campCacheSave() {
+  if (typeof indexedDB === 'undefined' || !currentUser) return;
+  try {
+    const cut = _campRecentCutoff();
+    const docs = [..._campMap.values()].filter(c => (c.date || '') >= cut);
+    const db = await _dashIdb();
+    await new Promise((res, rej) => { const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').put({ v: 1, savedAt: Date.now(), docs }, CAMP_CACHE_KEY); tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); });
+  } catch (e) { console.warn('[캠페인 저장소] 쓰기 실패', e); }
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden && _campCacheT) { clearTimeout(_campCacheT); _campCacheT = null; _campCacheSave(); } });
 // 특정 연도가 기본 범위 밖이면(오래된 KPI/정산/월별/캘린더 조회) 그 연도만 추가 구독
 // forceSoft: 비교용 작년 데이터처럼 지금 화면 본문이 아닌 불러오기 — 화면을 막지 않음
 function _campEnsureYearLoaded(year, containerId, forceSoft) {
@@ -16517,13 +16569,12 @@ const _fbDataQueue = [];
 function _fbStartData() {
   if (_fbDataStarted) return;
   _fbDataStarted = true;
-  _loadStart('campaigns');
+  if (!_campGotData) _loadStart('campaigns'); // 저장소로 이미 그렸으면 다시 막지 않음
   _regBtnSync();
   setTimeout(() => { _regWaitLong = true; _regBtnSync(); }, 8000);
   _fbWatchCampaignYears();
   _fbWatchCampaigns();
-  _fbWatchPipeline();
-  _fbLoadPipelineTargets();
+  setTimeout(() => { _fbWatchPipeline(); _fbLoadPipelineTargets(); }, 3000); // 영업리포트(메뉴 꺼짐)용 — 첫 화면 데이터와 경쟁하지 않게 뒤로
   _fbWatchSellers();
   _fbWatchMedia();
   _fbWatchUsers();
@@ -16537,6 +16588,12 @@ function _fbStartData() {
   }, 3000);
 }
 window._fbWhenDataStart = fn => { if (_fbDataStarted) fn(); else _fbDataQueue.push(fn); };
+if (localStorage.getItem('cu')) {
+  // 세션이 살아 있는 새로고침: 로그인 확인(약 0.5초)과 동시에 저장소에서 캠페인을 꺼내 먼저 그린다
+  if (!document.hidden) window._pageLoadT = window._pageLoadT || {}; // 접속 시간 재기 — 저장소로 먼저 그린 시각도 잡히게
+  // 다른 스크립트(일지·챗봇 등)까지 다 읽힌 뒤에 그림
+  document.addEventListener('DOMContentLoaded', () => { if (currentUser) _campCacheLoad().catch(e => console.warn('[캠페인 저장소] 읽기 실패', e)); });
+}
 (async function _fbBoot() {
   // 저장된 Firebase 로그인 상태 확인(보통 0.1초 안). 5초 넘게 응답이 없으면 확인을 건너뛴다.
   const fbUser = await Promise.race([
@@ -16559,7 +16616,7 @@ window._fbWhenDataStart = fn => { if (_fbDataStarted) fn(); else _fbDataQueue.pu
     return;
   }
   // 접속 시간 재기 — 저장된 로그인으로 바로 들어온 경우만(비밀번호 치는 시간이 섞이지 않게). _campApplySnapshot에서 마무리
-  if (!document.hidden) window._pageLoadT = { auth: performance.now() };
+  if (!document.hidden) window._pageLoadT = Object.assign(window._pageLoadT || {}, { auth: performance.now() });
   _fbStartData();
 })();
 
