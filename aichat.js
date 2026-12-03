@@ -639,11 +639,11 @@ function _aiInjectStyle() {
   const s = document.createElement('style');
   s.id = 'aic-style';
   s.textContent = `
-.aic-launch{position:fixed;right:max(20px,env(safe-area-inset-right,0px));bottom:max(20px,env(safe-area-inset-bottom,0px));z-index:9000;width:52px;height:52px;border-radius:50%;border:none;cursor:pointer;background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;font-size:21px;box-shadow:var(--shadow-md);display:none;align-items:center;justify-content:center;}
+.aic-launch{position:fixed;right:max(20px,env(safe-area-inset-right,0px));bottom:max(20px,env(safe-area-inset-bottom,0px));z-index:90;width:52px;height:52px;border-radius:50%;border:none;cursor:pointer;background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;font-size:21px;box-shadow:var(--shadow-md);display:none;align-items:center;justify-content:center;}
 .aic-dot{position:absolute;top:8px;right:8px;width:13px;height:13px;border-radius:50%;background:#ff5630;border:2px solid #fff;display:none;animation:aicpop .25s ease;}
 @keyframes aicpop{from{transform:scale(0)}to{transform:scale(1)}}
 @media (prefers-reduced-motion:reduce){.aic-dot{animation:none}}
-.aic-chat{position:fixed;right:max(20px,env(safe-area-inset-right,0px));bottom:max(20px,env(safe-area-inset-bottom,0px));z-index:9001;width:380px;max-width:calc(100vw - 32px);height:560px;max-height:calc(100vh - 40px);background:var(--surface);border:1px solid var(--border);border-radius:16px;box-shadow:var(--shadow-md);display:none;flex-direction:column;overflow:hidden;}
+.aic-chat{position:fixed;right:max(20px,env(safe-area-inset-right,0px));bottom:max(20px,env(safe-area-inset-bottom,0px));z-index:95;width:380px;max-width:calc(100vw - 32px);height:560px;max-height:calc(100vh - 40px);background:var(--surface);border:1px solid var(--border);border-radius:16px;box-shadow:var(--shadow-md);display:none;flex-direction:column;overflow:hidden;}
 .aic-rz{position:absolute;top:0;left:0;width:20px;height:20px;cursor:nwse-resize;z-index:6;}
 .aic-rz::before{content:'';position:absolute;top:6px;left:6px;width:7px;height:7px;border-top:2px solid var(--text3);border-left:2px solid var(--text3);border-radius:3px 0 0 0;opacity:.55;}
 .aic-rz:hover::before{opacity:1;border-color:var(--accent);}
@@ -688,6 +688,14 @@ function _aiInjectStyle() {
   document.head.appendChild(s);
 }
 
+function _AIC_FACE_SVG(size) {
+  return `<svg width="${size}" height="${size}" viewBox="0 0 32 32" aria-hidden="true" focusable="false" style="display:block;">
+    <path d="M9 4h14a7 7 0 0 1 7 7v6a7 7 0 0 1-7 7h-8l-6 5v-5.2A7 7 0 0 1 2 17v-6a7 7 0 0 1 7-7z" fill="#fff"/>
+    <circle cx="11.5" cy="13" r="2.1" fill="#5b4bd6"/><circle cx="20.5" cy="13" r="2.1" fill="#5b4bd6"/>
+    <path d="M11.5 17.6q4.5 3.6 9 0" fill="none" stroke="#5b4bd6" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="8.6" cy="17.2" r="1.3" fill="#ffb3c7"/><circle cx="23.4" cy="17.2" r="1.3" fill="#ffb3c7"/>
+  </svg>`;
+}
 function _aiBuild() {
   if (document.getElementById('aic-chat')) return;
   _aiInjectStyle();
@@ -696,7 +704,8 @@ function _aiBuild() {
   launch.className = 'aic-launch';
   launch.id = 'aic-launch';
   launch.title = '캠페인 Assistant (beta)';
-  launch.innerHTML = '✦<span class="aic-dot" id="aic-dot"></span>';
+  // 웃는 말풍선 아이콘(2026-12-03, 사용자 선택) — 이모지와 달리 어느 PC에서나 같은 모양
+  launch.innerHTML = _AIC_FACE_SVG(30) + '<span class="aic-dot" id="aic-dot"></span>';
   launch.onclick = _aiOpen;
   document.body.appendChild(launch);
 
@@ -707,7 +716,7 @@ function _aiBuild() {
   chat.innerHTML = `
     <div class="aic-rz" id="aic-rz" title="드래그로 크기 조절"></div>
     <div class="aic-head">
-      <span class="ic">✦</span>
+      <span class="ic">${_AIC_FACE_SVG(20)}</span>
       <div><div class="t">캠페인 Assistant (beta)</div><div class="s">캠페인·정산 조회</div></div>
       <div class="sp">
         <button class="aic-hbtn" id="aic-new">+ 새 대화</button>
