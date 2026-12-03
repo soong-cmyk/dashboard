@@ -12750,9 +12750,16 @@ function _taxCanCorrectGroup(gid) {
   const rep = items.find(t => !t.isRef) || items[0];
   return !!(currentUser?.isAdmin || currentUser?.name === (rep.createdBy || rep.manager));
 }
+// 세금계산서의 월 — 정산월(stlMonth)이 있는 캠페인(CPA·CPS·DA·IPTV 등)은 정산월, 없으면 발송월(2026-12-03, 사용자 결정).
+// 예전엔 항상 발송월이라 CPS(69건 중 60건이 발송월과 다름) 등이 엉뚱한 달로 요청됐다. 이미 등록된 계산서의 월은 그대로.
+function _taxYm(c) {
+  if (c && /^\d{4}-\d{2}$/.test(c.stlMonth || '')) return c.stlMonth;
+  return (c && c.date || '').slice(0, 7);
+}
 function _taxMonthLabel(c) {
-  if (!c.date) return '';
-  return `${c.date.slice(0,4)}년${parseInt(c.date.slice(5,7))}월`;
+  const ym = _taxYm(c);
+  if (!ym) return '';
+  return `${ym.slice(0,4)}년${parseInt(ym.slice(5,7))}월`;
 }
 // 해당 월(1~12)의 마지막 날짜 문자열 — new Date(year, month, 0)로 28/29/30/31일을 자동 판정한 뒤
 // getFullYear/getMonth/getDate로 로컬 값을 직접 읽는다. toISOString().slice(0,10)로 자르면 한국
@@ -12787,7 +12794,8 @@ function _taxRegCompanyChange(brandNames) {
   _taxFillEmptyEmails(document.getElementById('tax-r-rows'), '.tax-r-row-email', (document.getElementById('tax-r-company')?.value || '').trim(), _taxRegBrands);
 }
 function _taxContentAuto(c) {
-  const m = c.date ? parseInt(c.date.slice(5,7)) + '월' : '';
+  const ym = _taxYm(c);
+  const m = ym ? parseInt(ym.slice(5,7)) + '월' : '';   // 품목 문구의 월도 정산월 기준
   return [m, c.adv||'', c.media||'', c.product||'', '광고비'].filter(Boolean).join('_');
 }
 function _taxIsSettled(c) {
