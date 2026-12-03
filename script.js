@@ -10746,7 +10746,25 @@ function _taxAutoSupply(c, taxType) {
 // 검색창: 타자를 멈추고 0.25초 뒤 한 번만(2026-12-03, 글자마다 목록 전체를 다시 그려 입력이 멈춰 보였음)
 const _inputDebT = {};
 function _inputDebounce(key, fn, ms) { clearTimeout(_inputDebT[key]); _inputDebT[key] = setTimeout(fn, ms || 250); }
+// 세금계산서 화면 속도(2026-12-03): 미발행 계산서 금액을 다시 계산할 때마다 아래 판단이 세금계산서 묶음(약 750) × 캠페인
+// 2,600건을 훑었고, 같은 대행사를 미발행 줄마다 반복해서 메뉴 진입이 1.3초 넘게 걸렸다. 같은 순간에는 결과를 재사용한다
+// (KPI 색인과 같은 방식 — 동기 실행 한 덩어리 동안만 기억하고 바로 버려서 데이터가 바뀌면 다음 계산 때 새로 함).
+let _taxTickCache = null;
+function _taxTick() {
+  if (!_taxTickCache) {
+    _taxTickCache = { campById: new Map(DATA.map(c => [c.id, c])), gross: new Map() };
+    Promise.resolve().then(() => { _taxTickCache = null; });
+  }
+  return _taxTickCache;
+}
 function _taxSellerUsesGross(sellerName) {
+  const tc = _taxTick();
+  if (tc.gross.has(sellerName)) return tc.gross.get(sellerName);
+  const r = _taxSellerUsesGrossCalc(sellerName, tc.campById);
+  tc.gross.set(sellerName, r);
+  return r;
+}
+function _taxSellerUsesGrossCalc(sellerName, campById) {
   if (typeof TAX_DATA === 'undefined' || !TAX_DATA.length) return false;
   const groups = {};
   TAX_DATA.forEach(t => { if ((t.taxType || 'adv') === 'adv' && t.taxStatus === '완료') (groups[_taxGroupId(t)] = groups[_taxGroupId(t)] || []).push(t); });
@@ -10755,7 +10773,7 @@ function _taxSellerUsesGross(sellerName) {
     const main = rows.filter(r => !r.isRef), refs = rows.filter(r => r.isRef);
     const ids = [...new Set((refs.length ? refs : main).map(r => r.campaignId).filter(Boolean))];
     if (ids.length !== 1 || !main.length) continue;
-    const c = DATA.find(x => x.id === ids[0]);
+    const c = campById.get(ids[0]);
     if (!c || (c.seller || c.adv) !== sellerName) continue;
     const stl = _stlAmt(c), saved = main.reduce((s, r) => s + (+r.supplyAmt || 0), 0);
     const gross = Math.abs(saved - (stl.amt || 0)) <= 10, net = Math.abs(saved - ((stl.amt || 0) - (stl.agFee || 0))) <= 10;
@@ -10768,7 +10786,7 @@ function _taxSellerUsesGross(sellerName) {
 function _taxRefSupplyAmt(t) {
   if (!t || !t.isRef || !t.campaignId) return t?.supplyAmt || 0;
   if (t.taxStatus === '완료') return t.supplyAmt || 0;
-  const c = DATA.find(x => x.id === t.campaignId);
+  const c = _taxTick().campById.get(t.campaignId);
   if (!c) return t.supplyAmt || 0;
   const stl = _stlAmt(c);
   return _taxAutoSupply(c, t.taxType === 'media' ? 'media' : 'adv').amt || 0;
