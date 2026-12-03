@@ -1641,7 +1641,11 @@ window.addEventListener('beforeunload', () => { _usageEndVisit(); });
     const m = typeof args[0] === 'string' && args[0].match(/^\[([^\]]+)\]\s*(.*)$/);
     // 로그아웃 중이거나 로그인이 풀린 뒤(다른 탭 로그아웃·12시간 만료) 구독들이 한꺼번에 받는 '권한 없음'은 실제 오류가 아니라 기록 안 함(2026-12-03)
     const _pd = args.some(a => a && (a.code === 'permission-denied' || /permission-denied|insufficient permissions/i.test(String(a.message || a))));
-    if (_pd && (window._loggingOut || !currentUser || (window._fbAuth && !window._fbAuth.currentUser))) return;
+    // 다시 로그인한 직후 15초(다른 탭의 옛 구독이 출입증 교체 중 거절됨, 12-03 박민호)도 실제 오류가 아님
+    const _justLoggedIn = Date.now() - (+localStorage.getItem('_loginAt') || 0) < 15000;
+    if (_pd && (window._loggingOut || _justLoggedIn || !currentUser || (window._fbAuth && !window._fbAuth.currentUser))) return;
+    // 실시간 구독이 죽는 오류(Firestore가 구독을 끊음) — 이 탭은 새로고침 전까지 남이 고친 내용을 못 받으므로 새로고침 예약
+    if (m && /구독/.test(m[2]) && args.some(a => a && /already-exists|internal|data-loss/.test(String(a.code || a.message || '')))) _fbListenerBroken();
     if (m && (m[1] === 'FB' || /실패|오류|error/i.test(m[2]))) {
       const rest = m[2].replace(/\s*실패:?\s*$/, '').trim();
       const label = m[1] === 'FB' ? rest : (m[1] + ' ' + rest).trim();
@@ -2903,6 +2907,8 @@ function goScreen(name, skipPush) {
   const _usagePerfStart = performance.now();
   // 세션 만료 체크 (로그인 화면 전환 시 제외) — 12시간 지났으면 로그아웃(구독·출입증 정리 후 로그인 화면)
   if (name !== 'login' && _sessionCheck('goScreen')) return;
+  // 실시간 구독이 죽은 탭이면 메뉴 이동 때 새로고침(쓰는 중이 아니면)
+  if (name !== 'login' && _fbBrokenTryReload('goScreen')) return;
   if (name !== 'login' && !checkAuth()) { goScreen('login', true); return; }
   if (!_screenAllowed(name)) { goScreen('dashboard', true); return; }
   // 메뉴 이동(=goScreen 실행)마다 배포 버전을 가볍게 체크 — 로그인/새로고침 때만 확인하던 걸
@@ -15216,12 +15222,40 @@ async function _fbSaveDiff(col, key, obj, doc) {
 // '옛 데이터일 수 있음'으로 보고: Firestore 연결을 한 번 끊었다 다시 붙여 최신 데이터를 받게 하고, 받을 때까지(최대 10초)
 // 캠페인 저장을 기다리게 하며, 화면 위에 안내 띠를 띄운다. 새로고침은 하지 않는다(쓰던 내용 보호).
 let _staleSince = 0, _staleSawCache = false, _staleWaiters = [], _staleTick = Date.now(), _staleHiddenAt = 0;
+// 구독이 죽었을 때: 메뉴를 옮기거나 탭이 가려질 때 새로고침(쓰는 중이면 기다림), 그 전엔 위에 안내(2026-12-03)
+function _fbListenerBroken() {
+  if (window._fbListenersBroken) return;
+  window._fbListenersBroken = true;
+  console.warn('[FB] 실시간 연결이 끊김 — 다음 메뉴 이동·탭 전환 때 새로고침');
+  let el = document.getElementById('stale-bar');
+  if (el) el.remove();
+  el = document.createElement('div');
+  el.id = 'fb-broken-bar'; el.setAttribute('role', 'status');
+  el.style.cssText = 'position:fixed;top:0;left:50%;transform:translateX(-50%);z-index:10060;background:#fff4e6;color:#8a4b08;border:1px solid #ffc078;border-top:none;border-radius:0 0 8px 8px;padding:6px 14px;font-size:12.5px;font-weight:600;box-shadow:0 2px 8px rgba(0,0,0,.08);';
+  el.innerHTML = '실시간 연결이 끊겼어요. 메뉴를 옮기면 새로고침돼요. <button type="button" style="margin-left:8px;font-size:12px;font-weight:600;border:1px solid #ffc078;background:#fff;color:#8a4b08;border-radius:6px;padding:2px 8px;cursor:pointer;">지금 새로고침</button>';
+  el.querySelector('button').onclick = () => location.reload();
+  document.body.appendChild(el);
+}
+function _fbBrokenTryReload(trigger) {
+  if (!window._fbListenersBroken) return false;
+  if (trigger !== 'hidden' && _deployBusy()) return false;
+  if (trigger === 'hidden' && _deployBusy()) return false;
+  location.reload();
+  return true;
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) _fbBrokenTryReload('hidden'); });
 function _staleMark(why) {
   if (!window._db || !_fbDataStarted || !currentUser) return;
   if (!_staleSince) console.info('[최신 확인] 오래 쉬었던 화면 — 최신 데이터 확인 시작:', why);
   _staleSince = Date.now(); _staleSawCache = false;
   _staleBar(true);
-  window._db.disableNetwork().then(() => window._db.enableNetwork()).catch(e => console.error('[FB] 다시 연결 실패:', e));
+  // 예전엔 disableNetwork→enableNetwork로 연결을 끊었다 다시 붙였는데, 그때 Firestore가 구독을 중복으로 만들다 'Target ID already exists'로
+  // 거절하면서 그 탭의 실시간 구독이 죽었다(12-03 장환·관리자 탭). 이제 연결은 건드리지 않고 서버에서 작은 문서 하나를 읽어
+  // 연결이 살아 있음을 확인한 뒤(구독들은 Firestore가 스스로 이어 받음) 잠깐 기다렸다 해제한다. 저장은 바꾼 칸만이라 안전.
+  const _since = _staleSince;
+  window._db.collection('settings').doc('campaignYears').get({ source: 'server' })
+    .then(() => setTimeout(() => { if (_staleSince === _since) _staleClear('서버 연결 확인'); }, 800))
+    .catch(() => {}); // 오프라인이면 'online' 이벤트나 10초 시간 초과로 해제
   setTimeout(() => { if (_staleSince && Date.now() - _staleSince >= 10000) _staleClear('시간 초과(10초) — 바꾼 칸만 저장하므로 저장은 진행'); }, 10500);
 }
 function _staleSeeSnap(fromCache) {
@@ -15247,8 +15281,11 @@ function _staleBar(on) {
   el = document.createElement('div');
   el.id = 'stale-bar'; el.setAttribute('role', 'status');
   el.style.cssText = 'position:fixed;top:0;left:50%;transform:translateX(-50%);z-index:10060;background:#fff8e1;color:#7a5a00;border:1px solid #ffe08a;border-top:none;border-radius:0 0 8px 8px;padding:6px 14px;font-size:12.5px;font-weight:600;box-shadow:0 2px 8px rgba(0,0,0,.08);';
-  el.textContent = '오래 쉬었던 화면이라 최신 데이터를 확인하는 중이에요. 저장은 확인이 끝난 뒤 진행돼요.';
+  el.textContent = '최신 데이터로 맞추는 중…';
+  el.style.display = 'none';
   document.body.appendChild(el);
+  // 1초 안에 끝나면 아예 안 보이게(2026-12-03, '뭘 하라는 거냐'는 의견) — 할 일이 없는 안내라 짧게
+  setTimeout(() => { if (document.getElementById('stale-bar') === el) el.style.display = ''; }, 1000);
 }
 setInterval(() => { const now = Date.now(); if (now - _staleTick > 120000) _staleMark('절전에서 깨어남'); _staleTick = now; }, 30000);
 document.addEventListener('visibilitychange', () => {
