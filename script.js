@@ -13530,6 +13530,35 @@ async function taxPurgeAll() {
   toast('✓ 전체 삭제 완료', 'ok');
 }
 
+// 전액 취소(마이너스 수정발행으로 남은 금액 0)가 발행 완료되면, 원본에 연결된 캠페인의 정산탭 '매출계산서 발행'(광고주만 —
+// 완료 토글과 같은 동기화 범위)과 세금계산서 요청 표시(taxAdvReq/taxMediaReq)를 끈다. 완료를 되돌리면 다시 켠다(2026-12-04, 사용자 결정).
+async function _taxSyncCancelFlags(gid, done) {
+  try {
+    const ci = _taxCorrIndex();
+    if (!ci.isNeg(gid) || ci.netAfter(gid) !== 0) return;
+    const repOf = g => { const it = ci.groups.get(g) || []; return it.find(t => !t.isRef) || it[0]; };
+    let root = repOf(gid)?.correctionOf; const seen = new Set([gid]);
+    while (root != null && ci.isNeg(root) && !seen.has(root)) { seen.add(root); root = repOf(root)?.correctionOf; }
+    const rows = ci.groups.get(root) || [];
+    if (!rows.length) return;
+    const type = repOf(root).taxType === 'media' ? 'media' : 'adv';
+    const flagKey = type === 'media' ? 'taxMediaReq' : 'taxAdvReq';
+    const cids = [...new Set(rows.map(t => t.campaignId).filter(Boolean))];
+    for (const cid of cids) {
+      const c = DATA.find(d => d.id === cid);
+      if (!c) continue;
+      let changed = false;
+      if (type === 'adv' && !!c.invoiceOut !== !done) {
+        const prev = c.invoiceOut; c.invoiceOut = !done;
+        _log(cid, 'check', 'invoiceOut', prev ? '발행' : '미발행', c.invoiceOut ? '발행' : '미발행');
+        changed = true;
+      }
+      if (!!c[flagKey] !== !done) { c[flagKey] = !done; changed = true; }
+      if (changed) { await _fbSaveCampaign(c); _stlCellUpdate(cid, 'invoiceOut'); }
+    }
+  } catch (e) { console.error('[세금계산서] 전액 취소 캠페인 표시 정리 실패:', e); }
+}
+
 // ── 그룹 단위 토글/저장 ──
 async function taxGroupToggleStatus(gid) {
   if (!['wonjoon','yoonhee','admin'].includes(currentUser?.id)) { toast('세발 처리 권한이 없습니다.', 'err'); return; }
@@ -13553,6 +13582,7 @@ async function taxGroupToggleStatus(gid) {
       }
     }
   }
+  await _taxSyncCancelFlags(gid, !isDone); // 전액 취소 수정발행이면 원본 캠페인의 '매출계산서 발행'·요청 표시 끄기/되돌리기
   // 완료/취소 시 담당자에게 알림
   const rep1 = items[0];
   const toUser1 = USERS.find(u => u.name === (rep1.createdBy || rep1.manager));
