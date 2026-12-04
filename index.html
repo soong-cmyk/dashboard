@@ -2170,6 +2170,23 @@
           <button class="view-tab" id="usage-tab-login" onclick="usageSwitchTab('login')">로그인 패턴</button>
           <button class="view-tab" id="usage-tab-qw" onclick="usageSwitchTab('qw')">✨ 빠른 작성</button>
           <button class="view-tab" id="usage-tab-metric" onclick="usageSwitchTab('metric')">📈 성과 지표</button>
+          <button class="view-tab" id="usage-tab-activity" onclick="usageSwitchTab('activity')">📋 최근 활동</button>
+        </div>
+
+        <!-- 최근 활동(2026-12-04) — 누가 언제 무엇을 만들고·고치고·지웠는지. 이미 있는 기록을 모아 보여 줌 -->
+        <div class="usage-pane" id="usage-pane-activity" style="display:none;">
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap;">
+            <div class="view-tabs" id="usage-feed-days" style="margin:0;">
+              <button class="view-tab active" data-d="1" onclick="usageSetFeedDays(1)">오늘</button>
+              <button class="view-tab" data-d="3" onclick="usageSetFeedDays(3)">최근 3일</button>
+              <button class="view-tab" data-d="7" onclick="usageSetFeedDays(7)">최근 7일</button>
+            </div>
+            <select class="form-sel" id="usage-feed-who" onchange="renderUsageActivityList()" style="width:120px;"><option value="">사람 전체</option></select>
+            <select class="form-sel" id="usage-feed-kind" onchange="renderUsageActivityList()" style="width:120px;">
+              <option value="">종류 전체</option><option>캠페인</option><option>세금계산서</option><option>일지</option>
+            </select>
+          </div>
+          <div id="usage-feed-body"></div>
         </div>
 
         <!-- 서비스가 일을 줄였나 — 성과 입력 속도·세금계산서 수기 수정 비율 추이(2026-11-30). 이미 있는 데이터로 계산, 따로 기록 안 함 -->

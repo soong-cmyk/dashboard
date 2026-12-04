@@ -805,8 +805,130 @@ function usageSwitchTab(tab) {
   if (tab === 'action') p = renderUsageActionStats();
   if (tab === 'qw') p = renderUsageQuickWrite();
   if (tab === 'metric') p = renderUsageMetrics();
+  if (tab === 'activity') p = renderUsageActivity();
   // 탭마다 서버에서 따로 읽으므로 그동안 가운데 '불러오는 중' 알약(2026-11-27)
   if (p && typeof p.then === 'function') { const k = 'usage-' + tab; _loadStart(k); p.finally(() => _loadDone(k)); }
+}
+
+// ── 📋 최근 활동 (2026-12-04, 사용자 요청) — 누가 언제 무엇을 만들고·고치고·지웠는지 시간순으로 ──
+// 새로 기록하는 건 없고 이미 있는 기록을 모아 보여 준다: 캠페인 변경 이력(history — 등록·수정·성과 입력·정산 체크),
+// 삭제된 캠페인(deleted_campaigns), 세금계산서(요청일 + 12-04부터 저장 시각 createdAt, 삭제 기록 taxDeleteLog), 일지(작성·수정 시각).
+// 탭을 열 때 고른 기간만 서버에서 한 번 읽는다(구독 아님).
+let _usageFeedDays = 1, _usageFeedItems = [];
+function usageSetFeedDays(d) {
+  _usageFeedDays = d;
+  document.querySelectorAll('#usage-feed-days .view-tab').forEach(b => b.classList.toggle('active', +b.dataset.d === d));
+  _loadStart('usage-activity');
+  renderUsageActivity().finally(() => _loadDone('usage-activity'));
+}
+async function renderUsageActivity() {
+  const body = document.getElementById('usage-feed-body');
+  if (!body || !window._db) return;
+  body.innerHTML = '<div class="table-card"><div style="padding:40px;text-align:center;color:var(--text3);font-size:13px;">불러오는 중...</div></div>';
+  const db = window._db, p2 = n => String(n).padStart(2, '0');
+  const now = new Date(), start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (_usageFeedDays - 1));
+  const sinceMs = start.getTime(), sinceIso = start.toISOString();
+  const sinceLocal = `${start.getFullYear()}-${p2(start.getMonth() + 1)}-${p2(start.getDate())}`;
+  const localMs = str => { const t = Date.parse(String(str || '').replace(' ', 'T')); return isNaN(t) ? 0 : t; };
+  const get = (q, label) => q.get().then(sn => sn.docs.map(d => d.data())).catch(e => { console.error('[사용현황] 최근 활동 ' + label + ' 조회 실패:', e); return []; });
+  const [hist, delCamps, taxes, taxDels, plNew, plUpd] = await Promise.all([
+    get(db.collection('history').where('id', '>=', String(sinceMs)), '캠페인 이력'),
+    get(db.collection('deleted_campaigns').where('deletedAt', '>=', sinceLocal), '캠페인 삭제'),
+    get(db.collection('taxInvoices').where('reqDate', '>=', sinceLocal), '세금계산서'),
+    get(db.collection('taxDeleteLog').where('deletedAt', '>=', sinceIso), '세금계산서 삭제'),
+    get(db.collection('projectLogs').where('createdAt', '>=', sinceIso), '일지 작성'),
+    get(db.collection('projectLogs').where('updatedAt', '>=', sinceIso), '일지 수정'),
+  ]);
+  const campById = new Map(DATA.map(c => [c.id, c]));
+  const campName = (id, c) => { c = c || campById.get(id); return c ? _cName(c) : ''; };
+  const cut = (v, n) => { v = String(v ?? '').replace(/\s+/g, ' ').trim(); return v.length > n ? v.slice(0, n) + '…' : v; };
+  const items = [];
+  // 캠페인 변경 이력 — 같은 사람·캠페인·분·종류는 한 줄로(한 번 저장에 여러 칸이 바뀜)
+  const HT = { register: '등록', field: '수정', perf: '성과 입력', check: '정산 체크' };
+  const hg = new Map();
+  hist.forEach(h => {
+    const k = [h.who, h.campaignId, h.when, h.type].join('|');
+    if (!hg.has(k)) hg.set(k, []);
+    hg.get(k).push(h);
+  });
+  hg.forEach(list => {
+    const h = list[0], c = campById.get(h.campaignId);
+    const fields = list.filter(x => x.field).map(x => _histFieldLabel(x.field, c?.product));
+    let detail = '';
+    if (list.length === 1 && h.field && h.type !== 'register') detail = `${fields[0]}: ${cut(h.before || '빈칸', 20)} → ${cut(h.after || '빈칸', 20)}`;
+    else if (fields.length) detail = [...new Set(fields)].slice(0, 5).join(', ') + (new Set(fields).size > 5 ? ` 외 ${new Set(fields).size - 5}개` : '');
+    items.push({ t: localMs(h.when), who: h.who, kind: '캠페인', act: HT[h.type] || h.type, title: `${h.campaignId} ${campName(h.campaignId)}`, detail, go: { camp: h.campaignId } });
+  });
+  delCamps.forEach(c => items.push({ t: localMs(c.deletedAt), who: c.deletedBy, kind: '캠페인', act: '삭제', title: `${c.id} ${campName(c.id, c)}`, detail: '', del: true }));
+  // 세금계산서 — 묶음(T번호)마다 한 줄. 시각은 저장 시각(12-04부터) 없으면 요청일(시각 모름)
+  const editDel = new Map(); // 수정 저장은 '지우고 새로 만들기'라 삭제 기록(reason 수정)으로 구분
+  taxDels.filter(d => d.reason === '수정').forEach(d => editDel.set(String(d.groupId), Date.parse(d.deletedAt)));
+  const tg = new Map();
+  taxes.forEach(t => { const g = String(_taxGroupId(t)); if (!tg.has(g)) tg.set(g, []); tg.get(g).push(t); });
+  tg.forEach((list, g) => {
+    const main = list.filter(t => !t.isRef), rep = (main.length ? main : list).sort((a, b) => a.id - b.id)[0];
+    const sum = (main.length ? main : list).reduce((a, t) => a + (t.supplyAmt || 0), 0);
+    const at = Math.max(...list.map(t => t.createdAt ? Date.parse(t.createdAt) : 0));
+    const ed = editDel.get(g);
+    const act = ed && at && Math.abs(at - ed) < 5 * 60e3 ? '수정' : (rep.correctionOf != null ? '수정발행 요청' : '요청');
+    items.push({ t: at || localMs(rep.reqDate), noTime: !at, who: rep.createdBy || rep.manager, kind: '세금계산서', act,
+      title: `${_taxGroupLabel(+g)} ${rep.company || ''}`, detail: `${rep.taxType === 'media' ? '매체' : '광고주'} · 공급가 ${sum.toLocaleString()}원${rep.taxStatus === '완료' ? ' · 발행 완료' : ''}`, go: { tax: +g } });
+  });
+  const tdg = new Map();
+  taxDels.filter(d => d.reason !== '수정').forEach(d => { const k = d.groupId + '|' + String(d.deletedAt).slice(0, 16); if (!tdg.has(k)) tdg.set(k, d); });
+  tdg.forEach(d => items.push({ t: Date.parse(d.deletedAt), who: d.deletedBy, kind: '세금계산서', act: '삭제', title: `${d.groupId != null ? _taxGroupLabel(d.groupId) : ''} ${d.company || ''}`, detail: d.reason && d.reason !== '삭제' ? d.reason : '', del: true }));
+  // 일지 — 작성, 그리고 작성 뒤 2분 넘어 고친 것(마지막 수정만 남아 있음)
+  const plLine = l => ({ title: cut(l.summary || l.content || '(내용 없음)', 40), detail: [l.scope === 'internal' ? '내부업무' : (l.seller || l.media || ''), l.progress != null ? `진척률 ${l.progress}%` : ''].filter(Boolean).join(' · ') });
+  const plSeen = new Set();
+  plNew.forEach(l => { plSeen.add(l.id); items.push({ t: Date.parse(l.createdAt), who: l.writer, kind: '일지', act: l.continuedFromId ? '이어쓰기' : '작성', ...plLine(l), go: { pl: l.id } }); });
+  plUpd.forEach(l => {
+    const u = Date.parse(l.updatedAt), c = Date.parse(l.createdAt);
+    if (!(u - c > 2 * 60e3)) return;
+    items.push({ t: u, who: l.writer, kind: '일지', act: '수정', ...plLine(l), go: { pl: l.id }, note: '작성자 기준(고친 사람은 기록 없음)' });
+  });
+  _usageFeedItems = items.filter(x => x.t >= sinceMs - 864e5 && x.t).sort((a, b) => b.t - a.t);
+  // 사람 선택지
+  const sel = document.getElementById('usage-feed-who');
+  if (sel) {
+    const cur = sel.value;
+    const names = [...new Set(_usageFeedItems.map(x => x.who).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ko'));
+    sel.innerHTML = '<option value="">사람 전체</option>' + names.map(n => `<option ${n === cur ? 'selected' : ''}>${_escHtml(n)}</option>`).join('');
+  }
+  renderUsageActivityList();
+}
+function renderUsageActivityList() {
+  const body = document.getElementById('usage-feed-body');
+  if (!body) return;
+  const who = document.getElementById('usage-feed-who')?.value || '';
+  const kind = document.getElementById('usage-feed-kind')?.value || '';
+  const list = _usageFeedItems.filter(x => (!who || x.who === who) && (!kind || x.kind === kind));
+  if (!list.length) { body.innerHTML = '<div class="table-card"><div style="padding:40px;text-align:center;color:var(--text3);font-size:13px;">이 기간에 기록된 활동이 없어요</div></div>'; return; }
+  const p2 = n => String(n).padStart(2, '0'), W = ['일', '월', '화', '수', '목', '금', '토'];
+  const KC = { 캠페인: '#2563eb', 세금계산서: '#d97706', 일지: '#059669' };
+  const shown = list.slice(0, 500);
+  let lastDay = '', rows = '';
+  shown.forEach((x, i) => {
+    const d = new Date(x.t), day = `${d.getMonth() + 1}월 ${d.getDate()}일 (${W[d.getDay()]})`;
+    if (day !== lastDay) { rows += `<tr><td colspan="5" style="background:var(--surface2);font-weight:700;font-size:12px;padding:6px 12px;">${day}</td></tr>`; lastDay = day; }
+    const go = x.go ? `onclick="usageFeedGo(${i})" style="cursor:pointer;"` : '';
+    rows += `<tr ${go} title="${x.go ? '눌러서 열기' : ''}">
+      <td style="white-space:nowrap;color:var(--text2);font-size:12px;width:60px;">${x.noTime ? '<span title="12-04 이전 세금계산서는 요청일만 있어요">—</span>' : `${p2(d.getHours())}:${p2(d.getMinutes())}`}</td>
+      <td style="white-space:nowrap;font-weight:600;width:80px;">${_escHtml(x.who || '—')}</td>
+      <td style="white-space:nowrap;width:150px;"><span style="font-size:11px;font-weight:700;color:${KC[x.kind]};">${x.kind}</span> <span style="font-size:12px;${x.del ? 'color:var(--red);font-weight:600;' : ''}">${_escHtml(x.act)}</span></td>
+      <td style="font-weight:500;${x.go ? 'color:var(--primary,#2563eb);' : ''}">${_escHtml(x.title || '')}</td>
+      <td style="color:var(--text2);font-size:12px;">${_escHtml(x.detail || '')}${x.note ? ` <span style="color:var(--text3);">(${x.note})</span>` : ''}</td>
+    </tr>`;
+  });
+  body.innerHTML = `<div style="font-size:12px;color:var(--text3);margin-bottom:8px;">${list.length.toLocaleString()}건${list.length > shown.length ? ` 중 최근 ${shown.length}건` : ''} · 줄을 누르면 그 캠페인·세금계산서·일지로 이동해요</div>
+    <div class="table-card"><table class="data-table" style="font-size:13px;"><tbody>${rows}</tbody></table></div>`;
+  window._usageFeedShown = shown;
+}
+function usageFeedGo(i) {
+  const x = (window._usageFeedShown || [])[i];
+  if (!x || !x.go) return;
+  if (x.go.camp) { const idx = DATA.findIndex(c => c.id === x.go.camp); if (idx >= 0) openDetail(idx); else toast('지금 불러온 범위에 없는 캠페인이에요(삭제됐거나 오래된 캠페인).', 'info'); }
+  else if (x.go.tax != null) _taxJumpToGroup(x.go.tax);
+  else if (x.go.pl && typeof plJumpToLog === 'function') plJumpToLog(x.go.pl);
 }
 
 // ── 📈 성과 지표 (2026-11-30) — 방문 수가 아니라 '일이 줄었나'를 본다. 새로 기록하는 건 없고 이미 있는 데이터로 계산 ──
@@ -16408,6 +16530,7 @@ function _fbWatchUsers() {
 async function _fbSaveTax(t) {
   if (!window._db) return;
   t.monthKey = _taxMonthKey(t.month); // 기간 제한 조회용(_taxEnsureLoaded) — month 글자에서 만든 'YYYY-MM'
+  if (!t.createdAt && !_taxMap.has(String(t.id))) t.createdAt = new Date().toISOString(); // 새 줄만 저장 시각(사용현황 최근 활동, 2026-12-04)
   try { if (_staleSince) await _staleWait(); await _fbSaveDiff('taxInvoices', String(t.id), t, t); }
   catch(e) { console.error('[FB] 세금계산서 저장 실패:', e); throw e; }
 }
