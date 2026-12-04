@@ -13597,7 +13597,7 @@ async function deleteTax(id) {
   await _fbDeleteTax(id);
   // 캠페인 요청 플래그 리셋 (삭제 후 같은 타입 항목이 없으면)
   if (campaignId && taxType) {
-    const stillExists = TAX_DATA.some(x => x.campaignId === campaignId && x.taxType === taxType);
+    const stillExists = TAX_DATA.some(x => x.id !== id && x.campaignId === campaignId && x.taxType === taxType);
     if (!stillExists) {
       const c = DATA.find(x => x.id === campaignId);
       if (c) {
@@ -13628,14 +13628,16 @@ async function deleteGroup(gid) {
   await Promise.all(toDelete.map(t => _fbSaveTaxDeleteLog(t)));
   await Promise.all(toDelete.map(t => _fbDeleteTax(t.id)));
   // 각 캠페인 요청 플래그 리셋
+  const _delIds = new Set(toDelete.map(t => t.id));
   toDelete.forEach(t => {
-    if (!t.campaignId || !t.taxType) return;
-    const stillExists = TAX_DATA.some(x => x.campaignId === t.campaignId && x.taxType === t.taxType);
+    if (!t.campaignId) return;
+    const ty = t.taxType || 'adv';
+    const stillExists = TAX_DATA.some(x => !_delIds.has(x.id) && _taxGroupId(x) !== gid && x.campaignId === t.campaignId && (x.taxType || 'adv') === ty);
     if (!stillExists) {
       const c = DATA.find(x => x.id === t.campaignId);
       if (c) {
-        if (t.taxType === 'adv')   c.taxAdvReq   = false;
-        if (t.taxType === 'media') c.taxMediaReq = false;
+        if (ty === 'adv')   c.taxAdvReq   = false;
+        if (ty === 'media') c.taxMediaReq = false;
         _fbSaveCampaign(c);
       }
     }
@@ -14402,7 +14404,7 @@ function taxGenRenderList() {
       </td>
       <td>${_taxMonthLabel(c)}</td>
       <td>${_escHtml(c.product||'—')}</td>
-      <td style="font-weight:600;">${_escHtml(_cName(c))}</td>
+      <td style="font-weight:600;"><span style="color:var(--text3);font-weight:500;font-size:11.5px;">(${_escHtml(c.id)})</span> ${_escHtml(_cName(c))}</td>
       <td style="text-align:center;" onclick="event.stopPropagation()">${typeSelect}</td>
       <td class="td-r tax-gen-supply-cell">${supply ? supply.toLocaleString() : '—'}</td>
       <td>${_escHtml(c.ops||'—')}</td>
@@ -16541,6 +16543,9 @@ async function _fbSaveTax(t) {
 }
 async function _fbDeleteTax(id) {
   if (!window._db) return;
+  // 미리 받은 미발행 묶음(_taxQuickLoad)은 한 번 읽기(get)라 '지워짐' 소식을 못 받아, 지운 줄이 이 탭 메모리에 남아
+  // 다시 그릴 때 되살아났다 → 그 캠페인이 아직 요청된 것으로 보여 요청 표시가 안 풀림(12-04 #843). 지우면 모든 출처에서 바로 뺀다.
+  _taxSrc.delete(String(id)); _taxMap.delete(String(id));
   try { await window._db.collection('taxInvoices').doc(String(id)).delete(); }
   catch(e) { console.error('[FB] 세금계산서 삭제 실패:', e); }
 }
@@ -16672,7 +16677,8 @@ function _taxApplySnap(key, snap) {
     const id = ch.doc.id;
     let src = _taxSrc.get(id);
     if (ch.type === 'removed') {
-      if (src) { src.delete(key); if (!src.size) { _taxSrc.delete(id); _taxMap.delete(id); } }
+      // 'quick'(한 번 읽기) 출처는 갱신이 안 되므로, 실시간 구독에서 빠지면 같이 버린다(2026-12-04)
+      if (src) { src.delete(key); src.delete('quick'); if (!src.size) { _taxSrc.delete(id); _taxMap.delete(id); } }
     } else {
       if (!src) { src = new Set(); _taxSrc.set(id, src); }
       src.add(key);
