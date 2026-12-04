@@ -4339,9 +4339,22 @@
     // 탭끼리 캐시를 공유하지 않는다(2026-11-30). 공유(synchronizeTabs) 방식은 서버 연결을 탭 하나가 맡아서,
     // 그 탭이 뒤에서 잠들면 다른 탭의 저장·조회가 끝없이 '로딩'에 머물렀다(일지 저장·수정이력 조회 문의).
     // 이제 처음 연 탭만 캐시를 쓰고, 두 번째 탭부터는 캐시 없이 자기 연결로 동작(failed-precondition → 메모리 모드).
-    _fbDB.enablePersistence()
-      .then(() => { window._fbPersistOn = true; })
-      .catch(e => console.warn('[FB] 오프라인 캐시 사용 안 함(다른 탭이 사용 중이면 정상):', e && (e.code || e.message)));
+    // 두 번째 탭이 캐시를 '시도했다 실패'하는 길에서 Firestore가 고장 나는 경우가 있어(12-03·04 'INTERNAL ASSERTION FAILED: Unexpected state',
+    // 처음 기록이 바로 그 실패 직후), 다른 탭이 캐시를 쓰는 중이면 아예 시도하지 않는다 — 브라우저 잠금(Web Locks)으로 확인(2026-12-04).
+    const _tryPersist = () => {
+      try {
+        _fbDB.enablePersistence()
+          .then(() => { window._fbPersistOn = true; })
+          .catch(e => console.warn('[FB] 오프라인 캐시 사용 안 함(다른 탭이 사용 중이면 정상):', e && (e.code || e.message)));
+      } catch (e) { console.warn('[FB] 오프라인 캐시 설정 건너뜀:', e && (e.code || e.message)); }
+    };
+    if (navigator.locks && navigator.locks.request) {
+      navigator.locks.request('dash-fb-persist', { ifAvailable: true }, lock => {
+        if (!lock) { console.info('[FB] 다른 탭이 캐시 사용 중 — 이 탭은 캐시 없이 동작'); return; }
+        _tryPersist();
+        return new Promise(() => {}); // 이 탭이 열려 있는 동안 잠금 유지
+      }).catch(() => _tryPersist());
+    } else _tryPersist();
   } catch (e) { console.warn('[FB] 오프라인 캐시 설정 오류:', e); }
   window._fbCol = (db, path) => db.collection(path);
   window._fbDoc = (db, path, id) => db.collection(path).doc(id);

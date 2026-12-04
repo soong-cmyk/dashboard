@@ -1649,6 +1649,7 @@ window.addEventListener('beforeunload', () => { _usageEndVisit(); });
     if (_pd && (window._loggingOut || _justLoggedIn || !currentUser || (window._fbAuth && !window._fbAuth.currentUser))) return;
     // 실시간 구독이 죽는 오류(Firestore가 구독을 끊음) — 이 탭은 새로고침 전까지 남이 고친 내용을 못 받으므로 새로고침 예약
     if (m && /구독/.test(m[2]) && args.some(a => a && /already-exists|internal|data-loss/.test(String(a.code || a.message || '')))) _fbListenerBroken();
+    if (args.some(a => _fbIsDeadErr(a)) && _fbDeadHandle()) return;
     if (m && (m[1] === 'FB' || /실패|오류|error/i.test(m[2]))) {
       const rest = m[2].replace(/\s*실패:?\s*$/, '').trim();
       const label = m[1] === 'FB' ? rest : (m[1] + ' ' + rest).trim();
@@ -1659,9 +1660,19 @@ window.addEventListener('beforeunload', () => { _usageEndVisit(); });
 })();
 
 // 전역 에러 캡처 — [FB] 로그로 안 잡히는 uncaught 예외/Promise 거절도 집계(지금껏 안 보이던 에러들)
+// Firestore 자체가 고장 난 상태('INTERNAL ASSERTION FAILED') — 이 탭의 Firestore는 새로고침 전까지 아무것도 못 받고 못 쓴다.
+// 30초마다 같은 오류가 쌓이던 것(12-03·04 황순근 42건): 한 번만 기록하고, 메뉴 이동·탭 전환 때 새로고침되게(2026-12-04)
+function _fbIsDeadErr(x) { return /INTERNAL ASSERTION FAILED/.test(String(x?.message || x || '')); }
+function _fbDeadHandle() {
+  if (window._fbDead) return true;
+  window._fbDead = true;
+  try { _fbListenerBroken(); } catch (_) {}
+  return false;
+}
 window.addEventListener('error', (e) => {
   try {
     const msg = e?.error?.message || e?.message; if (!msg) return;
+    if (_fbIsDeadErr(msg) && _fbDeadHandle()) return;
     // 내용이 가려진 바깥 스크립트 오류(브라우저 확장 프로그램 등) — 우리 코드 오류와 섞이지 않게 따로 묶음
     if (/^Script error.?$/i.test(msg)) { _usageLogError('external', '외부 스크립트 오류 — 브라우저가 내용을 가림(확장 프로그램 또는 바깥 라이브러리)'); return; }
     const file = String(e?.filename || '').split('/').pop().split('?')[0];
@@ -1669,7 +1680,7 @@ window.addEventListener('error', (e) => {
   } catch (_) {}
 });
 window.addEventListener('unhandledrejection', (e) => {
-  try { _usageLogError('promise', e?.reason); } catch (_) {}
+  try { if (_fbIsDeadErr(e?.reason) && _fbDeadHandle()) return; _usageLogError('promise', e?.reason); } catch (_) {}
 });
 
 function _usageErrMsg(err) {
