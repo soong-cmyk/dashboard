@@ -326,7 +326,11 @@ function _sessionExpired() {
 }
 function _sessionLogout() {
   try { sessionStorage.setItem('_sessionExpiredMsg', '1'); } catch (e) {}
-  logout();
+  // 12시간 만료 로그아웃은 Firebase 출입증을 반납하지 않는다(2026-12-04). 출입증은 같은 브라우저의 탭들이 함께 쓰는데,
+  // 뒤에 있거나 잠든 탭이 늦게 반납하면 그 사이 다른 탭에서 새로 로그인한 출입증까지 끊겨, 그 탭을 새로고침하면
+  // 로그인 화면이 떴다(12-04 14:49 로그인 → 15:51 다시 로그인). 다음 로그인이 새 출입증으로 바꾸고,
+  // 로그인 안 된 채 새로 열면 _fbBoot가 정리한다.
+  logout({ keepAuth: true });
 }
 function _sessionCheck(trigger) {
   if (!_sessionExpired()) return false;
@@ -685,7 +689,7 @@ async function login() {
     if (_loginBtn) { _loginBtn.disabled = false; _loginBtn.innerHTML = '로그인'; }
   }
 }
-function logout() {
+function logout(opts) {
   window._loggingOut = true; // 로그아웃하며 끊기는 구독들의 '권한 없음'은 에러로 기록하지 않음
   if (_notifUnsub) { _notifUnsub(); _notifUnsub = null; }
   NOTIFICATIONS.length = 0;
@@ -697,7 +701,8 @@ function logout() {
   // 새 출입증으로 구독을 처음부터 다시 건다(규칙 잠금 후엔 출입증 없는 구독이 끊겨 되살아나지 않음).
   // 일지 저장소(이 브라우저에 둔 일지 사본, 2026-12-02)도 지운다
   const _clearCache = window._plCacheClear ? window._plCacheClear() : Promise.resolve();
-  if (window._fbAuth) Promise.all([window._fbAuth.signOut().catch(() => {}), _clearCache]).finally(() => location.reload());
+  const _signOut = (window._fbAuth && !(opts && opts.keepAuth)) ? window._fbAuth.signOut().catch(() => {}) : Promise.resolve();
+  Promise.all([_signOut, _clearCache]).finally(() => location.reload());
 }
 // ── 사람별 마지막 활동 (2026-11-24) ──
 // 로그인 유지가 7일로 늘어 로그인 기록만으론 "요즘 쓰는지"를 알기 어려워서, 메뉴 이동 때
@@ -16992,14 +16997,25 @@ if (localStorage.getItem('cu')) {
 }
 (async function _fbBoot() {
   // 저장된 Firebase 로그인 상태 확인(보통 0.1초 안). 5초 넘게 응답이 없으면 확인을 건너뛴다.
-  const fbUser = await Promise.race([
+  let fbUser = await Promise.race([
     window._fbAuthReady || Promise.resolve(null),
     new Promise(res => setTimeout(() => res('timeout'), 5000)),
   ]);
   if (!currentUser) {
     // 대시보드 세션이 끝났는데(7일 만료 등) Firebase 로그인만 남아 있으면 같이 정리
-    if (fbUser && fbUser !== 'timeout' && window._fbAuth) window._fbAuth.signOut().catch(() => {});
+    // 단 그사이 다른 탭에서 새로 로그인했으면 건드리지 않음(그 탭의 출입증이 끊김, 2026-12-04)
+    if (fbUser && fbUser !== 'timeout' && window._fbAuth && !localStorage.getItem('cu')) window._fbAuth.signOut().catch(() => {});
     return; // 로그인 화면 — login()에서 시작
+  }
+  // 출입증이 아직 안 보이면 잠깐(최대 3초) 더 기다림 — 다른 탭에서 방금 로그인한 출입증이 늦게 보일 수 있음(2026-12-04)
+  if (window._fbAuth && fbUser !== 'timeout' && !fbUser) {
+    fbUser = await new Promise(res => {
+      let un = null, done = false;
+      const fin = u => { if (done) return; done = true; clearTimeout(t); if (un) un(); res(u); };
+      const t = setTimeout(() => fin(null), 3000);
+      un = window._fbAuth.onAuthStateChanged(u => { if (u) fin(u); });
+      if (done) un();
+    });
   }
   if (window._fbAuth && fbUser !== 'timeout' && (!fbUser || fbUser.uid !== currentUser.id)) {
     // 출입증 없는 예전 세션(이 코드 배포 전 로그인) 또는 다른 사람 출입증 → 한 번 다시 로그인
