@@ -12754,6 +12754,77 @@ function _taxGroupId(t) {
   // 하위호환: groupId 없는 기존 항목은 id를 groupId로 사용
   return t.groupId != null ? t.groupId : t.id;
 }
+// ── 수정발행 금액 규칙 (2026-12-04, 사용자 확인) ──
+// 수정발행 금액이 플러스 = 새 최종금액(원본을 대체 → 원본은 합계에서 뺌, 예전부터 이 방식)
+//             마이너스 = 원본에서 뺄 금액(원본·수정발행 둘 다 합계에 → 순액). 예전엔 마이너스도 '최종금액'으로 봐서
+// 전액 취소(100만 → −100만)가 0이 아니라 −100만으로 잡혔다(5건, 공급가 약 2,086만 원).
+//   100만 → −100만 = 0 (전액 취소 — 그 캠페인은 '캠페인에서 가져오기'에 다시 나옴)
+//   100만 → −80만  = 20만 (일부 취소 — 캠페인은 여전히 요청된 상태)
+// 같은 순간(_taxTick)에는 한 번만 계산.
+function _taxCorrIndex() {
+  const tc = _taxTick();
+  if (tc.corr) return tc.corr;
+  const groups = new Map();
+  TAX_DATA.forEach(t => { const g = _taxGroupId(t); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(t); });
+  const repOf = g => { const it = groups.get(g); return it ? (it.find(t => !t.isRef) || it[0]) : null; };
+  const sumOf = g => { const it = groups.get(g) || []; const m = it.filter(t => !t.isRef); return (m.length ? m : it).reduce((a, t) => a + (t.supplyAmt || 0), 0); };
+  const next = new Map(); // 원본 → 그 수정발행
+  groups.forEach((it, g) => { const r = repOf(g); if (r && r.correctionOf != null) next.set(r.correctionOf, g); });
+  const isNeg = g => repOf(g)?.correctionOf != null && sumOf(g) < 0; // 마이너스 수정발행(차감)
+  const cMemo = new Map();
+  // 합계에 넣는 묶음인가 — 다음 수정발행이 없거나, 다음이 '마이너스(차감)'이고 그것도 합계에 들어갈 때
+  const counted = g => {
+    if (cMemo.has(g)) return cMemo.get(g);
+    cMemo.set(g, true); // 고리 방지
+    const n = next.get(g);
+    const r = n == null ? true : (isNeg(n) && counted(n));
+    cMemo.set(g, r);
+    return r;
+  };
+  // 이 묶음 이후로 마이너스 수정발행만 이어져 순액이 0이 됐나(전액 취소)
+  const cancelled = g => {
+    let tot = sumOf(g), cur = g; const seen = new Set([g]);
+    while (next.has(cur)) {
+      const n = next.get(cur); if (seen.has(n)) break; seen.add(n);
+      const sn = sumOf(n); if (sn >= 0) return false; // 플러스 = 새 최종금액으로 재발행 → 살아 있음
+      tot += sn; cur = n;
+    }
+    return cur !== g && tot === 0;
+  };
+  // 마이너스 수정발행 뒤 남은 금액(원본 금액 + 그 뒤 차감들). 원본이 아직 안 받아졌으면 null
+  const netAfter = g => {
+    let tot = sumOf(g), cur = repOf(g)?.correctionOf; const seen = new Set([g]);
+    while (cur != null) {
+      if (!groups.has(cur) || seen.has(cur)) return null; seen.add(cur);
+      const sc = sumOf(cur); tot += sc;
+      if (!isNeg(cur)) break;
+      cur = repOf(cur).correctionOf;
+    }
+    return tot;
+  };
+  // 캠페인 → 연결된 묶음(발행구분별)
+  const camp = new Map();
+  TAX_DATA.forEach(t => {
+    if (!t.campaignId) return;
+    if (!camp.has(t.campaignId)) camp.set(t.campaignId, { adv: new Set(), media: new Set() });
+    camp.get(t.campaignId)[t.taxType === 'media' ? 'media' : 'adv'].add(_taxGroupId(t));
+  });
+  // 이 묶음 뒤로 이어진 마이너스 수정발행 중 마지막
+  const lastNeg = g => { let cur = g; const seen = new Set([g]); while (next.has(cur) && isNeg(next.get(cur)) && !seen.has(next.get(cur))) { cur = next.get(cur); seen.add(cur); } return cur; };
+  tc.corr = { groups, next, isNeg, counted, cancelled, netAfter, lastNeg, camp, sumOf };
+  return tc.corr;
+}
+// 이 캠페인을 이 발행구분으로 이미 요청했나 — 연결된 계산서가 모두 전액 취소됐으면 '안 했음'(다시 요청 가능).
+// 세금계산서를 기본 범위(작년 1월~)까지 받았을 때만 취소 판단을 믿는다(덜 받았으면 예전처럼 요청 표시 기준).
+function _taxCampRequested(c, type) {
+  const flag = type === 'media' ? c.taxMediaReq : c.taxAdvReq;
+  const ci = _taxCorrIndex();
+  const linked = ci.camp.get(c.id)?.[type === 'media' ? 'media' : 'adv'];
+  if (!linked || !linked.size) return !!flag;
+  const full = (typeof _taxLoaded !== 'undefined' && _taxLoaded) || (typeof _taxFullDone !== 'undefined' && _taxFullDone);
+  if (full && [...linked].every(g => ci.cancelled(g))) return false;
+  return true;
+}
 // 부가세 포함 금액 계산(공급가액×1.1, 버림) — 세금계산서 전체에서 이 함수 하나만 쓴다.
 // "공급가액 * 1.1"을 부동소수점으로 직접 계산하면 1.1이 이진수로 딱 안 떨어져서, 특히 음수
 // (상계/차감 항목)일 때 Math.floor가 한 원 더 깎아버리는 오차가 났다(예: -3,000,000원 →
@@ -12828,9 +12899,10 @@ function _taxCampaignPending(c) {
   const mediaRec   = MEDIA_DATA.find(m => m.company === c.media);
   const mediaNoTax = mediaRec && mediaRec.taxYn === false;
   // 광고주 타입: 플래그 OR 기존 TAX_DATA 항목 (taxType 없는 구버전도 광고주로 간주)
-  const hasAdvTax   = c.taxAdvReq   || TAX_DATA.some(t => t.campaignId===c.id && (t.taxType==='adv' || !t.taxType));
+  // 전액 취소(마이너스 수정발행으로 0)된 계산서만 있으면 요청 안 한 것으로(2026-12-04)
+  const hasAdvTax   = _taxCampRequested(c, 'adv');
   // 매체 타입: 플래그 OR 매체 타입 TAX_DATA 항목
-  const hasMediaTax = c.taxMediaReq || TAX_DATA.some(t => t.campaignId===c.id && t.taxType==='media');
+  const hasMediaTax = _taxCampRequested(c, 'media');
   const canAdv   = !hasAdvTax;
   const canMedia = !hasMediaTax && !mediaNoTax;
   return canAdv || canMedia;
@@ -12957,6 +13029,10 @@ function renderTaxList() {
   // 수정발행으로 대체(취소)된 건 — 다른 그룹이 이 그룹을 correctionOf로 참조하면 이 그룹은 더 이상 유효하지 않음.
   // 최종금액=덮어쓰기 모델이라, 대체된 원본은 집계(합계/건수)에서 완전히 제외해야 이중계상이 안 됨.
   const _isSuperseded = gid => _correctionOfMap.has(gid);
+  // 금액 합계는 수정발행 금액 규칙대로(플러스=대체, 마이너스=차감, _taxCorrIndex) — 건수는 그대로 _isSuperseded
+  const _ci = _taxCorrIndex();
+  // 마이너스 수정발행의 원본이 아직 안 받아졌으면(보는 기간 밖) 받아 옴 — 남은 금액 계산용
+  _taxEnsureGroups([..._ci.groups.keys()].filter(g => _ci.isNeg(g)).map(g => { const it = _ci.groups.get(g); return (it.find(t => !t.isRef) || it[0]).correctionOf; }).filter(g => !_ci.groups.has(g)));
 
   // 퀵필터 카운트 (필터 적용 전 전체 기준, 대체된 건 제외)
   const unissuedCnt   = groups.filter(([gid, items]) => !_isSuperseded(gid) && _repOf(items).taxStatus !== '완료').length;
@@ -12982,7 +13058,7 @@ function renderTaxList() {
   // 요약 통계 — 대체(취소)된 원본은 제외하고, 남아있는 최종 확정 금액만 합산
   let totalSupply = 0, totalVat = 0, totalUnpaid = 0;
   displayGroups.forEach(([gid, items]) => {
-    if (_isSuperseded(gid)) return;
+    if (!_ci.counted(gid)) return;
     const mainItems = items.filter(t => !t.isRef);
     const calcItems = mainItems.length ? mainItems : items; // 카드 표시와 동일 기준
     calcItems.forEach(t => {
@@ -13074,7 +13150,11 @@ function renderTaxList() {
     // 수정발행 체인 — 이 그룹을 원본으로 하는 수정발행 건(자식), 이 그룹이 수정발행인 경우 원본(부모)
     // (검색/기간 필터에 안 걸리는 전체 groupMap 기준으로 조회 — groups는 현재 필터가 적용된 부분집합이라 오탐 발생 가능)
     const childCorrectionGid = _correctionOfMap.get(gid);
-    const isSuperseded       = childCorrectionGid != null; // 수정발행으로 대체(취소)된 건 — 금액은 더 이상 유효하지 않음
+    // 수정발행으로 대체(취소)된 건 — 플러스 수정발행이면 금액은 더 이상 유효하지 않음(합계 제외).
+    // 마이너스 수정발행(차감)이면 이 금액은 합계에 남고 차감된 결과(남은 금액)를 함께 보여 줌(2026-12-04)
+    const isSuperseded       = childCorrectionGid != null && !_ci.counted(gid);
+    const _deducted          = childCorrectionGid != null && !isSuperseded;
+    const _negNet            = _ci.isNeg(gid) ? _ci.netAfter(gid) : (_deducted ? _ci.netAfter(_ci.lastNeg(gid)) : null);
     const isCorrection       = rep.correctionOf != null;
     const parentExists       = isCorrection && groupMap.has(rep.correctionOf);
     // backwardBadge(원본 표시) → [1,1] 번호 옆, forwardBadge(바로가기) → [1,2] 상태 줄. 서로 다른 위치라 둘 다 있어도 안 겹침.
@@ -13211,6 +13291,8 @@ function renderTaxList() {
               <span style="font-size:12px;color:var(--text2);${isSuperseded ? 'text-decoration:line-through;' : ''}">공급가 <b style="color:var(--text1);">${supplySum.toLocaleString()}</b></span>
               <span style="font-size:12px;color:var(--text2);${isSuperseded ? 'text-decoration:line-through;' : ''}">부가세포함 <b style="color:var(--text1);">${vatSum.toLocaleString()}</b></span>
               ${isSuperseded ? `<span style="font-size:11px;font-weight:600;color:var(--red);">취소됨(집계 제외)</span>` : ''}
+              ${_ci.isNeg(gid) ? `<span style="font-size:11px;font-weight:600;color:#d97706;" title="마이너스 수정발행은 원본에서 빼는 금액이에요">원본에서 차감${_negNet != null ? ` · 남은 금액 ${_negNet.toLocaleString()}${_negNet === 0 ? ' (전액 취소)' : ''}` : ''}</span>` : ''}
+              ${_deducted ? `<span style="font-size:11px;font-weight:600;color:#d97706;">수정발행으로 차감${_negNet != null ? ` · 남은 금액 ${_negNet.toLocaleString()}${_negNet === 0 ? ' (전액 취소)' : ''}` : ''}</span>` : ''}
               <span style="color:var(--border);">|</span>
               ${(rep.createdBy||rep.manager) ? `<span class="tax-card-manager">요청자: ${_escHtml(rep.createdBy||rep.manager)}</span>` : ''}
               <div style="flex:1;"></div>
@@ -13898,11 +13980,14 @@ async function saveTaxReg() {
     const originMainChk  = originItemsChk.filter(t => !t.isRef);
     const originDispChk  = originMainChk.length ? originMainChk : originItemsChk;
     const originAmtChk   = originDispChk.reduce((s, t) => s + (t.supplyAmt || 0), 0);
-    // 입력값은 차액이 아니라 최종금액 — 기존건은 취소(대체)되고 이 금액이 이 건의 새 확정금액이 됨
+    // 플러스 = 새 최종금액(원본 대체), 마이너스 = 원본에서 뺄 금액(2026-12-04 — _taxCorrIndex와 같은 규칙)
     const finalAmtChk    = rows.reduce((s, tr) => s + (parseFloat(tr.querySelector('.tax-r-row-supply')?.value) || 0), 0);
-    const ok = confirm(
-      `원본 ${_taxGroupLabel(correctionOf)} ${originItemsChk[0].company || ''} 건(${originAmtChk.toLocaleString()}원)을 취소하고,\n` +
-      `최종금액 ${finalAmtChk.toLocaleString()}원으로 재발행하시겠습니까?`
+    const _lbl = `원본 ${_taxGroupLabel(correctionOf)} ${originItemsChk[0].company || ''} 건(${originAmtChk.toLocaleString()}원)`;
+    const ok = confirm(finalAmtChk < 0
+      ? (finalAmtChk + originAmtChk === 0
+          ? `${_lbl}을 전액 취소합니다(${finalAmtChk.toLocaleString()}원).\n남은 금액 0원 — 연결된 캠페인은 '캠페인에서 가져오기'에 다시 나옵니다.\n\n계속할까요?`
+          : `${_lbl}에서 ${(-finalAmtChk).toLocaleString()}원을 뺍니다.\n남은 금액 ${(originAmtChk + finalAmtChk).toLocaleString()}원\n\n※ 마이너스는 '뺄 금액'이에요. 새 최종금액으로 다시 발행하려면 플러스로 입력하세요.\n계속할까요?`)
+      : `${_lbl}을 취소하고,\n최종금액 ${finalAmtChk.toLocaleString()}원으로 재발행하시겠습니까?\n\n※ 플러스는 '새 최종금액'이에요. 원본에서 빼려면 마이너스로 입력하세요.`
     );
     if (!ok) return;
   }
@@ -14010,6 +14095,7 @@ async function saveTaxReg() {
 // ── 자동 생성 모달 ──
 // 전체 eligible 캐시 (필터링용)
 let _taxGenEligible = [];
+let _taxGenReloadOnce = false;
 let _taxGenAdvSet   = new Set();
 let _taxGenMediaSet = new Set();
 
@@ -14025,8 +14111,8 @@ function openTaxAutoGen() {
     if (_taxYm(c) < _fromYm) return false;
     if (!_taxIsSettled(c)) return false;
     const mediaRec = MEDIA_DATA.find(m => m.company === c.media);
-    const canAdv   = !c.taxAdvReq   && !_taxGenAdvSet.has(c.id);
-    const canMedia = !c.taxMediaReq && !_taxGenMediaSet.has(c.id) && !(mediaRec?.taxYn === false);
+    const canAdv   = !_taxCampRequested(c, 'adv');
+    const canMedia = !_taxCampRequested(c, 'media') && !(mediaRec?.taxYn === false);
     return canAdv || canMedia;
   });
 
@@ -14066,6 +14152,13 @@ function openTaxAutoGen() {
   _taxGenShowN = TAX_GEN_PAGE;
   taxGenRenderList();
   openModal('modalTaxAutoGen');
+  if (!_taxLoaded && !_taxFullDone && window._db && !_taxGenReloadOnce) {
+    _taxGenReloadOnce = true; // 한 번만(받기 실패해도 창을 계속 다시 열지 않게)
+    _taxEnsureLoaded(true).then(() => {
+      const open = document.getElementById('modalTaxAutoGen')?.classList.contains('open');
+      if (open && !document.querySelector('.tax-gen-chk:checked')) openTaxAutoGen();
+    });
+  }
 }
 // 캠페인에서 가져오기 목록은 처음 150줄만 그리고 [더 보기]로 이어 그림(2026-12-03) — 요청 안 된 정산 완료 캠페인이
 // 1,868건(1월분부터)이라 열 때마다 줄·선택 칸을 전부 만드느라 오래 걸렸다. 필터·검색을 바꾸면 다시 150줄부터.
@@ -14123,8 +14216,8 @@ function taxGenRenderList() {
     const mediaNoTax = mediaRec && mediaRec.taxYn === false;
 
     // 요청 가능한 타입만 옵션으로 구성 (플래그 or 기존 TAX_DATA 기준)
-    const hasAdv   = c.taxAdvReq   || _taxGenAdvSet.has(c.id);
-    const hasMedia = c.taxMediaReq || _taxGenMediaSet.has(c.id);
+    const hasAdv   = _taxCampRequested(c, 'adv');   // 전액 취소된 계산서만 있으면 다시 요청 가능(2026-12-04)
+    const hasMedia = _taxCampRequested(c, 'media');
     const opts = ['<option value="">선택</option>'];
     if (!hasAdv)              opts.push('<option value="adv">광고주</option>');
     if (!hasMedia && !mediaNoTax) opts.push('<option value="media">매체</option>');
@@ -14779,12 +14872,8 @@ function _taxEditCampEligible(c, taxType, gid) {
   if (!_taxIsSettled(c)) return false;
   const inThisGroup = TAX_DATA.some(t => _taxGroupId(t) === gid && t.campaignId === c.id);
   if (inThisGroup) return true;
-  const sameType = t => taxType === 'media' ? t.taxType === 'media' : (t.taxType === 'adv' || !t.taxType);
-  if (TAX_DATA.some(t => t.campaignId === c.id && sameType(t))) return false;
-  if (taxType === 'media') {
-    if (c.taxMediaReq) return false;
-    if (MEDIA_DATA.find(m => m.company === c.media)?.taxYn === false) return false;
-  } else if (c.taxAdvReq) return false;
+  if (_taxCampRequested(c, taxType === 'media' ? 'media' : 'adv')) return false; // 전액 취소된 것만 있으면 다시 넣을 수 있음
+  if (taxType === 'media' && MEDIA_DATA.find(m => m.company === c.media)?.taxYn === false) return false;
   return true;
 }
 function taxEditCampRender() {
@@ -16548,6 +16637,19 @@ function _taxEnsureForView(basis, year, month, company) {
     to = m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`;
   } else { from = `${year}-01-01`; to = `${+year + 1}-01-01`; }
   return _taxEnsureRange(field, from, to);
+}
+// 묶음 번호로 받아 오기(보는 기간 밖의 원본) — 받은 것은 계속 구독
+const _taxGroupWatch = new Set();
+function _taxEnsureGroups(gids) {
+  if (!window._db) return;
+  const need = [...new Set(gids)].filter(g => g != null && !_taxGroupWatch.has(g));
+  if (!need.length) return;
+  need.forEach(g => _taxGroupWatch.add(g));
+  for (let i = 0; i < need.length; i += 10) {
+    const chunk = need.slice(i, i + 10), key = 'g:' + chunk.join(',');
+    window._db.collection('taxInvoices').where('groupId', 'in', chunk)
+      .onSnapshot(_FB_META, snap => _taxApplySnap(key, snap), e => console.error('[FB] 세금계산서 묶음 구독 실패:', e));
+  }
 }
 let _taxFullDone = false;
 function _taxEnsureFull() {

@@ -173,16 +173,19 @@ function _aiPerfGroup(c) {
 // 캠페인에 연결된 세금계산서(묶음번호·발행상태) — 광고주(매출)/매체(매입·수수료) 따로(2026-12-03)
 function _aiCampTax(c) {
   const all = (typeof TAX_DATA !== 'undefined' ? TAX_DATA : []);
-  const superseded = new Set(all.filter(t => t.correctionOf != null).map(t => t.correctionOf));
+  // 수정발행: 전액 취소(마이너스로 0)된 묶음은 '없음'으로, 플러스(새 최종금액)로 대체된 원본은 수정발행 번호를 붙여 '있음'으로
+  // (예전엔 대체된 원본을 통째로 빼서 — 수정발행은 캠페인 연결이 없어 — 발행한 캠페인이 '미발행'으로 보였음, 2026-12-04)
+  const ci = (typeof _taxCorrIndex === 'function') ? _taxCorrIndex() : null;
   const out = { 광고주: [], 매체: [] };
   const seen = new Set();
   all.forEach(t => {
     if (t.campaignId !== c.id) return;
     const g = t.groupId != null ? t.groupId : t.id;
-    if (superseded.has(g)) return;
+    if (ci && ci.cancelled(g)) return;
     const kind = t.taxType === 'media' ? '매체' : '광고주';
     const key = kind + g; if (seen.has(key)) return; seen.add(key);
-    out[kind].push(`T${g} ${t.company || ''} ${t.taxStatus === '완료' ? '발행완료' : '등록·미발행'}`);
+    let last = g; if (ci) { const s = new Set([g]); while (ci.next.has(last) && !s.has(ci.next.get(last))) { last = ci.next.get(last); s.add(last); } }
+    out[kind].push(`T${g} ${t.company || ''} ${t.taxStatus === '완료' ? '발행완료' : '등록·미발행'}${last !== g ? ` (수정발행 T${last})` : ''}`);
   });
   return out;
 }
@@ -407,8 +410,9 @@ function _aiToolListSellers(a) {
 function _aiToolQueryTax(a) {
   a = a || {};
   const all = (typeof TAX_DATA !== 'undefined' ? TAX_DATA : []);
-  // 수정발행으로 대체(취소)된 원본 제외
-  const superseded = new Set(all.filter(t => t.correctionOf != null).map(t => t.correctionOf));
+  // 수정발행: 플러스(새 최종금액)로 대체된 원본은 제외, 마이너스(차감)면 원본·수정발행 둘 다 넣어 순액(2026-12-04)
+  const ci = (typeof _taxCorrIndex === 'function') ? _taxCorrIndex() : null;
+  const superseded = ci ? { has: g => !ci.counted(g) } : new Set(all.filter(t => t.correctionOf != null).map(t => t.correctionOf));
   const typeMap = { '광고주': 'adv', '매체': 'media', '매체사': 'media' };
   const wantType = a.taxType ? (typeMap[a.taxType] || a.taxType) : null;
   const supplyOf = (typeof _taxRefSupplyAmt === 'function') ? _taxRefSupplyAmt : (t => t.supplyAmt || 0);
@@ -447,7 +451,7 @@ function _aiToolQueryTax(a) {
   }));
   return { 합계: total, 구분: groups, shown: rows.length, rows,
     ...(rows.length < list.length ? { 잘림: `조건에 맞는 ${list.length}줄 중 ${rows.length}줄만 담음 — 여기 없다고 '없다'고 단정하지 말 것(company·createdBy·taxType으로 좁히거나 limit을 늘려 다시 조회). 캠페인별로 계산서를 뗐는지 보려면 listCampaigns의 withTax/taxMissing이 정확함` } : {}),
-    참고: '한 묶음(T번호)은 여러 줄(대행수수료 합계 줄 + 캠페인별 줄)로 되어 있다. 미완료 건의 공급가액은 연결 캠페인의 현재 정산값(라이브), 발행완료 건은 발행 당시 스냅샷. 아예 등록 안 된 미발행 예정분은 집계에 없음.' };
+    참고: '수정발행 금액이 플러스면 원본을 대체(원본은 합계에서 뺌), 마이너스면 원본에서 차감(둘 다 합계에 → 순액, 원본과 같은 금액의 마이너스는 전액 취소). 한 묶음(T번호)은 여러 줄(대행수수료 합계 줄 + 캠페인별 줄)로 되어 있다. 미완료 건의 공급가액은 연결 캠페인의 현재 정산값(라이브), 발행완료 건은 발행 당시 스냅샷. 아예 등록 안 된 미발행 예정분은 집계에 없음.' };
 }
 
 const _AI_TOOLS = { queryCampaigns: _aiToolQueryCampaigns, listCampaigns: async x => { if ((x?.withTax || x?.taxMissing) && typeof _taxEnsureFull === 'function') await _taxEnsureFull(); return _aiToolListCampaigns(x); }, getCampaign: _aiToolGetCampaign, summarizeProjectLogs: _aiToolSummarizeProjectLogs, searchCampaignTargets: _aiToolSearchCampaignTargets, listMedia: _aiToolListMedia, listSellers: _aiToolListSellers, queryTax: async x => { if (typeof _taxEnsureFull === 'function') await _taxEnsureFull(); return _aiToolQueryTax(x); } }; // 세금계산서는 필요할 때만 불러오므로 전부 받은 뒤 조회
