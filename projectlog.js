@@ -4163,7 +4163,7 @@ function _plTmpSnapshot() {
 function _plTmpWriteLocal(snap) {
   try { localStorage.setItem(_plTmpKey(), JSON.stringify(snap)); } catch (e) { console.warn('[임시저장] 브라우저 저장 실패', e); }
 }
-async function _plTmpWriteServer(snap) {
+async function _plTmpWriteServer(snap, quiet) {
   if (!window._db || !currentUser?.id) return;
   _plTmpServerAt = Date.now(); _plTmpServerDirty = false;
   try {
@@ -4173,6 +4173,15 @@ async function _plTmpWriteServer(snap) {
       savedAt: firebase.firestore.FieldValue.serverTimestamp(),
     });
     await (typeof _fbWithTimeout === 'function' ? _fbWithTimeout(p, 8000, '일지 임시저장') : p);
+    // 알림(2026-12-07, 사용자 요청) — 서버 저장 성공 때만(최대 30초에 한 번). 경고·오류 알림이 떠 있으면 덮지 않음
+    if (!quiet) {
+      const t = document.getElementById('toast');
+      const busy = t && t.style.display !== 'none' && /\b(err|warn)\b/.test(t.className);
+      if (!busy) {
+        const d = new Date(snap.at), pad = n => String(n).padStart(2, '0');
+        toast(`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())} 프로젝트일지 자동 임시저장`, 'ok', 2000);
+      }
+    }
   } catch (e) { _plTmpServerDirty = true; console.warn('[임시저장] 서버 저장 실패(브라우저엔 남음)', e && (e.code || e.message)); }
 }
 // 입력·변경마다 부름 — 브라우저는 곧, 서버는 30초 간격으로
@@ -4198,7 +4207,7 @@ function _plTmpSaveNow() {
   clearTimeout(_plTmpLocalT); clearTimeout(_plTmpServerT); _plTmpServerT = null;
   const snap = _plTmpSnapshot();
   _plTmpWriteLocal(snap);
-  _plTmpWriteServer(snap);
+  _plTmpWriteServer(snap, true); // 저장 실패·닫기 때는 그쪽 안내가 중요해서 알림 안 띄움
 }
 function _plTmpClear() {
   clearTimeout(_plTmpLocalT); clearTimeout(_plTmpServerT); _plTmpServerT = null; _plTmpServerDirty = false;
