@@ -10677,7 +10677,9 @@ let _campFullyWatching = false;
   } else if (screenName === 'taxjump' && parts[1]) {
     // Slack 세금계산서 알림의 "바로가기"
     _taxJumpToGroup(parts[1]);
-  } else if (screenName && document.getElementById('screen-' + screenName)) {
+  } else if (screenName && screenName !== 'login' && document.getElementById('screen-' + screenName)) {
+    // 'login'은 제외(2026-12-07) — 로그인돼 있어도 주소가 #login인 탭(한 번 로그인 화면이었던 탭)을 새로고침하면
+    // 로그인 화면을 그대로 띄웠다. '다른 탭 새로고침하면 로그인 화면' 문의의 진짜 원인. 제외하면 아래 else로 대시보드.
     goScreen(screenName, true);
     // 새로고침 시 필터 초기화
     if (screenName === 'campaigns') resetFilter();
@@ -10702,7 +10704,7 @@ window.addEventListener('hashchange', () => {
     if (typeof plJumpToLog === 'function') plJumpToLog(parts[1]);
   } else if (screenName === 'taxjump' && parts[1]) {
     _taxJumpToGroup(parts[1]);
-  } else if (screenName && document.getElementById('screen-' + screenName)) {
+  } else if (screenName && screenName !== 'login' && document.getElementById('screen-' + screenName)) {
     goScreen(screenName, true);
   }
 });
