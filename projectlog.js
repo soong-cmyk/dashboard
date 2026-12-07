@@ -333,6 +333,7 @@ async function _plFullFetch() {
   _plLogsMap.clear();
   snap.forEach(d => _plLogsMap.set(d.id, _plPrepLog(d.data())));
   _plFullAt = t0;
+  if (typeof _fbMarkSynced === 'function') _fbMarkSynced('projectLogs', snap); // 서버에서 전체를 받았으면 그 자체로 최신 확인
   _plSyncMarkReady();
   _plCacheSaveSoon();
 }
@@ -340,8 +341,11 @@ function _plSyncListen() {
   // 서버 시각을 본 적 있으면 그 5분 전부터, 없으면(아직 syncAt 붙은 일지가 없음) 이 PC 시각 기준 하루 전부터 — 시계가 틀려도 놓치지 않게
   const since = _plSyncMaxTs ? _plSyncMaxTs - 5 * 60e3 : Date.now() - 24 * 3600e3;
   const ts = firebase.firestore.Timestamp.fromMillis(since);
+  // 메타데이터 알림(_FB_META)도 받아야 한다 — 캐시에 있던 결과와 서버 결과가 같으면 서버 확인은 '데이터 변화 없는 알림'이라,
+  // 이게 없으면 fromCache:false가 영영 안 와서 _fbSynced.projectLogs가 안 켜지고 일지 저장이 막혔다
+  // (12-04 저녁 서동국 일지 저장 7번 실패 — 저녁엔 다른 사람 일지 변경이 없어 계속 막힘. 11-24 같은 버그를 12-02 이 구독에서 다시 만듦).
   _plDb('projectLogs').where('syncAt', '>', ts)
-    .onSnapshot(_plApplySnapshot, err => console.error('[projectlog] 바뀐 일지 구독 오류', err));
+    .onSnapshot(typeof _FB_META !== 'undefined' ? _FB_META : {}, _plApplySnapshot, err => console.error('[projectlog] 바뀐 일지 구독 오류', err));
   window._db.collection('projectLogTombstones').where('syncAt', '>', ts).onSnapshot(snap => {
     let changed = false;
     snap.docChanges().forEach(ch => {
@@ -353,6 +357,15 @@ function _plSyncListen() {
     if (changed) { _plRebuildLogs(); _plCacheSaveSoon(); }
   }, err => console.error('[projectlog] 지운 일지 구독 오류', err));
 }
+// 저장 직전 서버 확인(_fbIdGuard가 부름) — 구독 알림을 기다리지 않고 '마지막으로 본 시각 이후 바뀐 일지'를 서버에서 직접 받아
+// 번호 계산용 목록을 맞춘 뒤 최신 확인으로 친다. 서버에 닿기만 하면 저장이 막히지 않게(2026-12-07).
+window._plServerCatchUp = async () => {
+  const since = _plSyncMaxTs ? _plSyncMaxTs - 5 * 60e3 : Date.now() - 24 * 3600e3;
+  const snap = await _plDb('projectLogs').where('syncAt', '>', firebase.firestore.Timestamp.fromMillis(since)).get({ source: 'server' });
+  snap.forEach(d => _plLogsMap.set(d.id, _plPrepLog(d.data())));
+  _plRebuildLogs();
+  if (typeof _fbMarkSynced === 'function') _fbMarkSynced('projectLogs', snap);
+};
 function _plSyncStart() {
   if (_plSyncP) return _plSyncP;
   if (!window._db || typeof indexedDB === 'undefined') return Promise.reject(new Error('저장소 없음'));

@@ -15992,10 +15992,17 @@ async function _fbIdGuard(keys) {
   if (_fbGuardBusy) return false;
   _fbGuardBusy = true;
   toast('서버의 최신 데이터를 확인하는 중이에요. 잠시만 기다려 주세요…', 'warn', 6500);
+  const t0 = Date.now();
+  // 일지는 구독 알림을 기다리지 않고 서버에서 바뀐 것만 직접 받아 확인(12-04 서동국 일지 저장 막힘 대응, 2026-12-07)
+  if (keys.includes('projectLogs') && !_fbSynced.projectLogs && typeof window._plServerCatchUp === 'function') {
+    window._plServerCatchUp().catch(e => console.warn('[저장 확인] 일지 서버 확인 실패:', e && (e.code || e.message)));
+  }
   const deadline = Date.now() + 6000;
   while (!ok() && Date.now() < deadline) await new Promise(r => { _fbSyncWaiters.push(r); setTimeout(r, 500); });
   _fbGuardBusy = false;
   if (ok()) return true;
+  // 사용자가 저장을 못 한 것 — '경고 문구'만이 아니라 에러 현황에도 남긴다(2026-12-07, 사용자 지적)
+  _usageLogError('저장 막힘(서버 확인 대기)', `${keys.filter(k => !_fbSynced[k]).join(',')} 서버 확인 안 옴 ${Math.round((Date.now() - t0) / 1000)}초 · 온라인 ${navigator.onLine ? 'O' : 'X'} · 화면 ${document.visibilityState} · 팝업 ${document.querySelector('.modal-overlay.open')?.id || '-'}`);
   toast('서버에 연결이 안 돼서 저장하지 않았어요. 다른 대시보드 탭을 닫고 다시 저장해 보세요. 계속되면 쓴 내용을 복사해 두고 새로고침(F5)해 주세요.', 'err', 9000);
   return false;
 }
@@ -16019,6 +16026,7 @@ function _regBtnSync() {
 }
 function _regBtnClick() {
   if (_regReady()) return openRegModal();
+  _usageLogError('저장 막힘(서버 확인 대기)', `campaigns 캠페인 등록 버튼 — 페이지 연 지 ${Math.round(performance.now() / 1000)}초 · 온라인 ${navigator.onLine ? 'O' : 'X'}`);
   toast('서버에서 최신 데이터를 아직 못 받았어요. 다른 대시보드 탭을 닫고 잠시 기다려 보세요. 계속되면 새로고침(F5)해 주세요.', 'err', 9000);
 }
 
