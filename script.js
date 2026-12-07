@@ -319,6 +319,25 @@ function canEdit(c) {
   */
 }
 const SESSION_MS = 12 * 60 * 60 * 1000;
+// ── 로그인 풀림 추적 (2026-12-07) ── '다른 탭 새로고침하면 로그인 화면'이 두 번 고쳐도 재현돼서, 추측 대신 기록으로 본다.
+// 로그인이 풀리는 순간들을 이 브라우저(localStorage, 탭 공통)에 남기고, 그중 '접속 확인 실패로 튕김'이 있었으면
+// 다음 로그인 직후 에러 현황('로그인 풀림 기록')으로 보낸다(튕긴 순간엔 출입증이 없어 서버에 못 씀).
+function _authTrail(reason, kick) {
+  try {
+    const a = JSON.parse(localStorage.getItem('_authTrail') || '[]');
+    a.push({ at: new Date().toISOString(), r: reason, k: kick ? 1 : 0, vis: document.visibilityState,
+      cu: !!localStorage.getItem('cu'), fb: !!(window._fbAuth && window._fbAuth.currentUser), up: Math.round(performance.now() / 1000) });
+    localStorage.setItem('_authTrail', JSON.stringify(a.slice(-15)));
+  } catch (e) {}
+}
+function _authTrailFlush() {
+  let a = [];
+  try { a = JSON.parse(localStorage.getItem('_authTrail') || '[]'); } catch (e) { return; }
+  if (!a.some(x => x.k)) return; // 정상 로그아웃·만료만 있으면 보낼 것 없음(쌓아 둠)
+  localStorage.removeItem('_authTrail');
+  const kst = s => new Date(Date.parse(s) + 9 * 3600e3).toISOString().slice(5, 19).replace('T', ' ');
+  _usageLogError('로그인 풀림 기록', a.map(x => `${kst(x.at)} ${x.r} [탭 ${x.vis}·연 지 ${x.up}초·cu ${x.cu ? 'O' : 'X'}·출입증 ${x.fb ? 'O' : 'X'}]`).join(' / '));
+}
 // ── 12시간 지나면 열어 둔 탭도 로그아웃 (2026-12-02) ──
 // 1분마다, 탭이 다시 보일 때, 메뉴를 옮길 때 확인. 작성 중(팝업·수정 화면 등, _deployBusy)이면 바로 끊지 않고 위에 안내 띠를 띄운 뒤
 // 탭이 가려지거나 메뉴를 옮길 때 로그아웃한다. 단 만료 뒤 2시간이 더 지나면 작성 중이어도 로그아웃(밤새 열어 둔 수정 화면 등).
@@ -329,6 +348,7 @@ function _sessionExpired() {
 }
 function _sessionLogout() {
   try { sessionStorage.setItem('_sessionExpiredMsg', '1'); } catch (e) {}
+  _authTrail('열린 탭 12시간 만료 로그아웃');
   // 12시간 만료 로그아웃은 Firebase 출입증을 반납하지 않는다(2026-12-04). 출입증은 같은 브라우저의 탭들이 함께 쓰는데,
   // 뒤에 있거나 잠든 탭이 늦게 반납하면 그 사이 다른 탭에서 새로 로그인한 출입증까지 끊겨, 그 탭을 새로고침하면
   // 로그인 화면이 떴다(12-04 14:49 로그인 → 15:51 다시 로그인). 다음 로그인이 새 출입증으로 바꾸고,
@@ -363,6 +383,7 @@ function checkAuth() {
     // 열어 둔 탭도 _sessionCheck가 1분마다·깨어날 때 확인해 로그아웃시킨다)
     const loginAt = +localStorage.getItem('_loginAt') || 0;
     if (loginAt && Date.now() - loginAt > SESSION_MS) {
+      _authTrail('새로고침 때 12시간 만료');
       localStorage.removeItem('cu');
       localStorage.removeItem('_loginAt');
       return false;
@@ -617,6 +638,7 @@ async function login() {
   currentUser = user;
   localStorage.setItem('cu', JSON.stringify(user));
   localStorage.setItem('_loginAt', Date.now());
+  setTimeout(_authTrailFlush, 3000); // 직전에 튕긴 기록이 있으면 에러 현황으로(출입증 생긴 뒤라 저장 가능)
   // 아이디 저장 체크박스(2026-12-02) — 아이디만 저장, 비밀번호는 브라우저 비밀번호 저장 기능에 맡김
   try {
     if (document.getElementById('login-save-id')?.checked) localStorage.setItem('savedLoginId', id);
@@ -694,6 +716,7 @@ async function login() {
 }
 function logout(opts) {
   window._loggingOut = true; // 로그아웃하며 끊기는 구독들의 '권한 없음'은 에러로 기록하지 않음
+  if (!(opts && opts.keepAuth)) _authTrail('로그아웃(출입증 반납)');
   if (_notifUnsub) { _notifUnsub(); _notifUnsub = null; }
   NOTIFICATIONS.length = 0;
   currentUser = null;
@@ -17061,9 +17084,10 @@ if (localStorage.getItem('cu')) {
     new Promise(res => setTimeout(() => res('timeout'), 5000)),
   ]);
   if (!currentUser) {
-    // 대시보드 세션이 끝났는데(7일 만료 등) Firebase 로그인만 남아 있으면 같이 정리
-    // 단 그사이 다른 탭에서 새로 로그인했으면 건드리지 않음(그 탭의 출입증이 끊김, 2026-12-04)
-    if (fbUser && fbUser !== 'timeout' && window._fbAuth && !localStorage.getItem('cu')) window._fbAuth.signOut().catch(() => {});
+    // 예전엔 여기서 'Firebase 출입증만 남았으면 반납(signOut)'했는데 없앴다(2026-12-07). 출입증은 같은 브라우저 탭들이 함께 쓰는데,
+    // 뒤에서 새로고침된 탭(새 버전 자동 새로고침 등)은 이 줄이 늦게 실행돼 다른 탭에서 방금 로그인한 출입증까지 반납했다
+    // → 그 뒤 다른 탭을 새로고침하면 로그인 화면(12-07 사용자 재현, 12-04 고친 12시간 만료 길과 다른 길).
+    // 남은 옛 출입증은 다음 로그인이 새 것으로 바꾸므로 그대로 둬도 된다. 출입증 반납은 '로그아웃 버튼'에서만.
     return; // 로그인 화면 — login()에서 시작
   }
   // 출입증이 아직 안 보이면 잠깐(최대 3초) 더 기다림 — 다른 탭에서 방금 로그인한 출입증이 늦게 보일 수 있음(2026-12-04)
@@ -17078,6 +17102,7 @@ if (localStorage.getItem('cu')) {
   }
   if (window._fbAuth && fbUser !== 'timeout' && (!fbUser || fbUser.uid !== currentUser.id)) {
     // 출입증 없는 예전 세션(이 코드 배포 전 로그인) 또는 다른 사람 출입증 → 한 번 다시 로그인
+    _authTrail(`접속 확인 실패로 로그인 화면: 출입증 ${fbUser ? '다른 사람(' + fbUser.uid + ')' : '없음(3초 기다림 후)'}`, true);
     const h = location.hash.slice(1);
     if (h.startsWith('detail/') || h.startsWith('pljump/') || h.startsWith('taxjump/') || h === 'report-3bonbu') sessionStorage.setItem('_afterLoginHash', h); // 숨은 리포트도 로그인 후 그대로 열리게(2026-11-27)
     localStorage.removeItem('cu');
