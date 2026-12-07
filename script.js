@@ -114,7 +114,10 @@ function _campRecalcNextNum() {
     return m ? Math.max(max, parseInt(m[1], 10) + 1) : max;
   }, 1);
   _nextCampaignYear = y;
+  // 서버에 직접 물어 본 최댓값(_campServerCatchUp) 아래로는 내려가지 않게 — 목록이 아직 옛날 것이어도 번호 겹침 방지
+  if (_campIdFloor.y === y) _nextCampaignNum = Math.max(_nextCampaignNum, _campIdFloor.n);
 }
+let _campIdFloor = { y: 0, n: 1 };
 function _campNewId() {
   const y = new Date().getFullYear();
   if (y !== _nextCampaignYear) _campRecalcNextNum();
@@ -15986,6 +15989,41 @@ function _fbMetaOnly(snap) {
 // 그래도 안 오면 그 브라우저가 서버 연결을 못 잡은 것(탭 여러 개·회사망 등) → 해결 방법 안내.
 // 기다리는 동안 저장 버튼을 또 누르면 두 번 저장되지 않게 그냥 무시한다.
 let _fbGuardBusy = false;
+// 서버 직접 확인 — 번호를 만드는 세 종류. 성공하면 _fbMarkSynced로 '최신 확인'(기다리던 저장이 바로 이어짐)
+const _fbCatchUpBusy = {};
+function _fbServerCatchUp(key) {
+  if (_fbCatchUpBusy[key] || !window._db) return;
+  const fn = key === 'campaigns' ? _campServerCatchUp : key === 'taxInvoices' ? _taxServerCatchUp
+    : key === 'projectLogs' ? window._plServerCatchUp : null;
+  if (typeof fn !== 'function') return;
+  _fbCatchUpBusy[key] = true;
+  Promise.resolve().then(fn)
+    .then(() => console.info('[저장 확인] 서버에서 직접 확인:', key))
+    .catch(e => console.warn('[저장 확인] 서버 직접 확인 실패:', key, e && (e.code || e.message)))
+    .finally(() => { _fbCatchUpBusy[key] = false; });
+}
+// 올해 캠페인 번호 최댓값(번호는 C-YYYY-0000 4자리라 글자순 = 숫자순, 12-07 전수 확인)
+async function _campServerCatchUp() {
+  const y = new Date().getFullYear(), p = `C-${y}-`;
+  const snap = await window._db.collection('campaigns').where('id', '>=', p).where('id', '<', p + '')
+    .orderBy('id', 'desc').limit(1).get({ source: 'server' });
+  let n = 1;
+  snap.forEach(d => { const m = String(d.data().id || '').match(/^C-\d{4}-(\d+)$/); if (m) n = parseInt(m[1], 10) + 1; });
+  _campIdFloor = { y, n };
+  _campRecalcNextNum();
+  _fbMarkSynced('campaigns', { metadata: { fromCache: false } });
+}
+// 세금계산서 줄 번호·묶음 번호 최댓값(_taxMaxId·_taxMaxGroupId는 원래 번호 계산의 바닥값)
+async function _taxServerCatchUp() {
+  const col = window._db.collection('taxInvoices');
+  const [a, b] = await Promise.all([
+    col.orderBy('id', 'desc').limit(1).get({ source: 'server' }),
+    col.orderBy('groupId', 'desc').limit(1).get({ source: 'server' }),
+  ]);
+  a.forEach(d => { _taxMaxId = Math.max(_taxMaxId, +d.data().id || 0); });
+  b.forEach(d => { _taxMaxGroupId = Math.max(_taxMaxGroupId, +d.data().groupId || 0); });
+  _fbMarkSynced('taxInvoices', { metadata: { fromCache: false } });
+}
 async function _fbIdGuard(keys) {
   const ok = () => !window._fbPersistOn || keys.every(k => _fbSynced[k]);
   if (ok()) return true;
@@ -15993,10 +16031,10 @@ async function _fbIdGuard(keys) {
   _fbGuardBusy = true;
   toast('서버의 최신 데이터를 확인하는 중이에요. 잠시만 기다려 주세요…', 'warn', 6500);
   const t0 = Date.now();
-  // 일지는 구독 알림을 기다리지 않고 서버에서 바뀐 것만 직접 받아 확인(12-04 서동국 일지 저장 막힘 대응, 2026-12-07)
-  if (keys.includes('projectLogs') && !_fbSynced.projectLogs && typeof window._plServerCatchUp === 'function') {
-    window._plServerCatchUp().catch(e => console.warn('[저장 확인] 일지 서버 확인 실패:', e && (e.code || e.message)));
-  }
+  // 구독 알림만 기다리지 않고 서버에 직접 '지금 가장 큰 번호'를 물어 번호 기준을 맞춘다(2026-12-07, 사용자 결정).
+  // 서버에 닿기만 하면 저장이 막히지 않고, 번호는 서버 값으로 확인하니 겹침은 오히려 더 잘 막힌다.
+  // 진짜로 서버에 못 닿을 때(오프라인)만 아래 안내로 막힌다. 12-04 서동국 일지 저장 막힘이 계기.
+  keys.filter(k => !_fbSynced[k]).forEach(k => _fbServerCatchUp(k));
   const deadline = Date.now() + 6000;
   while (!ok() && Date.now() < deadline) await new Promise(r => { _fbSyncWaiters.push(r); setTimeout(r, 500); });
   _fbGuardBusy = false;
@@ -16024,10 +16062,16 @@ function _regBtnSync() {
   b.textContent = ready ? _REG_LABEL : (_regWaitLong ? '⚠ 서버 연결 대기 중' : '⏳ 데이터 불러오는 중');
   b.title = ready ? '' : (_regWaitLong ? '서버에서 최신 데이터를 아직 못 받았어요 — 눌러서 해결 방법 보기' : '최신 캠페인 목록을 받으면 바로 눌러져요(보통 1~2초)');
 }
-function _regBtnClick() {
+async function _regBtnClick() {
   if (_regReady()) return openRegModal();
-  _usageLogError('저장 막힘(서버 확인 대기)', `campaigns 캠페인 등록 버튼 — 페이지 연 지 ${Math.round(performance.now() / 1000)}초 · 온라인 ${navigator.onLine ? 'O' : 'X'}`);
-  toast('서버에서 최신 데이터를 아직 못 받았어요. 다른 대시보드 탭을 닫고 잠시 기다려 보세요. 계속되면 새로고침(F5)해 주세요.', 'err', 9000);
+  // 서버에 직접 번호 확인 → 되면 바로 열림, 서버에 못 닿을 때만 안내(_fbIdGuard가 에러 현황에도 기록)
+  if (window._fbPersistOn) { if (await _fbIdGuard(['campaigns'])) { _regBtnSync(); openRegModal(); } return; }
+  // 캐시 안 쓰는 탭인데 아직 캠페인을 하나도 못 받음 — 빈 목록으로 번호를 만들면 0001부터라 반드시 서버 번호부터 확인
+  try { await _fbWithTimeout(_campServerCatchUp(), 6000, '캠페인 번호 확인'); openRegModal(); }
+  catch (e) {
+    _usageLogError('저장 막힘(서버 확인 대기)', `campaigns 캠페인 등록 버튼(캐시 없음) — ${e && (e.code || e.message)} · 온라인 ${navigator.onLine ? 'O' : 'X'}`);
+    toast('서버에 연결이 안 돼서 캠페인을 등록할 수 없어요. 인터넷 연결을 확인하고 새로고침(F5)해 주세요.', 'err', 9000);
+  }
 }
 
 function _campApplySnapshot(snap) {
@@ -16980,7 +17024,8 @@ function _fbStartData() {
   _fbDataStarted = true;
   if (!_campGotData) _loadStart('campaigns'); // 저장소로 이미 그렸으면 다시 막지 않음
   _regBtnSync();
-  setTimeout(() => { _regWaitLong = true; _regBtnSync(); }, 8000);
+  // 8초 지나도 서버 확인이 없으면 기다리지 말고 서버에 직접 번호 확인 → 되면 버튼이 바로 풀림(2026-12-07)
+  setTimeout(() => { _regWaitLong = true; _regBtnSync(); if (window._fbPersistOn && !_fbSynced.campaigns) _fbServerCatchUp('campaigns'); }, 8000);
   _fbWatchCampaignYears();
   _fbWatchCampaigns();
   setTimeout(() => { _fbWatchPipeline(); _fbLoadPipelineTargets(); }, 3000); // 영업리포트(메뉴 꺼짐)용 — 첫 화면 데이터와 경쟁하지 않게 뒤로
