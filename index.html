@@ -144,12 +144,7 @@
       <div class="nav-item only-mgr" id="nav-users" onclick="goScreen('users')">
         <span class="nav-icon">👤</span>사용자 관리
       </div>
-      <div class="nav-item only-admin" id="nav-usage" onclick="goScreen('usage')">
-        <span class="nav-icon">📊</span>사용현황
-      </div>
-      <div class="nav-item only-admin" id="nav-aiquery" onclick="goScreen('aiquery')">
-        <span class="nav-icon">💬</span>질의 로그
-      </div>
+      <!-- 사용현황·질의 로그는 '사용자 관리' 메뉴의 탭으로 합침(2026-12-07, 사용자 결정) — 화면(screen-usage·screen-aiquery)은 그대로 -->
     </nav>
     <div class="sidebar-user" style="flex-direction:column;align-items:flex-start;gap:10px;">
       <div
@@ -2114,6 +2109,7 @@
          사용자 관리
     ══════════════════════════════════ -->
       <div class="screen" id="screen-users">
+        <div class="um-slot"></div>
         <div class="table-card">
           <div class="table-header">
             <span class="card-title" style="font-size:15px;font-weight:600;">사용자 관리</span>
@@ -2161,16 +2157,22 @@
          사용현황 분석 (관리자 전용)
     ══════════════════════════════════ -->
       <div class="screen" id="screen-usage">
-        <div class="view-tabs" id="usage-tabs" style="margin-bottom:14px;">
-          <button class="view-tab active" id="usage-tab-menu" onclick="usageSwitchTab('menu')">메뉴 이용</button>
-          <button class="view-tab" id="usage-tab-people" onclick="usageSwitchTab('people')">사용자·팀</button>
-          <button class="view-tab" id="usage-tab-error" onclick="usageSwitchTab('error')">에러 현황</button>
-          <button class="view-tab" id="usage-tab-action" onclick="usageSwitchTab('action')">기능 시도</button>
-          <button class="view-tab" id="usage-tab-filter" onclick="usageSwitchTab('filter')">필터 이용</button>
-          <button class="view-tab" id="usage-tab-login" onclick="usageSwitchTab('login')">로그인 패턴</button>
-          <button class="view-tab" id="usage-tab-qw" onclick="usageSwitchTab('qw')">✨ 빠른 작성</button>
-          <button class="view-tab" id="usage-tab-metric" onclick="usageSwitchTab('metric')">📈 성과 지표</button>
-          <button class="view-tab" id="usage-tab-activity" onclick="usageSwitchTab('activity')">📋 최근 활동</button>
+        <!-- 사용자 관리 메뉴 공용 탭줄(2026-12-07) — 사용자 관리·사용현황·질의 로그 세 화면이 이 줄 하나를 옮겨 가며 씀(_umPlaceTabs).
+             사용현황 탭·질의 로그는 관리자에게만 보이고, 관리자가 아니면 이 줄 자체를 숨김 -->
+        <div class="view-tabs" id="usage-tabs" style="margin-bottom:14px;flex-wrap:wrap;">
+          <button class="view-tab" id="um-tab-users" onclick="goScreen('users')">👤 사용자 관리</button>
+          <span class="um-admin-only" style="width:1px;align-self:stretch;background:var(--border);margin:4px 4px;"></span>
+          <button class="view-tab active um-admin-only" id="usage-tab-menu" onclick="umGoUsage('menu')">메뉴 이용</button>
+          <button class="view-tab um-admin-only" id="usage-tab-people" onclick="umGoUsage('people')">사람별 이용</button>
+          <button class="view-tab um-admin-only" id="usage-tab-error" onclick="umGoUsage('error')">에러 현황</button>
+          <button class="view-tab um-admin-only" id="usage-tab-action" onclick="umGoUsage('action')">기능 시도</button>
+          <button class="view-tab um-admin-only" id="usage-tab-filter" onclick="umGoUsage('filter')">필터 이용</button>
+          <button class="view-tab um-admin-only" id="usage-tab-login" onclick="umGoUsage('login')">로그인 패턴</button>
+          <button class="view-tab um-admin-only" id="usage-tab-qw" onclick="umGoUsage('qw')">✨ 빠른 작성</button>
+          <button class="view-tab um-admin-only" id="usage-tab-metric" onclick="umGoUsage('metric')">📈 성과 지표</button>
+          <button class="view-tab um-admin-only" id="usage-tab-activity" onclick="umGoUsage('activity')">📋 최근 활동</button>
+          <span class="um-admin-only" style="width:1px;align-self:stretch;background:var(--border);margin:4px 4px;"></span>
+          <button class="view-tab um-admin-only" id="um-tab-aiquery" onclick="goScreen('aiquery')">💬 질의 로그</button>
         </div>
 
         <!-- 최근 활동(2026-12-04) — 누가 언제 무엇을 만들고·고치고·지웠는지. 이미 있는 기록을 모아 보여 줌 -->
@@ -2338,6 +2340,7 @@
       <div class="screen" id="screen-report-3bonbu"></div>
 
       <div class="screen" id="screen-aiquery">
+        <div class="um-slot"></div>
         <div id="aiq-screen"></div>
       </div>
 

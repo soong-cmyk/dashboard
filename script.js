@@ -865,6 +865,31 @@ async function openLoginHistory() {
 // ══════════════════════════════════════════
 // 사용현황 분석 (관리자 전용)
 // ══════════════════════════════════════════
+// ── 사용자 관리 메뉴 = 사용자 관리 + 사용현황 탭 + 질의 로그 (2026-12-07, 사용자 결정) ──
+// 세 화면은 그대로 두고(주소 #users·#usage·#aiquery, 메뉴 이용 통계 이름 유지) 탭줄 하나(#usage-tabs)를 지금 화면 맨 위로 옮겨 쓴다.
+// 사용현황·질의 로그는 관리자만 — 본부장 등은 탭줄 없이 사용자 목록만(예전과 같음).
+function _umPlaceTabs(name) {
+  const bar = document.getElementById('usage-tabs');
+  if (!bar) return;
+  const admin = !!currentUser?.isAdmin;
+  bar.style.display = admin ? '' : 'none';
+  if (name === 'usage') {
+    const scr = document.getElementById('screen-usage');
+    if (bar.parentElement !== scr) scr.insertBefore(bar, scr.firstChild);
+  } else {
+    const slot = document.querySelector(`#screen-${name} .um-slot`);
+    if (slot && bar.parentElement !== slot) slot.appendChild(bar);
+    bar.querySelectorAll('.view-tab').forEach(t => t.classList.remove('active'));
+  }
+  document.getElementById('um-tab-users')?.classList.toggle('active', name === 'users');
+  document.getElementById('um-tab-aiquery')?.classList.toggle('active', name === 'aiquery');
+}
+// 사용현황 탭 누름 — 다른 화면(사용자 관리·질의 로그)에서 눌렀으면 사용현황으로 옮겨 그 탭을 바로 엶(두 번 그리지 않게)
+function umGoUsage(tab) {
+  if (document.getElementById('screen-usage')?.classList.contains('active')) return usageSwitchTab(tab);
+  window._umUsageTab = tab;
+  goScreen('usage');
+}
 function usageSwitchTab(tab) {
   document.querySelectorAll('#usage-tabs .view-tab').forEach(t => t.classList.remove('active'));
   document.getElementById('usage-tab-' + tab)?.classList.add('active');
@@ -2508,10 +2533,7 @@ function _updateUserUI() {
   const canManageUsers = currentUser.isAdmin || ['대표이사','이사','본부장'].includes(currentUser.rank);
   const navUsers = document.getElementById('nav-users');
   if (navUsers) navUsers.style.display = canManageUsers ? '' : 'none';
-  const navUsage = document.getElementById('nav-usage');
-  if (navUsage) navUsage.style.display = currentUser.isAdmin ? '' : 'none';
-  const navAiq = document.getElementById('nav-aiquery');
-  if (navAiq) navAiq.style.display = currentUser.isAdmin ? '' : 'none';
+  // 사용현황·질의 로그 메뉴는 사용자 관리 메뉴의 탭으로 합침(2026-12-07) — 관리자 전용 표시는 _umPlaceTabs가 탭줄로 처리
   const navKpi = document.getElementById('nav-kpi');
   if (navKpi) navKpi.style.display = '';
 }
@@ -3180,7 +3202,7 @@ function goScreen(name, skipPush) {
 
   // nav highlight
   document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
-  const navIds = {dashboard:'nav-dashboard',calendar:'nav-calendar',campaigns:'nav-campaigns',perf:'nav-perf',settlement:'nav-settlement',monthly:'nav-monthly',tax:'nav-tax',kpi:'nav-kpi',projectlog:'nav-projectlog',pipeline:'nav-pipeline',adreport:'nav-adreport',media:'nav-media','media-detail':'nav-media',seller:'nav-seller',users:'nav-users',usage:'nav-usage',aiquery:'nav-aiquery',payment:'nav-payment','payment-detail':'nav-payment'};
+  const navIds = {dashboard:'nav-dashboard',calendar:'nav-calendar',campaigns:'nav-campaigns',perf:'nav-perf',settlement:'nav-settlement',monthly:'nav-monthly',tax:'nav-tax',kpi:'nav-kpi',projectlog:'nav-projectlog',pipeline:'nav-pipeline',adreport:'nav-adreport',media:'nav-media','media-detail':'nav-media',seller:'nav-seller',users:'nav-users',usage:'nav-users',aiquery:'nav-users',payment:'nav-payment','payment-detail':'nav-payment'};
   if (navIds[name]) document.getElementById(navIds[name])?.classList.add('active');
   _navNewSeen(name);
 
@@ -3261,8 +3283,9 @@ function goScreen(name, skipPush) {
     if (!skipPush) resetSellerSearch();
     switchSellerTab(_sellerTab || 'all');
   }
+  if (name === 'users' || name === 'usage' || name === 'aiquery') _umPlaceTabs(name); // 사용자 관리 메뉴 공용 탭줄(2026-12-07)
   if (name === 'users')  { _renderUserMgmtList(); }
-  if (name === 'usage')  { usageSwitchTab('menu'); }
+  if (name === 'usage')  { usageSwitchTab(window._umUsageTab || 'menu'); window._umUsageTab = null; }
   if (name === 'settlement') _taxEnsureLoaded(); // 세금계산서는 쓰는 화면에서만 불러옴(읽기 절감)
   if (name === 'tax') _taxScreenEnter();          // 세금계산서 화면은 필터 기간만(renderTaxList가 _taxEnsureForView로) — 2026-12-03
   if (name === 'aiquery' && typeof _aiqRenderScreen === 'function') { _aiqRenderScreen(); }
