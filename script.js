@@ -8564,9 +8564,84 @@ function _getStlDownloadData() {
   if (stlView === 'pc')  return _stlPcData();
   return _stlGetFiltered(); // 화면(renderSettlement)과 같은 함수 — 예전엔 똑같은 내용의 복사본(_getStlFilteredData)을 따로 써서 어긋날 위험
 }
+// ── CPS·퍼미션콜 한 줄 계산 — 화면 표와 엑셀이 같은 값을 쓰도록 한 곳에서(2026-12-07) ──
+function _stlCpsRowVals(c) {
+  const finalSales = c.cpsFinalSales || 0, totalComm = c.cpsTotalComm || 0, mediaComm = c.cpsMediaComm || 0;
+  return { finalSales, totalComm, mediaComm, bcProfit: c.profitFixed ?? (totalComm - mediaComm) };
+}
+function _stlPcRowVals(c) {
+  const inflow = c.pcInflow || 0, agree = c.pcAgree || 0, advU = c.pcAdvUnit || 0;
+  const adc = agree * advU, ohcCost = c.pcOhcCost || 0, dnuCost = agree * 5500;
+  return { inflow, agree, advU, adc, ohcCost, dnuCost, profit: adc - ohcCost - dnuCost };
+}
+const _stlFmtMonth = d => { const p = (d || '').split('-'); return p.length >= 2 ? `${p[0]}년 ${+p[1]}월` : (d || ''); };
+
+// CPS·퍼미션콜 탭 엑셀 — 그 탭 화면에 보이는 칸 그대로(2026-12-07, 사용자 요청). 비율은 엑셀 % 서식(값은 소수)
+async function _stlDownloadViewExcel(view) {
+  const isCps = view === 'cps';
+  const data = isCps ? _stlCpsData() : _stlPcData();
+  if (!data.length) { toast(`다운로드할 ${isCps ? 'CPS' : '퍼미션콜'} 데이터가 없습니다.`, 'err'); return; }
+  const r = (n, d) => d > 0 ? n / d : null;
+  let cols, rows, total;
+  if (isCps) {
+    cols = [['캠페인명', 30], ['집행월', 12], ['정산월', 12], ['매출처', 18], ['매체사', 16], ['담당자', 10],
+      ['최종정산매출', 15, '#,##0'], ['총CPS수수료', 14, '#,##0'], ['실수수료율', 11, '0.00%'], ['매체수수료', 14, '#,##0'],
+      ['실매체수수료율', 13, '0.00%'], ['브레인큐브 수익', 15, '#,##0'], ['수익률', 10, '0.00%'], ['매입계산서', 12], ['지급', 8]];
+    const t = { f: 0, tc: 0, m: 0, p: 0 };
+    rows = data.map(c => {
+      const v = _stlCpsRowVals(c);
+      t.f += v.finalSales; t.tc += v.totalComm; t.m += v.mediaComm; t.p += v.bcProfit;
+      const inv = c.invoiceIn === '발행완료' ? '발행완료' : c.invoiceIn === '발행필요없음' ? '불필요' : '';
+      return [_cName(c), _stlFmtMonth(c.date), c.stlMonth ? _stlFmtMonth(c.stlMonth) : '', c.seller || c.adv || '', c.media || '', c.ops || '',
+        v.finalSales || null, v.totalComm || null, r(v.totalComm, v.finalSales), v.mediaComm || null,
+        r(v.mediaComm, v.finalSales), v.bcProfit || null, r(v.bcProfit, v.finalSales), inv, c.payOut ? '✓' : ''];
+    });
+    total = ['합계', '', '', '', '', '', t.f, t.tc, null, t.m, null, t.p, r(t.p, t.f), '', ''];
+  } else {
+    cols = [['캠페인명', 30], ['집행월', 12], ['매출처', 18], ['담당자', 10], ['매체유입', 11, '#,##0'], ['동의건', 10, '#,##0'],
+      ['CVR', 9, '0.0%'], ['광고주단가', 12, '#,##0'], ['광고비', 14, '#,##0'], ['OHC비용', 13, '#,##0'], ['DNU비용', 13, '#,##0'],
+      ['이익', 14, '#,##0'], ['이익률', 10, '0.0%']];
+    const t = { a: 0, o: 0, d: 0, p: 0 };
+    rows = data.map(c => {
+      const v = _stlPcRowVals(c);
+      t.a += v.adc; t.o += v.ohcCost; t.d += v.dnuCost; t.p += v.profit;
+      return [_cName(c), _stlFmtMonth(c.date), c.seller || c.adv || '', c.ops || '', v.inflow || null, v.agree || null,
+        r(v.agree, v.inflow), v.advU || null, v.adc || null, v.ohcCost || null, v.dnuCost || null, v.profit || null, r(v.profit, v.adc)];
+    });
+    total = ['합계', '', '', '', null, null, null, null, t.a, t.o, t.d, t.p, r(t.p, t.a)];
+  }
+  const wb = new ExcelJS.Workbook(); wb.creator = 'Dashboard';
+  const sheet = isCps ? 'CPS 정산' : '퍼미션콜 정산';
+  const ws = wb.addWorksheet(sheet);
+  ws.columns = cols.map(([, w]) => ({ width: w }));
+  const line = { style: 'thin', color: { argb: 'FFB0BBD0' } };
+  const head = ws.addRow(cols.map(([h]) => h));
+  head.eachCell(cell => { cell.font = { bold: true, size: 11 }; cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE8EEF7' } };
+    cell.alignment = { horizontal: 'center', vertical: 'middle' }; cell.border = { top: line, bottom: line, left: line, right: line }; });
+  head.height = 22;
+  const put = (vals, bold) => {
+    const row = ws.addRow(vals);
+    cols.forEach(([, , fmt], i) => { const cell = row.getCell(i + 1); if (fmt) { cell.numFmt = fmt; cell.alignment = { horizontal: 'right' }; } if (bold) cell.font = { bold: true }; });
+    if (bold) row.eachCell({ includeEmpty: true }, cell => { cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF3F5F9' } }; });
+  };
+  rows.forEach(v => put(v));
+  put(total, true);
+  ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: cols.length } };
+  ws.views = [{ state: 'frozen', ySplit: 1 }];
+  const buf = await wb.xlsx.writeBuffer();
+  const url = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+  const a = document.createElement('a');
+  a.href = url; a.download = `${sheet.replace(' ', '_')}_${_todayStr()}.xlsx`; a.click();
+  URL.revokeObjectURL(url);
+  _usageLogDownload(isCps ? '정산_CPS' : '정산_퍼미션콜');
+  toast(`✓ ${sheet} 엑셀 다운로드 완료 (${data.length}건)`, 'ok');
+}
+
 /** 정산 엑셀 다운로드 */
 async function downloadSettlementExcel() {
   try { await _libLoad('exceljs'); } catch (e) { _libFail('exceljs')(e); return; }
+  // CPS·퍼미션콜 탭은 칸 구성이 달라서 그 탭 화면 그대로 받는다(2026-12-07)
+  if (stlView === 'cps' || stlView === 'pc') return _stlDownloadViewExcel(stlView);
   const settled = _getStlDownloadData().slice().sort((a, b) => {
     const ca = (a.cat || '').localeCompare(b.cat || '', 'ko');
     if (ca !== 0) return ca;
@@ -11861,13 +11936,7 @@ function renderStlPermCall(container) {
   const fmtMonth = d => { const p = (d || '').split('-'); return p.length >= 2 ? `${p[0]}년 ${+p[1]}월` : (d || '—'); };
 
   data.forEach(c => {
-    const inflow  = c.pcInflow  || 0;
-    const agree   = c.pcAgree   || 0;
-    const advU    = c.pcAdvUnit || 0;
-    const adc     = agree * advU;
-    const ohcCost = c.pcOhcCost || 0;
-    const dnuCost = agree * 5500;
-    const profit  = adc - ohcCost - dnuCost;
+    const { inflow, agree, advU, adc, ohcCost, dnuCost, profit } = _stlPcRowVals(c); // 엑셀과 같은 계산
     const prfRate = adc > 0 ? (profit / adc * 100).toFixed(1) + '%' : null;
     const cvr     = inflow > 0 ? (agree / inflow * 100).toFixed(1) + '%' : null;
     totAdc += adc; totOhc += ohcCost; totDnu += dnuCost; totPrf += profit;
@@ -11968,10 +12037,7 @@ function renderStlCpsView(container) {
   const fmtMonth = d => { const p = (d || '').split('-'); return p.length >= 2 ? `${p[0]}년 ${+p[1]}월` : (d || '—'); };
 
   const rows = data.map(c => {
-    const finalSales = c.cpsFinalSales || 0;
-    const totalComm  = c.cpsTotalComm  || 0;
-    const mediaComm  = c.cpsMediaComm  || 0;
-    const bcProfit   = c.profitFixed ?? (totalComm - mediaComm);
+    const { finalSales, totalComm, mediaComm, bcProfit } = _stlCpsRowVals(c); // 엑셀과 같은 계산
     totFinal  += finalSales; totTotal += totalComm; totMedia += mediaComm; totProfit += bcProfit;
     const idx = DATA.indexOf(c);
     const invIn = c.invoiceIn || '';
