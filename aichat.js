@@ -1125,11 +1125,15 @@ function _aiqDraw() {
       : _aiqUnanswered(r) ? '<span style="color:var(--warn);font-weight:700;">🔴 미답변</span>'
       : r.toolCalled ? '<span style="color:var(--ok,#2b8a3e);">✅ 처리</span>'
       : '<span style="color:var(--text3);">💬 응답</span>';
-    const args = r.toolArgs ? `<div style="font-size:10.5px;color:var(--text3);margin-top:2px;font-family:ui-monospace,monospace;">${_aiEsc(JSON.stringify(r.toolArgs))}</div>` : '';
+    // 목록에선 질문 30자·도구 인자 한 줄까지만(…), 전체는 줄을 눌러 보는 상세에서(2026-12-07, 사용자 요청). 마우스를 올리면 전체가 말풍선으로
+    const qFull = (r.question || '').replace(/\s+/g, ' ').trim();
+    const qShort = qFull.length > 30 ? qFull.slice(0, 30) + '…' : qFull;
+    const argsFull = r.toolArgs ? JSON.stringify(r.toolArgs) : '';
+    const args = argsFull ? `<div title="${_aiEsc(argsFull)}" style="font-size:10.5px;color:var(--text3);margin-top:2px;font-family:ui-monospace,monospace;max-width:420px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${_aiEsc(argsFull)}</div>` : '';
     return `<tr data-aiqid="${_aiEsc(r.id)}" style="cursor:pointer;">
       <td class="td-dim" style="white-space:nowrap;font-variant-numeric:tabular-nums;">${_aiqFmtTime(r.createdAt)}</td>
       <td style="white-space:nowrap;">${_aiEsc(r.userName || '—')}<div style="font-size:10px;color:var(--text3);">${_aiEsc([r.bonbu, r.dept].filter(Boolean).join(' '))}</div></td>
-      <td style="min-width:220px;">${_aiEsc(r.question || '')}${args}</td>
+      <td style="min-width:220px;"><span title="${_aiEsc(qFull)}">${_aiEsc(qShort)}</span>${args}</td>
       <td class="td-dim" style="white-space:nowrap;">${_aiEsc(r.toolCalled || '—')}</td>
       <td style="white-space:nowrap;">${status}</td>
     </tr>`;
