@@ -402,7 +402,8 @@ function checkAuth() {
 // 실제 배포되는 정적 파일을 전부 감시한다.
 // 2026-12-01: campreport.js·report3.js·report.css·campreport.css 추가(그 파일만 바뀐 배포를 못 잡았음)
 const _DEPLOY_WATCH_FILES = ['index.html', 'script.js', 'report.js', 'projectlog.js', 'style.css', 'aichat.js',
-                             'campreport.js', 'report3.js', 'report.css', 'campreport.css'];
+                             'campreport.js', 'report3.js', 'report.css', 'campreport.css',
+                             'version.txt']; // 버전 파일(2026-12-07) — 커밋 때 자동 갱신. 평소 확인은 이것 하나만(_deployQuickCheck)
 const _DEPLOY_CSS_FILES = new Set(['style.css', 'report.css', 'campreport.css']);
 // ── 새로고침 정책 (2026-12-01, 사용자와 확정) ──
 // ① 비교 기준은 '이 탭이 열릴 때 받은 버전'(_deployMine, 메모리). 예전엔 localStorage 공용 값과 비교해서
@@ -474,7 +475,9 @@ function _deployHandleChanges(changedFiles, source) {
   if (_deployPending || !changedFiles.length) return;
   // 어떤 파일이 왜 새로고침을 유발했는지 나중에 찾아볼 수 있게 콘솔+localStorage에 남긴다(2026-09-14)
   const logEntry = { time: new Date().toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' }), source, changedFiles };
-  if (changedFiles.every(c => _DEPLOY_CSS_FILES.has(c.file))) {
+  const _nonVer = changedFiles.filter(c => c.file !== 'version.txt');
+  if (_nonVer.length && _nonVer.every(c => _DEPLOY_CSS_FILES.has(c.file))) {
+    const v = changedFiles.find(c => c.file === 'version.txt'); if (v) _deployMine[v.file] = v.tag;
     // CSS만 바뀜 — 새로고침 없이 그 파일만 다시 받아 끼운다
     changedFiles.forEach(c => {
       document.querySelectorAll(`link[rel="stylesheet"]`).forEach(l => {
@@ -487,10 +490,32 @@ function _deployHandleChanges(changedFiles, source) {
   }
   _deployPending = logEntry;
   console.log('[deploy] 파일 변경 감지 → 새로고침 기회 대기', logEntry);
-  // 메뉴 이동 중에 처음 알아챈 경우도 그 이동에서 바로 새로고침(다음 이동까지 미루지 않음)
-  if (document.hidden) _deployTryReload('hidden');
+  // 2026-12-07 사용자 결정: 대시보드를 안 보고 있으면(탭 가려짐·다른 창 사용 중) 자동 새로고침, 보고 있으면 띠만.
+  // 메뉴 이동 중에 처음 알아챈 경우도 그 이동에서 바로 새로고침. 쓰는 중(_deployBusy)이면 언제든 새로고침 안 함.
+  if (_deployAway()) _deployTryReload('away');
   else if (source === 'goScreen') _deployTryReload('goScreen');
-  else if (_deployBusy()) _deployShowBanner();
+  else _deployShowBanner();
+}
+// 사용자가 대시보드를 안 보고 있음 — 탭이 가려졌거나 다른 프로그램 창을 쓰는 중
+function _deployAway() { return document.hidden || !document.hasFocus(); }
+// ── 가벼운 확인(2026-12-07) — 버전 파일 하나만 HEAD로(응답 약 0.5KB). 파일 10개 확인은 탭 열 때만 ──
+let _deployLastQuick = 0, _deployLastFull = 0;
+async function _deployQuickCheck(source) {
+  if (location.protocol === 'file:' || _deployPending) return;
+  _deployLastQuick = Date.now();
+  if (!_deployMine || !_deployMine['version.txt']) {
+    // 버전 파일이 없는 배포(이 기능 전) — 예전 방식으로, 대신 1시간에 한 번만(요청 수 아끼기)
+    if (Date.now() - _deployLastFull >= 60 * 60e3) { _deployLastFull = Date.now(); _checkDeployVersion(source); }
+    return;
+  }
+  try {
+    const res = await fetch('version.txt', { method: 'HEAD', cache: 'no-store' });
+    const tag = res.ok ? (res.headers.get('etag') || res.headers.get('last-modified')) : null;
+    if (!tag) return;
+    const prev = _deployMine['version.txt'];
+    localStorage.setItem('_deployTag_version.txt', tag); // 같은 브라우저 다른 탭에도 신호(storage 이벤트)
+    if (tag !== prev) _deployHandleChanges([{ file: 'version.txt', prevTag: prev, tag }], source);
+  } catch (e) { /* 네트워크 일시 오류 — 다음 확인 때 다시 */ }
 }
 // 탭끼리 신호(2026-12-01): 한 탭이 새 버전을 확인하면 localStorage의 _deployTag_* 값이 바뀌고, 같은 브라우저의
 // 다른 탭에 storage 이벤트가 온다 → 네트워크 확인 없이 새 버전을 알게 됨. 가려져 있던 탭(대부분)은 그 자리에서
@@ -528,6 +553,7 @@ function _deployBusy() {
   return false;
 }
 // trigger: 'hidden'(탭이 가려짐) | 'goScreen'(메뉴 이동) — 이 두 순간에만 새로고침
+let _deployBannerClosed = false; // ✕로 닫음 — 이번 새 버전에 대해서는 다시 안 띄움(메뉴 이동·안 볼 때 새로고침은 그대로)
 function _deployTryReload(trigger) {
   if (!_deployPending) return false;
   if (_deployBusy()) { _deployShowBanner(); return false; }
@@ -535,14 +561,19 @@ function _deployTryReload(trigger) {
   return true;
 }
 function _deployShowBanner() {
+  // 보고 있을 때만 띠(2026-12-07) — 안 보이는 탭에 띄워 봐야 소용없고, 돌아오면 focus 때 띄움
+  if (!_deployPending || _deployBannerClosed || _deployAway()) return;
   if (document.getElementById('deploy-banner')) return;
   const b = document.createElement('div');
   b.id = 'deploy-banner';
   b.style.cssText = 'position:fixed;top:0;left:50%;transform:translateX(-50%);z-index:20000;background:#1e3a8a;color:#fff;'
     + 'padding:8px 14px;border-radius:0 0 10px 10px;font-size:13px;display:flex;gap:10px;align-items:center;box-shadow:0 2px 8px rgba(0,0,0,.25);';
   b.innerHTML = '<span>새 버전이 있어요. 쓰던 내용을 저장한 뒤 새로고침해 주세요</span>'
-    + '<button type="button" style="background:#fff;color:#1e3a8a;border:none;border-radius:6px;padding:4px 10px;font-size:12px;font-weight:600;cursor:pointer;">지금 새로고침</button>';
-  b.querySelector('button').onclick = () => _deployReloadNow({ ...(_deployPending || {}), reloadAt: 'banner' });
+    + '<button type="button" style="background:#fff;color:#1e3a8a;border:none;border-radius:6px;padding:4px 10px;font-size:12px;font-weight:600;cursor:pointer;">지금 새로고침</button>'
+    + '<button type="button" title="나중에 — 메뉴를 옮기거나 다른 창을 쓰는 동안 자동으로 새로고침돼요" style="background:transparent;color:#fff;border:none;font-size:15px;line-height:1;cursor:pointer;padding:0 2px;">✕</button>';
+  const [btnNow, btnClose] = b.querySelectorAll('button');
+  btnNow.onclick = () => _deployReloadNow({ ...(_deployPending || {}), reloadAt: 'banner' });
+  btnClose.onclick = () => { _deployBannerClosed = true; b.remove(); };
   document.body.appendChild(b);
 }
 // 메뉴 전환(goScreen)마다 부르는 가벼운 버전 — HEAD 요청은 Firestore와 무관하지만 메뉴를 빠르게
@@ -552,18 +583,31 @@ function _deployShowBanner() {
 let _lastDeployCheckAt = 0;
 function _checkDeployVersionThrottled(source) {
   if (_deployPending) {
-    // 메뉴 이동일 때만 새로고침 — 1시간 확인·탭 복귀는 보고 있는 화면이라 새로고침 금지(쓰는 중이면 띠만)
+    // 메뉴 이동일 때만 새로고침 — 탭 복귀 등 보고 있는 화면이면 띠만
     if (!source || source === 'goScreen') _deployTryReload('goScreen');
-    else if (_deployBusy()) _deployShowBanner();
+    else _deployShowBanner();
     return;
   }
   const now = Date.now();
   if (now - _lastDeployCheckAt < 60000) return;
   _lastDeployCheckAt = now;
-  _checkDeployVersion(source || 'goScreen');
+  _deployQuickCheck(source || 'goScreen');
 }
 // 보는 동안 1시간마다 확인(10분→1시간, 2026-12-01 사용자 결정 — 새로고침은 어차피 메뉴 이동·탭 가려질 때만이라 미리 알아채는 용도)(가려진 동안은 쉼), 탭이 가려지면 대기 중인 새로고침 실행, 돌아오면 한 번 확인
-setInterval(() => { if (!document.hidden && currentUser) _checkDeployVersionThrottled('timer'); }, 60 * 60 * 1000);
+// 확인 간격(2026-12-07): 보고 있는 동안 2분, 탭이 가려진 동안 10분 — 버전 파일 1개라 20명 기준 한 달 약 15만 건.
+// 가려진 탭도 확인해야 뒤에서 새로고침돼서 돌아왔을 때 이미 새 버전. 이미 알고 있는데 쓰는 중이라 못 했으면 매분 다시 시도.
+setInterval(() => {
+  if (!currentUser) return;
+  if (_deployPending) { if (_deployAway()) _deployTryReload('away'); return; }
+  const gap = document.hidden ? 10 * 60e3 : 2 * 60e3;
+  if (Date.now() - _deployLastQuick >= gap) _deployQuickCheck(document.hidden ? 'timer-hidden' : 'timer');
+}, 60e3);
+// 다른 창으로 옮겨 가면(창 포커스 잃음) 5초 뒤에도 여전히 안 보고 있으면 새로고침 — 확인창(confirm)·파일 선택 창이 잠깐 뜨는 것과 구분
+window.addEventListener('blur', () => {
+  if (!_deployPending) return;
+  setTimeout(() => { if (_deployPending && _deployAway()) _deployTryReload('away'); }, 5000);
+});
+window.addEventListener('focus', () => { if (_deployPending) _deployShowBanner(); });
 document.addEventListener('visibilitychange', () => {
   if (!currentUser) return;
   if (document.hidden) _deployTryReload('hidden');
