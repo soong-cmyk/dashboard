@@ -14081,8 +14081,13 @@ function _taxRegSyncLinkedSupply() {
 
 // 발행구분(광고주/매체)에 따라 업체명·법인상호명 라벨의 의미가 달라져서(예: "매입처명"은 매체용에만 맞는 표현)
 // 헷갈리지 않도록 선택값에 맞춰 라벨을 바꿔준다.
+// 품목 안내 예시 — 발행구분별(2026-12-07, 사용자 결정). 실제 품목 76%가 띄어쓰기·끝이 '광고비'/'수수료'라 예전
+// '집행월_광고주명_매체명_광고형태'와 달랐음. 매체는 '대행수수료'로 통일(광고수수료와 섞여 쓰이던 것), 매체 계산서는 매체명 생략이 보통.
+const _TAX_ITEM_HINT = { adv: '예) 11월 캐츠잉글리시 KT 광고비', media: '예) 11월 캐츠잉글리시 대행수수료' };
 function _taxTypeLabelSync() {
   const isAdv = (document.getElementById('tax-r-taxType')?.value || 'adv') === 'adv';
+  const itemHint = document.getElementById('tax-r-item-hint');
+  if (itemHint) itemHint.textContent = _TAX_ITEM_HINT[isAdv ? 'adv' : 'media'];
   const companyLbl = document.getElementById('tax-r-company-label');
   if (companyLbl) companyLbl.textContent = isAdv ? '광고주명' : '매체사명';
   const bizNameLbl = document.getElementById('tax-r-bizName-label');
@@ -14723,7 +14728,7 @@ function taxGenNext() {
             <thead>
               <tr style="color:var(--text3);">
                 <th style="text-align:left;padding:5px 4px;font-weight:500;width:145px;">집행월</th>
-                <th style="text-align:left;padding:5px 4px;font-weight:500;">품목 <span style="font-size:10px;font-weight:400;">예) 집행월_광고주명_매체명_광고형태</span></th>
+                <th style="text-align:left;padding:5px 4px;font-weight:500;">품목 <span style="font-size:10px;font-weight:400;">${_TAX_ITEM_HINT[taxType] || _TAX_ITEM_HINT.adv}</span></th>
                 <th style="text-align:right;padding:5px 4px;font-weight:500;width:120px;">공급가액</th>
                 <th style="text-align:left;padding:5px 4px;font-weight:500;min-width:160px;">담당자 이름/이메일</th>
                 <th style="text-align:left;padding:5px 4px;font-weight:500;width:110px;">메모</th>
