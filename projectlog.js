@@ -19,7 +19,8 @@
 // ══════════════════════════════════════════════════════════
 const PL_WRITABLE = ['projectLogs', 'projectLogHistory', 'projectLogDeleted', 'projectLogImages',
                       'projectLogComments', 'projectGoals', 'projectLogTasks',
-                      'quickWriteEvents']; // 빠른 작성(베타)·이어쓰기 AI 사람별 사용 기록 (2026-11-23)
+                      'quickWriteEvents', // 빠른 작성(베타)·이어쓰기 AI 사람별 사용 기록 (2026-11-23)
+                      'projectLogDrafts']; // 일지 작성 임시저장 — 사람당 문서 1개(아이디), 본인 것만 읽음 (2026-12-07)
 
 function _plDb(name) {
   if (!PL_WRITABLE.includes(name)) {
@@ -2416,6 +2417,7 @@ ${typeTxtCss}
 .pl-camp-sub-inline{font-size:10.5px;color:var(--text3);font-variant-numeric:tabular-nums;margin-left:4px;white-space:nowrap;}
 #pl-tab-content .table-wrap.pl-frame{overflow:auto;}
 #pl-tab-content .table-wrap.pl-frame thead th{position:sticky;top:0;z-index:6;}
+.pl-tmp-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:#eef4ff;border:1px solid #c7d7fe;border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:12.5px;}
 #screen-projectlog .combo-list,#pl-modal-write .combo-list,#pl-modal-edit .combo-list,#pl-modal-camplog .combo-list{z-index:99999;}
 .combo-item.pl-combo-active{background:var(--accent-light);}
 .pl-jump-flash{animation:plJumpFlash 1.5s ease;}
@@ -4109,6 +4111,7 @@ function plOpenWrite(prefill, skipFocus) {
   _plRenderWriteModal();
   _plRenderWriteContinuePanel();
   openModal('pl-modal-write');
+  _plTmpOfferOnOpen(); // 이전 임시저장이 있으면 '이어서 쓰기 / 버리기' 제안(2026-12-07)
 
   // 대상이 이미 정해진 프리필(캠페인/광고주 상세발)이면 바로 내용 입력칸에, 아니면 대상 검색창에 포커스.
   // skipFocus는 이어쓰기 진입(plOpenContinueFromLog)처럼 이후 코드가 대상을 자동으로 채울 때 쓴다 —
@@ -4125,7 +4128,168 @@ function plOpenWrite(prefill, skipFocus) {
 }
 function plCloseWrite() {
   // draft 비우기는 _plBuildWriteModalShell의 MutationObserver가 닫히는 경로(X버튼/ESC) 상관없이 처리한다.
+  // 쓴 내용이 있으면 한 번 확인(2026-12-07) — 임시저장돼 있어 닫아도 다시 열면 이어 쓸 수 있다고 알려 준다.
+  if (_plTmpHasContent(_plDraft) && !confirm('작성 중인 내용이 있어요. 창을 닫을까요?\n\n닫아도 임시저장돼 있어서, 일지 작성을 다시 열면 이어서 쓸 수 있어요.')) return;
+  if (_plTmpHasContent(_plDraft)) _plTmpSaveNow();
   closeModal('pl-modal-write');
+}
+
+// ══════════════════════════════════════════════════════════
+// 일지 작성 임시저장 (2026-12-07, 사용자 요청) — 버튼 없이 자동
+// ══════════════════════════════════════════════════════════
+// 계기: 12-04 서동국 님 긴 일지가 저장 실패 후 새로고침으로 사라짐("많이 썼는데 저장 안 됐다" 불평 다수).
+//  · 브라우저(localStorage): 입력 멈추고 1.5초 뒤 — 인터넷이 끊겨도 남음
+//  · 서버(projectLogDrafts/{아이디}): 바뀐 게 있을 때만 최대 30초에 한 번 — 다른 PC·브라우저에서도 이어 쓰기
+//  · 저장 실패·창 닫기 순간엔 둘 다 바로. 저장 성공하면 둘 다 지움. 7일 지나면 안 보여 줌
+//  · 작성 창을 열면 둘 중 최근 것을 '이어서 쓰기 / 버리기'로 제안
+//  · 붙여 넣은 이미지는 크기 때문에 빼고 장수만 기억(다시 붙여 넣어야 함)
+const PL_TMP_TTL = 7 * 864e5;
+const PL_TMP_SERVER_GAP = 30000;
+let _plTmpLocalT = null, _plTmpServerT = null, _plTmpServerAt = 0, _plTmpServerDirty = false;
+let _plTmpOffer = null; // 열 때 제안 중인 이전 임시저장 { data, from }
+function _plTmpKey() { return 'pl_tmp_' + (currentUser?.id || 'anon'); }
+function _plTmpHasContent(d) {
+  return !!(d && d.blocks && d.blocks.some(b => (b.items || []).some(it =>
+    (it.summary || '').trim() || (it.detail || []).some(x => (x.text || '').trim()))));
+}
+function _plTmpSnapshot() {
+  let imgCount = 0;
+  const blocks = JSON.parse(JSON.stringify(_plDraft.blocks, (k, v) => {
+    if (k === 'images') { imgCount += Array.isArray(v) ? v.filter(Boolean).length : 0; return undefined; }
+    return v;
+  }));
+  return { v: 1, at: Date.now(), logDate: document.getElementById('pl-w-date')?.value || '', blocks, imgCount };
+}
+function _plTmpWriteLocal(snap) {
+  try { localStorage.setItem(_plTmpKey(), JSON.stringify(snap)); } catch (e) { console.warn('[임시저장] 브라우저 저장 실패', e); }
+}
+async function _plTmpWriteServer(snap) {
+  if (!window._db || !currentUser?.id) return;
+  _plTmpServerAt = Date.now(); _plTmpServerDirty = false;
+  try {
+    const p = _plDb('projectLogDrafts').doc(currentUser.id).set({
+      uid: currentUser.id, name: currentUser.name || '', at: snap.at, logDate: snap.logDate,
+      imgCount: snap.imgCount, data: JSON.stringify(snap.blocks), // 중첩 배열 제약·undefined 문제 없게 글자로
+      savedAt: firebase.firestore.FieldValue.serverTimestamp(),
+    });
+    await (typeof _fbWithTimeout === 'function' ? _fbWithTimeout(p, 8000, '일지 임시저장') : p);
+  } catch (e) { _plTmpServerDirty = true; console.warn('[임시저장] 서버 저장 실패(브라우저엔 남음)', e && (e.code || e.message)); }
+}
+// 입력·변경마다 부름 — 브라우저는 곧, 서버는 30초 간격으로
+function _plTmpSaveSoon() {
+  if (!document.getElementById('pl-modal-write')?.classList.contains('open')) return;
+  if (!_plTmpHasContent(_plDraft)) return;
+  if (_plTmpOffer) _plTmpSetAside(); // 이전 임시저장을 고르지 않고 새로 쓰기 시작 → 이전 것은 이 브라우저에 따로 보관
+  _plTmpServerDirty = true;
+  clearTimeout(_plTmpLocalT);
+  _plTmpLocalT = setTimeout(() => _plTmpWriteLocal(_plTmpSnapshot()), 1500);
+  if (!_plTmpServerT) {
+    const wait = Math.max(0, PL_TMP_SERVER_GAP - (Date.now() - _plTmpServerAt));
+    _plTmpServerT = setTimeout(() => {
+      _plTmpServerT = null;
+      if (_plTmpServerDirty && _plTmpHasContent(_plDraft)) _plTmpWriteServer(_plTmpSnapshot());
+    }, wait);
+  }
+}
+// 저장 실패·창 닫기 — 기다리지 않고 둘 다
+function _plTmpSaveNow() {
+  if (!_plTmpHasContent(_plDraft)) return;
+  if (_plTmpOffer) _plTmpSetAside();
+  clearTimeout(_plTmpLocalT); clearTimeout(_plTmpServerT); _plTmpServerT = null;
+  const snap = _plTmpSnapshot();
+  _plTmpWriteLocal(snap);
+  _plTmpWriteServer(snap);
+}
+function _plTmpClear() {
+  clearTimeout(_plTmpLocalT); clearTimeout(_plTmpServerT); _plTmpServerT = null; _plTmpServerDirty = false;
+  try { localStorage.removeItem(_plTmpKey()); } catch (e) {}
+  if (window._db && currentUser?.id) _plDb('projectLogDrafts').doc(currentUser.id).delete().catch(e => console.warn('[임시저장] 서버 삭제 실패', e && (e.code || e.message)));
+}
+// 브라우저·서버 중 최근 것(7일 안, 내용 있는 것)
+async function _plTmpLoad() {
+  let local = null, server = null;
+  try { local = JSON.parse(localStorage.getItem(_plTmpKey()) || 'null'); } catch (e) {}
+  if (window._db && currentUser?.id) {
+    try {
+      const p = _plDb('projectLogDrafts').doc(currentUser.id).get();
+      const doc = await (typeof _fbWithTimeout === 'function' ? _fbWithTimeout(p, 4000, '임시저장 불러오기') : p);
+      if (doc.exists) { const d = doc.data(); server = { v: 1, at: d.at, logDate: d.logDate, imgCount: d.imgCount || 0, blocks: JSON.parse(d.data || '[]') }; }
+    } catch (e) { console.warn('[임시저장] 서버 불러오기 실패(브라우저 것만 봄)', e && (e.code || e.message)); }
+  }
+  const ok = s => s && s.at && Date.now() - s.at < PL_TMP_TTL && _plTmpHasContent(s);
+  const cands = [local && ok(local) ? { data: local, from: 'local' } : null, server && ok(server) ? { data: server, from: 'server' } : null].filter(Boolean);
+  if (!cands.length) return null;
+  cands.sort((a, b) => b.data.at - a.data.at);
+  return cands[0];
+}
+// 작성 창 열 때 — 이전 임시저장이 있으면 맨 위에 제안
+async function _plTmpOfferOnOpen() {
+  _plTmpOffer = null; _plTmpRenderBar();
+  const found = await _plTmpLoad();
+  if (!found || !document.getElementById('pl-modal-write')?.classList.contains('open')) return;
+  if (_plTmpHasContent(_plDraft)) {
+    // 이미 쓰기 시작했으면(열자마자 입력) 제안 대신 이전 것을 따로 보관만
+    if (JSON.stringify(found.data.blocks) !== JSON.stringify(_plTmpSnapshot().blocks)) { _plTmpOffer = found; _plTmpSetAside(); }
+    return;
+  }
+  _plTmpOffer = found;
+  _plTmpRenderBar();
+}
+function _plTmpRenderBar(msg) {
+  const bar = document.getElementById('pl-w-tmpbar');
+  if (!bar) return;
+  const o = _plTmpOffer;
+  const aside = (() => { try { return JSON.parse(localStorage.getItem(_plTmpKey() + '_prev') || 'null'); } catch (e) { return null; } })();
+  if (o) {
+    const d = o.data, items = d.blocks.reduce((s, b) => s + (b.items || []).filter(it => (it.summary || '').trim()).length, 0);
+    const when = new Date(d.at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    const first = (d.blocks.flatMap(b => b.items || []).find(it => (it.summary || '').trim())?.summary || '').slice(0, 40);
+    bar.innerHTML = `<div class="pl-tmp-bar">💾 <b>작성 중이던 일지가 있어요</b> <span class="form-hint">${when} · 항목 ${items}건${first ? ' · “' + _escHtml(first) + '”' : ''}${o.from === 'server' ? ' · 다른 PC/브라우저에서 쓰던 것' : ''}</span>
+      <span style="margin-left:auto;display:flex;gap:6px;"><button class="btn btn-primary btn-sm" onclick="_plTmpRestore()">이어서 쓰기</button><button class="btn btn-outline btn-sm" onclick="_plTmpDiscard()">버리기</button></span></div>`;
+    bar.style.display = '';
+  } else if (aside && Date.now() - aside.at < PL_TMP_TTL) {
+    bar.innerHTML = `<div class="pl-tmp-bar" style="background:var(--surface2);">${msg || '이전 임시저장은 이 브라우저에 따로 보관해 뒀어요.'}
+      <span style="margin-left:auto;display:flex;gap:6px;"><button class="btn btn-outline btn-sm" onclick="_plTmpRestoreAside()">이전 것 불러오기(지금 내용과 바꿈)</button><button class="btn btn-ghost btn-sm" onclick="_plTmpDropAside()">보관본 지우기</button></span></div>`;
+    bar.style.display = '';
+  } else { bar.innerHTML = ''; bar.style.display = 'none'; }
+}
+function _plTmpApply(data) {
+  _plDraft = { blocks: data.blocks };
+  const dateEl = document.getElementById('pl-w-date');
+  if (dateEl && data.logDate) dateEl.value = data.logDate;
+  _plRenderWriteModal();
+  if (data.imgCount) toast(`붙여 넣었던 이미지 ${data.imgCount}장은 임시저장에 안 남아요 — 다시 붙여 넣어 주세요`, 'warn', 7000);
+}
+function _plTmpRestore() {
+  const o = _plTmpOffer; if (!o) return;
+  _plTmpOffer = null;
+  _plTmpApply(o.data);
+  _plTmpRenderBar();
+}
+function _plTmpDiscard() {
+  _plTmpOffer = null;
+  _plTmpClear();
+  _plTmpRenderBar();
+}
+// 이전 임시저장을 고르지 않고 새로 쓰기 시작 — 덮어쓰기 전에 이 브라우저 보관함(_prev)으로 옮김
+function _plTmpSetAside() {
+  const o = _plTmpOffer; _plTmpOffer = null;
+  if (o) { try { localStorage.setItem(_plTmpKey() + '_prev', JSON.stringify(o.data)); } catch (e) {} }
+  _plTmpRenderBar('새로 쓰기 시작해서, 이전 임시저장은 이 브라우저에 따로 보관해 뒀어요.');
+}
+function _plTmpRestoreAside() {
+  let a = null; try { a = JSON.parse(localStorage.getItem(_plTmpKey() + '_prev') || 'null'); } catch (e) {}
+  if (!a) return;
+  if (_plTmpHasContent(_plDraft) && !confirm('지금 쓰고 있는 내용이 이전 임시저장으로 바뀌어요. 계속할까요?')) return;
+  const cur = _plTmpHasContent(_plDraft) ? _plTmpSnapshot() : null;
+  _plTmpApply(a);
+  try { if (cur) localStorage.setItem(_plTmpKey() + '_prev', JSON.stringify(cur)); else localStorage.removeItem(_plTmpKey() + '_prev'); } catch (e) {}
+  _plTmpSaveNow();
+  _plTmpRenderBar(cur ? '방금 쓰던 내용은 이 브라우저에 따로 보관해 뒀어요.' : undefined);
+}
+function _plTmpDropAside() {
+  try { localStorage.removeItem(_plTmpKey() + '_prev'); } catch (e) {}
+  _plTmpRenderBar();
 }
 
 function _plBuildWriteModalShell() {
@@ -4144,6 +4308,7 @@ function _plBuildWriteModalShell() {
       </div>
       <div style="display:flex;min-height:0;">
         <div class="modal-body" style="background:var(--bg);max-height:70vh;overflow-y:auto;flex:1;min-width:0;">
+          <div id="pl-w-tmpbar" style="display:none;"></div>
           <div id="pl-w-blocks"></div>
           <div class="pl-add block" onclick="_plAddBlock()">＋ 블록 추가 <span class="form-hint" style="font-weight:400;">— 광고주 · 프로젝트 · 매체 · 내부 업무</span></div>
         </div>
@@ -4161,6 +4326,9 @@ function _plBuildWriteModalShell() {
       </div>
     </div>`;
   document.body.appendChild(overlay);
+  // 임시저장 — 칸에 입력할 때마다(인라인 핸들러가 _plDraft를 고친 뒤 버블링으로 옴). 클릭으로 바뀌는 건 _plRenderWriteModal에서
+  overlay.addEventListener('input', () => _plTmpSaveSoon());
+  overlay.addEventListener('change', () => _plTmpSaveSoon());
   // 이미지 붙여넣기 대상 항목 추적 — 항목 내부 아무 입력에나 포커스가 가면 갱신 (매번 새로 그려지는 DOM이라 위임으로 한 번만 등록)
   document.getElementById('pl-w-blocks')?.addEventListener('focusin', e => {
     const itemEl = e.target.closest('.pl-item');
@@ -4201,10 +4369,11 @@ function _plRenderWriteModal() {
   el.innerHTML = qwBanner + _plDraft.blocks.map((b, bi) => _plRenderBlockHtml(b, bi)).join('');
   const hintEl = document.getElementById('pl-w-hint');
   const totalItems = _plDraft.blocks.reduce((s, b) => s + b.items.filter(it => (it.summary || '').trim()).length, 0);
-  if (hintEl) hintEl.textContent = `항목 ${totalItems}건이 개별 기록으로 저장됩니다 · 저장 없이 닫으면 내용이 사라집니다`;
+  if (hintEl) hintEl.textContent = `항목 ${totalItems}건이 개별 기록으로 저장됩니다 · 쓰는 내용은 자동으로 임시저장돼요`;
   // 항목별 대상(매체/캠페인) 검색창(#pl-med-${bi}-${ii})은 인라인 oninput/onfocus로 직접 바인딩돼있어
   // (_plItemTargetSearchInput/_plItemTargetPick) 여기서 별도로 다시 걸어줄 게 없다.
   _plGrowDetailTextareas();
+  _plTmpSaveSoon(); // 블록·항목 추가, 유형 선택처럼 클릭으로 바뀐 것도 임시저장
 }
 
 // ── 블록 대상 표시/검색 ──
@@ -5452,7 +5621,7 @@ function _plChainRootLog(log) {
 async function plSaveLog() {
   const errors = _plValidateDraft();
   if (errors.length) { alert(errors[0]); return; }
-  if (typeof _fbIdGuard === 'function' && !(await _fbIdGuard(['projectLogs']))) return; // 캐시만 받은 직후엔 번호 겹침 방지
+  if (typeof _fbIdGuard === 'function' && !(await _fbIdGuard(['projectLogs']))) { _plTmpSaveNow(); return; } // 번호 겹침 방지 — 막히면 임시저장은 바로
 
   const saveBtn = document.querySelector('#pl-modal-write .modal-foot .btn-primary');
   if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = '저장 중…'; }
@@ -5557,6 +5726,7 @@ async function plSaveLog() {
     });
 
     localStorage.removeItem(PL_DRAFT_KEY); // 이전 버전에서 남아있을 수 있는 임시저장 정리
+    _plTmpClear(); // 저장 성공 — 임시저장(브라우저·서버) 지움
     // 측정 기록은 일지가 이미 저장된 뒤라, 여기서 무슨 일이 있어도 "저장 중 오류"로 번지면 안 된다(중복 저장 위험)
     try {
       if (_plQw && _plDraft.blocks.some(b => b.qw)) _plQwAfterSave(savedDocs, _plDraft.blocks);
@@ -5575,11 +5745,13 @@ async function plSaveLog() {
     if (e?.fbTimeout) {
       // 창은 닫지 않아 쓴 내용이 남는다. 저장 요청은 이 브라우저에 대기 중일 수 있어, 새로고침 뒤 연결되면 들어갈 수 있음
       if (typeof _fbStuckReport === 'function') _fbStuckReport('일지 저장', 12000);
-      toast('12초 동안 서버가 응답하지 않았어요. 다른 대시보드 탭을 모두 닫고 새로고침(F5)한 뒤, 일지가 저장됐는지 먼저 확인해 주세요(다시 저장하면 두 번 들어갈 수 있어요). 쓴 내용은 창에 남아 있어요.', 'err', 12000);
+      _plTmpSaveNow();
+      toast('12초 동안 서버가 응답하지 않았어요. 새로고침(F5)한 뒤 일지가 저장됐는지 먼저 확인해 주세요(다시 저장하면 두 번 들어갈 수 있어요). 쓴 내용은 임시저장돼 있어서, 일지 작성을 다시 열면 이어서 쓸 수 있어요.', 'err', 12000);
       return;
     }
     console.error('[projectlog] 저장 실패', e);
-    toast('저장 중 오류가 발생했습니다', 'err');
+    _plTmpSaveNow();
+    toast('저장 중 오류가 발생했어요. 쓴 내용은 임시저장돼 있어서, 새로고침해도 일지 작성을 다시 열면 이어서 쓸 수 있어요.', 'err', 9000);
   } finally {
     if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = '저장'; }
   }

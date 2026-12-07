@@ -16066,7 +16066,9 @@ async function _fbIdGuard(keys) {
   if (ok()) return true;
   // 사용자가 저장을 못 한 것 — '경고 문구'만이 아니라 에러 현황에도 남긴다(2026-12-07, 사용자 지적)
   _usageLogError('저장 막힘(서버 확인 대기)', `${keys.filter(k => !_fbSynced[k]).join(',')} 서버 확인 안 옴 ${Math.round((Date.now() - t0) / 1000)}초 · 온라인 ${navigator.onLine ? 'O' : 'X'} · 화면 ${document.visibilityState} · 팝업 ${document.querySelector('.modal-overlay.open')?.id || '-'}`);
-  toast('서버에 연결이 안 돼서 저장하지 않았어요. 다른 대시보드 탭을 닫고 다시 저장해 보세요. 계속되면 쓴 내용을 복사해 두고 새로고침(F5)해 주세요.', 'err', 9000);
+  toast(keys.includes('projectLogs')
+    ? '서버에 연결이 안 돼서 저장하지 않았어요. 쓴 내용은 임시저장돼 있어요 — 새로고침(F5)한 뒤 일지 작성을 다시 열면 이어서 쓸 수 있어요.'
+    : '서버에 연결이 안 돼서 저장하지 않았어요. 다른 대시보드 탭을 닫고 다시 저장해 보세요. 계속되면 쓴 내용을 복사해 두고 새로고침(F5)해 주세요.', 'err', 9000);
   return false;
 }
 
