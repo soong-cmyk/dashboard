@@ -8556,42 +8556,18 @@ function _stlPerfEntered(c) {
 }
 
 /** 정산탭 현재 필터 기준 데이터 반환 (renderSettlement와 동일 로직) */
-function _getStlFilteredData() {
-  const scope    = document.getElementById('stl-fScope')?.value  || 'settled';
-  const prod     = document.getElementById('stl-fProd')?.value   || '';
-  const cat      = document.getElementById('stl-fCat')?.value    || '';
-  const media    = document.getElementById('stl-fMedia')?.value  || '';
-  const adv      = document.getElementById('stl-fAdv')?.value    || '';
-  const ops      = document.getElementById('stl-fOps')?.value    || '';
-  const fQ       = (document.getElementById('stl-fQ')?.value     || '').trim().toLowerCase();
-  const { bonbu, team } = _parseOrgFilter(document.getElementById('stl-fOrg')?.value || '');
-  const selYear  = document.getElementById('stl-year')?.value    || '';
-  const selMonth = document.getElementById('stl-month')?.value   || '';
-  return DATA.filter(c => {
-    if (scope === 'settled'   && !_stlPerfEntered(c)) return false;
-    if (scope === 'unsettled' &&  _stlPerfEntered(c)) return false;
-    if (prod  && c.product !== prod) return false;
-    if (cat   && _getCat(c) !== cat) return false; // 브랜드 기준 카테고리(다른 화면과 동일)
-    if (media && c.media !== media)  return false;
-    if (adv   && !_advMatch(c, adv)) return false;
-    if (ops   && c.ops   !== ops)    return false;
-    if (team || bonbu) {
-      const u = USERS.find(u => u.name === c.ops);
-      if (bonbu && (!u || u.bonbu !== bonbu)) return false;
-      if (team  && (!u || u.dept  !== team))  return false;
-    }
-    const filterDate = _STL_MONTH_PRODUCTS.includes(c.product) ? (c.stlMonth || (c.date || '').slice(0, 7)) : (c.date || ''); // 정산월 있는 상품은 정산월, 비면 집행(시작)월
-    if (selYear  && !filterDate.startsWith(selYear))    return false;
-    if (selMonth && filterDate.slice(5, 7) !== selMonth) return false;
-    if (fQ && !_stlQMatch(c, fQ)) return false;
-    return true;
-  });
-}
 
+// 엑셀 다운로드용 목록 — 지금 보고 있는 탭 그대로(2026-12-07, 사용자 지적: CPS 탭에서 받았는데 LMS까지 나옴).
+// CPS·퍼미션콜 탭은 화면이 자기 상품만 따로 걸러 보여 주는데, 다운로드는 탭을 무시하고 공통 필터만 썼다.
+function _getStlDownloadData() {
+  if (stlView === 'cps') return _stlCpsData();
+  if (stlView === 'pc')  return _stlPcData();
+  return _stlGetFiltered(); // 화면(renderSettlement)과 같은 함수 — 예전엔 똑같은 내용의 복사본(_getStlFilteredData)을 따로 써서 어긋날 위험
+}
 /** 정산 엑셀 다운로드 */
 async function downloadSettlementExcel() {
   try { await _libLoad('exceljs'); } catch (e) { _libFail('exceljs')(e); return; }
-  const settled = _getStlFilteredData().slice().sort((a, b) => {
+  const settled = _getStlDownloadData().slice().sort((a, b) => {
     const ca = (a.cat || '').localeCompare(b.cat || '', 'ko');
     if (ca !== 0) return ca;
     const cb = (_cCompany(a) || '').localeCompare(_cCompany(b) || '', 'ko');
@@ -8715,7 +8691,7 @@ async function downloadSettlementExcel() {
 /** 계산서 엑셀 — 매체사(매입처)별 시트 + 이미지 포함 (ExcelJS) */
 async function downloadInvoiceExcel() {
   try { await _libLoad('exceljs'); } catch (e) { _libFail('exceljs')(e); return; }
-  const settled = _getStlFilteredData();
+  const settled = _getStlDownloadData();
   if (settled.length === 0) { toast('다운로드할 데이터가 없습니다.', 'err'); return; }
 
   toast('엑셀 생성 중...', 'ok');
@@ -11832,7 +11808,8 @@ function renderSettlement() {
 }
 
 /** 퍼미션콜 뷰 */
-function renderStlPermCall(container) {
+// 퍼미션콜 탭 목록 — 화면과 엑셀 다운로드가 같은 목록을 쓰도록 한 곳에서(2026-12-07)
+function _stlPcData() {
   const fQ       = (document.getElementById('stl-fQ')?.value || '').trim().toLowerCase();
   const cat      = document.getElementById('stl-fCat')?.value   || '';
   const ops      = document.getElementById('stl-fOps')?.value   || '';
@@ -11858,6 +11835,19 @@ function renderStlPermCall(container) {
     if (fQ && !_stlQMatch(c, fQ)) return false; // 검색창(캠페인·매출처·매체사·매입처) — 예전엔 이 탭에서 무시됐음(2026-12-01)
     return true;
   }).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  return data;
+}
+function renderStlPermCall(container) {
+  const fQ       = (document.getElementById('stl-fQ')?.value || '').trim().toLowerCase();
+  const cat      = document.getElementById('stl-fCat')?.value   || '';
+  const ops      = document.getElementById('stl-fOps')?.value   || '';
+  const media    = document.getElementById('stl-fMedia')?.value || '';
+  const adv      = document.getElementById('stl-fAdv')?.value   || '';
+  const { bonbu, team } = _parseOrgFilter(document.getElementById('stl-fOrg')?.value || '');
+  const selYear  = document.getElementById('stl-year')?.value   || '';
+  const selMonth = document.getElementById('stl-month')?.value  || '';
+
+  const data = _stlPcData();
 
   if (data.length === 0) {
     container.innerHTML = '<div style="text-align:center;padding:48px;color:var(--text3);font-size:13px;">퍼미션콜 데이터가 없습니다.</div>';
@@ -11924,7 +11914,8 @@ function renderStlPermCall(container) {
 }
 
 // CPS 뷰
-function renderStlCpsView(container) {
+// CPS 탭 목록 — 화면과 엑셀 다운로드가 같은 목록을 쓰도록 한 곳에서(2026-12-07)
+function _stlCpsData() {
   const fQ      = (document.getElementById('stl-fQ')?.value || '').trim().toLowerCase();
   const cat     = document.getElementById('stl-fCat')?.value   || '';
   const ops     = document.getElementById('stl-fOps')?.value   || '';
@@ -11951,6 +11942,19 @@ function renderStlCpsView(container) {
     if (fQ && !_stlQMatch(c, fQ)) return false; // 검색창 — 예전엔 CPS 탭에서 무시돼 검색이 안 먹었음(2026-12-01)
     return true;
   }).sort((a, b) => _cName(a).localeCompare(_cName(b), 'ko'));
+  return data;
+}
+function renderStlCpsView(container) {
+  const fQ      = (document.getElementById('stl-fQ')?.value || '').trim().toLowerCase();
+  const cat     = document.getElementById('stl-fCat')?.value   || '';
+  const ops     = document.getElementById('stl-fOps')?.value   || '';
+  const adv     = document.getElementById('stl-fAdv')?.value   || '';
+  const media   = document.getElementById('stl-fMedia')?.value || '';
+  const { bonbu, team } = _parseOrgFilter(document.getElementById('stl-fOrg')?.value || '');
+  const selYear  = document.getElementById('stl-year')?.value  || '';
+  const selMonth = document.getElementById('stl-month')?.value || '';
+
+  const data = _stlCpsData();
 
   if (data.length === 0) {
     container.innerHTML = '<div style="text-align:center;padding:48px;color:var(--text3);font-size:13px;">CPS 데이터가 없습니다.</div>';
