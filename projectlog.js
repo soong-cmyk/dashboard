@@ -4138,13 +4138,14 @@ function plCloseWrite() {
 // 일지 작성 임시저장 (2026-12-07, 사용자 요청) — 버튼 없이 자동
 // ══════════════════════════════════════════════════════════
 // 계기: 12-04 서동국 님 긴 일지가 저장 실패 후 새로고침으로 사라짐("많이 썼는데 저장 안 됐다" 불평 다수).
-//  · 브라우저(localStorage): 입력 멈추고 1.5초 뒤 — 인터넷이 끊겨도 남음
-//  · 서버(projectLogDrafts/{아이디}): 바뀐 게 있을 때만 최대 30초에 한 번 — 다른 PC·브라우저에서도 이어 쓰기
+//  · 입력을 멈추고 2초 뒤 브라우저(localStorage, 인터넷 끊겨도 남음)+서버(projectLogDrafts/{아이디}, 다른 PC에서 이어 쓰기) 저장
+//    + 알림(12-07 사용자 요청: 30초마다가 아니라 '멈추면'). 쉬지 않고 계속 입력하면 30초마다 한 번은 저장
 //  · 저장 실패·창 닫기 순간엔 둘 다 바로. 저장 성공하면 둘 다 지움. 7일 지나면 안 보여 줌
 //  · 작성 창을 열면 둘 중 최근 것을 '이어서 쓰기 / 버리기'로 제안
 //  · 붙여 넣은 이미지는 크기 때문에 빼고 장수만 기억(다시 붙여 넣어야 함)
 const PL_TMP_TTL = 7 * 864e5;
-const PL_TMP_SERVER_GAP = 30000;
+const PL_TMP_IDLE_MS = 2000;   // 입력 멈춤으로 보는 시간
+const PL_TMP_MAX_WAIT = 30000; // 계속 입력할 때 최대 저장 간격
 let _plTmpLocalT = null, _plTmpServerT = null, _plTmpServerAt = 0, _plTmpServerDirty = false;
 let _plTmpOffer = null; // 열 때 제안 중인 이전 임시저장 { data, from }
 function _plTmpKey() { return 'pl_tmp_' + (currentUser?.id || 'anon'); }
@@ -4163,6 +4164,13 @@ function _plTmpSnapshot() {
 function _plTmpWriteLocal(snap) {
   try { localStorage.setItem(_plTmpKey(), JSON.stringify(snap)); } catch (e) { console.warn('[임시저장] 브라우저 저장 실패', e); }
 }
+function _plTmpToast(at) {
+  const t = document.getElementById('toast');
+  if (t && t.style.display !== 'none' && /\b(err|warn)\b/.test(t.className)) return; // 경고·오류 알림은 덮지 않음
+  const d = new Date(at), pad = n => String(n).padStart(2, '0');
+  toast(`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())} 프로젝트일지 자동 임시저장`, 'ok', 2000);
+}
+let _plTmpBgUnshown = 0; // 계속 입력 중 조용히 저장한 시각 — 멈췄을 때 알림으로 보여 줌
 async function _plTmpWriteServer(snap, quiet) {
   if (!window._db || !currentUser?.id) return;
   _plTmpServerAt = Date.now(); _plTmpServerDirty = false;
@@ -4173,32 +4181,33 @@ async function _plTmpWriteServer(snap, quiet) {
       savedAt: firebase.firestore.FieldValue.serverTimestamp(),
     });
     await (typeof _fbWithTimeout === 'function' ? _fbWithTimeout(p, 8000, '일지 임시저장') : p);
-    // 알림(2026-12-07, 사용자 요청) — 서버 저장 성공 때만(최대 30초에 한 번). 경고·오류 알림이 떠 있으면 덮지 않음
-    if (!quiet) {
-      const t = document.getElementById('toast');
-      const busy = t && t.style.display !== 'none' && /\b(err|warn)\b/.test(t.className);
-      if (!busy) {
-        const d = new Date(snap.at), pad = n => String(n).padStart(2, '0');
-        toast(`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())} 프로젝트일지 자동 임시저장`, 'ok', 2000);
-      }
-    }
+    // 알림(2026-12-07, 사용자 요청) — quiet: false=입력 멈춤(알림) · 'bg'=계속 입력 중 30초 저장(알림은 멈췄을 때) · true=실패·닫기(알림 없음)
+    if (quiet === 'bg') _plTmpBgUnshown = snap.at;
+    else if (!quiet) _plTmpToast(snap.at);
   } catch (e) { _plTmpServerDirty = true; console.warn('[임시저장] 서버 저장 실패(브라우저엔 남음)', e && (e.code || e.message)); }
 }
-// 입력·변경마다 부름 — 브라우저는 곧, 서버는 30초 간격으로
+// 입력·변경마다 부름 — 멈추고 2초 뒤 저장(_plTmpLocalT), 계속 입력 중이면 30초마다(_plTmpServerT)
+function _plTmpFlush(quiet) {
+  if (quiet) { clearTimeout(_plTmpServerT); _plTmpServerT = null; } // 멈춤 타이머는 그대로 둬서 멈추면 알림이 뜨게
+  else { clearTimeout(_plTmpLocalT); clearTimeout(_plTmpServerT); _plTmpLocalT = null; _plTmpServerT = null; }
+  if (!_plTmpServerDirty || !_plTmpHasContent(_plDraft)) {
+    // 멈췄는데 새로 바뀐 건 없고 직전에 조용히 저장했다면 그 저장을 알림으로
+    if (!quiet && _plTmpBgUnshown) { _plTmpToast(_plTmpBgUnshown); _plTmpBgUnshown = 0; }
+    return;
+  }
+  const snap = _plTmpSnapshot();
+  _plTmpWriteLocal(snap);
+  _plTmpWriteServer(snap, quiet ? 'bg' : false);
+}
 function _plTmpSaveSoon() {
   if (!document.getElementById('pl-modal-write')?.classList.contains('open')) return;
   if (!_plTmpHasContent(_plDraft)) return;
   if (_plTmpOffer) _plTmpSetAside(); // 이전 임시저장을 고르지 않고 새로 쓰기 시작 → 이전 것은 이 브라우저에 따로 보관
   _plTmpServerDirty = true;
   clearTimeout(_plTmpLocalT);
-  _plTmpLocalT = setTimeout(() => _plTmpWriteLocal(_plTmpSnapshot()), 1500);
-  if (!_plTmpServerT) {
-    const wait = Math.max(0, PL_TMP_SERVER_GAP - (Date.now() - _plTmpServerAt));
-    _plTmpServerT = setTimeout(() => {
-      _plTmpServerT = null;
-      if (_plTmpServerDirty && _plTmpHasContent(_plDraft)) _plTmpWriteServer(_plTmpSnapshot());
-    }, wait);
-  }
+  _plTmpBgUnshown = 0;
+  _plTmpLocalT = setTimeout(() => _plTmpFlush(false), PL_TMP_IDLE_MS);                   // 멈춤 → 저장 + 알림
+  if (!_plTmpServerT) _plTmpServerT = setTimeout(() => _plTmpFlush(true), PL_TMP_MAX_WAIT); // 계속 입력 중 → 조용히 저장(알림 없음, 사용자 요청)
 }
 // 저장 실패·창 닫기 — 기다리지 않고 둘 다
 function _plTmpSaveNow() {
