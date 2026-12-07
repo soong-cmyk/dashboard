@@ -257,6 +257,9 @@ function _plRecentCutoff() {
   return d.toISOString().slice(0, 10);
 }
 let _plLogsLoadMarked = false; // 처음 불러오는 중 표시용(script.js _loadStart)
+// _plApplySnapshot은 서버 확인(_fbMarkSynced)을 하므로 이걸 쓰는 구독은 전부 메타데이터 알림도 받는다(2026-12-07).
+// 빠지면 서버 확인이 안 와서 저장이 막힐 수 있다 — check-refs.js D항목이 검사.
+function _plMeta() { return typeof _FB_META !== 'undefined' ? _FB_META : { includeMetadataChanges: true }; }
 function _plApplySnapshot(snap) {
   if (window._loadDone) window._loadDone('projectLogs');
   if (typeof _fbMarkSynced === 'function') _fbMarkSynced('projectLogs', snap);
@@ -345,7 +348,7 @@ function _plSyncListen() {
   // 이게 없으면 fromCache:false가 영영 안 와서 _fbSynced.projectLogs가 안 켜지고 일지 저장이 막혔다
   // (12-04 저녁 서동국 일지 저장 7번 실패 — 저녁엔 다른 사람 일지 변경이 없어 계속 막힘. 11-24 같은 버그를 12-02 이 구독에서 다시 만듦).
   _plDb('projectLogs').where('syncAt', '>', ts)
-    .onSnapshot(typeof _FB_META !== 'undefined' ? _FB_META : {}, _plApplySnapshot, err => console.error('[projectlog] 바뀐 일지 구독 오류', err));
+    .onSnapshot(_plMeta(), _plApplySnapshot, err => console.error('[projectlog] 바뀐 일지 구독 오류', err));
   window._db.collection('projectLogTombstones').where('syncAt', '>', ts).onSnapshot(snap => {
     let changed = false;
     snap.docChanges().forEach(ch => {
@@ -501,7 +504,7 @@ function _plWatchOpenLogs(onSnap) {
     // in 쿼리는 값 개수 제한이 있어 10개씩 나눠 구독한다
     for (let i = 0; i < ids.length; i += 10) {
       _plDb('projectLogs').where('continuedFromId', 'in', ids.slice(i, i + 10))
-        .onSnapshot(_plApplySnapshot, err => console.error('[projectlog] 이어쓰기 구독 오류', err));
+        .onSnapshot(_plMeta(), _plApplySnapshot, err => console.error('[projectlog] 이어쓰기 구독 오류', err));
     }
   }, err => { console.error('[projectlog] 진행중 구독 오류', err); if (onSnap) onSnap({ metadata: { fromCache: false } }); });
 }
@@ -514,17 +517,17 @@ function _plEnsureCompanyLoaded(company) {
   if (!company || _plFullyWatching || _plWatchedCompanies.has(company) || !window._db) return;
   _plWatchedCompanies.add(company);
   _plDb('projectLogs').where('seller', '==', company)
-    .onSnapshot(_plApplySnapshot, err => console.error('[projectlog] 광고주별 구독 오류', err));
+    .onSnapshot(_plMeta(), _plApplySnapshot, err => console.error('[projectlog] 광고주별 구독 오류', err));
 }
 function _plEnsureMediaLoaded(media) {
   if (!media || _plFullyWatching || _plWatchedMedia.has(media) || !window._db) return;
   _plWatchedMedia.add(media);
   _plDb('projectLogs').where('media', '==', media)
-    .onSnapshot(_plApplySnapshot, err => console.error('[projectlog] 매체별 구독 오류', err));
+    .onSnapshot(_plMeta(), _plApplySnapshot, err => console.error('[projectlog] 매체별 구독 오류', err));
   // 매체를 여러 개 등록한 로그는 media가 아니라 refMediaNames 배열에 들어있을 수 있어 별도로
   // 구독해야 필터에서 놓치지 않는다(2026-09-16, 매체 복수 등록 기능 추가하며 같이 대응).
   _plDb('projectLogs').where('refMediaNames', 'array-contains', media)
-    .onSnapshot(_plApplySnapshot, err => console.error('[projectlog] 매체별(참조) 구독 오류', err));
+    .onSnapshot(_plMeta(), _plApplySnapshot, err => console.error('[projectlog] 매체별(참조) 구독 오류', err));
 }
 // 캠페인 상세화면 인라인 일지는 그 캠페인에 걸린 일지를 "등록일 이후 전부" 보여줘야 하므로,
 // 최근 N개월 구독(_plWatchLogs)으로는 부족하다 — 이 캠페인 범위만 전체 기간을 별도로 구독한다.
@@ -534,15 +537,15 @@ function _plEnsureCampaignLoaded(campaignId) {
   if (!campaignId || _plFullyWatching || _plWatchedCampaigns.has(campaignId) || !window._db) return;
   _plWatchedCampaigns.add(campaignId);
   _plDb('projectLogs').where('campaignId', '==', campaignId)
-    .onSnapshot(_plApplySnapshot, err => console.error('[projectlog] 캠페인별 구독 오류', err));
+    .onSnapshot(_plMeta(), _plApplySnapshot, err => console.error('[projectlog] 캠페인별 구독 오류', err));
   _plDb('projectLogs').where('refCampaignIds', 'array-contains', campaignId)
-    .onSnapshot(_plApplySnapshot, err => console.error('[projectlog] 캠페인별(참조) 구독 오류', err));
+    .onSnapshot(_plMeta(), _plApplySnapshot, err => console.error('[projectlog] 캠페인별(참조) 구독 오류', err));
 }
 // 자유 텍스트 검색은 광고주/매체로 범위를 좁힐 수 없어서(어느 필드에 매칭될지 모름) 이 시점엔 전체를 연다.
 function _plEnsureFullyLoaded() {
   if (_plFullyWatching || !window._db) return;
   _plFullyWatching = true;
-  _plDb('projectLogs').onSnapshot(_plApplySnapshot, err => console.error('[projectlog] 전체 구독 오류', err));
+  _plDb('projectLogs').onSnapshot(_plMeta(), _plApplySnapshot, err => console.error('[projectlog] 전체 구독 오류', err));
 }
 let _plWatchedDates = new Set();
 // 일자별 탭은 최근 구독 범위보다 예전 날짜로도 자유롭게 넘어갈 수 있어서, 그 날짜가 범위 밖이면 그 하루치만 따로 구독한다.
@@ -550,7 +553,7 @@ function _plEnsureDateLoaded(dateStr) {
   if (!dateStr || _plFullyWatching || dateStr >= _plRecentCutoff() || _plWatchedDates.has(dateStr) || !window._db) return;
   _plWatchedDates.add(dateStr);
   _plDb('projectLogs').where('logDate', '==', dateStr)
-    .onSnapshot(_plApplySnapshot, err => console.error('[projectlog] 날짜별 구독 오류', err));
+    .onSnapshot(_plMeta(), _plApplySnapshot, err => console.error('[projectlog] 날짜별 구독 오류', err));
 }
 
 // ── 댓글 구독 (로그와 분리 — 로그 목록 전체 리렌더를 피하기 위함) ──

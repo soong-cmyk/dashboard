@@ -16513,7 +16513,7 @@ async function _fbSaveUser(u) {
 function _fbWatchUsers() {
   if (!window._db) return;
   _loadStart('users');
-  window._db.collection('users').onSnapshot(snap => {
+  window._db.collection('users').onSnapshot(_FB_META, snap => { // fromCache로 자동 권한 보정 여부를 보므로 메타 알림 필요(check-refs D)
     _loadDone('users');
     USERS.length = 0;
     snap.forEach(d => {

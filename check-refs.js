@@ -20,7 +20,7 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = __dirname;
-const JS_FILES = ['script.js', 'projectlog.js', 'report.js'].filter(f => fs.existsSync(path.join(ROOT, f)));
+const JS_FILES = ['script.js', 'projectlog.js', 'report.js', 'aichat.js', 'campreport.js', 'report3.js'].filter(f => fs.existsSync(path.join(ROOT, f)));
 const HTML_FILES = ['index.html'].filter(f => fs.existsSync(path.join(ROOT, f)));
 
 const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
@@ -185,6 +185,50 @@ for (const [name, sites] of declared) {
 }
 if (!foundC) console.log('  (없음)');
 
+// (D) 서버 확인 신호가 필요한 구독인데 메타데이터 알림 설정이 빠진 것 (2026-12-07)
+// 구독 처리 함수가 _fbMarkSynced(저장 전 '서버 최신 확인')를 부르거나 metadata.fromCache를 보고 기다리는데
+// includeMetadataChanges(_FB_META)가 없으면, 캐시와 서버 결과가 같을 때 서버 확인이 전달되지 않아 저장이 영영 막힌다.
+// 실제 사고: 11-24 캠페인·세금계산서, 12-04 일지(서동국 저장 5번 거절). 이 항목이 1건이라도 있으면 종료 코드 1.
+printSection(
+  'D) 서버 확인을 기다리는 구독인데 메타데이터 알림(_FB_META)이 빠진 것',
+  '처리 함수가 _fbMarkSynced 또는 fromCache를 쓰면 onSnapshot 첫 인자에 _FB_META/_plMeta()/includeMetadataChanges 필요.'
+);
+let foundD = 0;
+{
+  const NEEDS = /_fbMarkSynced\s*\(|\.fromCache\b/;
+  const META_ARG = /^\s*(_FB_META|_plMeta\(\)|meta\b|typeof\s+_FB_META|\{\s*includeMetadataChanges\s*:\s*true)/;
+  // 이름 붙은 함수 본문(서버 확인을 하는지 판단용)
+  const fnBody = name => {
+    for (const { text } of jsSources) {
+      const m = new RegExp('function\\s+' + name.replace(/\$/g, '\\$') + '\\s*\\(').exec(text);
+      if (!m) continue;
+      let i = text.indexOf('{', m.index), depth = 0, j = i;
+      for (; j < text.length; j++) { if (text[j] === '{') depth++; else if (text[j] === '}' && --depth === 0) break; }
+      return text.slice(i, j + 1);
+    }
+    return '';
+  };
+  for (const { file, text } of jsSources) {
+    const re = /\.onSnapshot\(/g; let m;
+    while ((m = re.exec(text))) {
+      // 괄호 짝 맞춰 인자 전체
+      let i = m.index + m[0].length, depth = 1, j = i;
+      for (; j < text.length && depth; j++) { if (text[j] === '(') depth++; else if (text[j] === ')') depth--; }
+      const args = text.slice(i, j - 1);
+      if (META_ARG.test(args)) continue;
+      const first = (args.match(/^\s*([A-Za-z_$][\w$]*)\s*[,)]/) || [])[1];
+      const body = first ? fnBody(first) : args;
+      if (NEEDS.test(body || args)) {
+        foundD++;
+        const line = text.slice(0, m.index).split('\n').length;
+        console.log(`  ✗ ${file}:${line}  ${args.replace(/\s+/g, ' ').slice(0, 90)}`);
+      }
+    }
+  }
+}
+if (!foundD) console.log('  (없음)');
+
 console.log(`\n${'═'.repeat(70)}`);
-console.log(`요약: A(끊긴 핸들러) ${foundA}건 · B(끊긴 id) ${foundB}건 · C(죽은 코드 후보) ${foundC}건`);
+console.log(`요약: A(끊긴 핸들러) ${foundA}건 · B(끊긴 id) ${foundB}건 · C(죽은 코드 후보) ${foundC}건 · D(서버 확인 구독 설정 누락) ${foundD}건`);
 console.log('A/B는 실제로 확인해볼 가치가 높고, C는 오탐이 잦으니 참고만 하세요.\n');
+if (foundD) process.exitCode = 1; // D는 저장 막힘으로 직결 — 커밋 전 검사(pre-commit)에서 막는다
