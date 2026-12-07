@@ -796,7 +796,7 @@ function plRenderActiveTab() {
   // 표가 좁은 화면/확대 배율에서 컬럼이 잘려 보이는 대신, 정산·KPI 화면과 같은 방식(플로팅
   // 가로스크롤바)으로 화면 하단에 스크롤바를 띄운다 — 탭이 뭐든 렌더 직후 한 번씩 동기화
   // (2026-09-10, 사용자 요청).
-  setTimeout(_plSyncFakeScroll, 0);
+  setTimeout(() => { _plFitFrame(); _plSyncFakeScroll(); }, 0);
 }
 /** 프로젝트일지 표 플로팅 가로스크롤바 동기화 (정산의 _stlSyncFakeScroll과 동일 패턴) */
 function _plSyncFakeScroll() {
@@ -805,6 +805,8 @@ function _plSyncFakeScroll() {
   if (!fake || !inner) return;
   const wrap = document.querySelector('#pl-tab-content .table-wrap');
   if (!wrap || !document.getElementById('screen-projectlog')?.classList.contains('active')) { fake.style.display = 'none'; return; }
+  // 목록 틀(_plFitFrame) 안에선 표 자체 가로스크롤바가 화면 안에 보이므로 떠 있는 바는 필요 없다.
+  if (_plFrameOn()) { fake.style.display = 'none'; return; }
   // 스크롤할 게 없으면(표가 화면 폭 안에 다 들어오면) 굳이 안 보여준다.
   if (wrap.scrollWidth <= wrap.clientWidth + 1) { fake.style.display = 'none'; return; }
   // display:none 상태에선 clientWidth=0이므로 먼저 표시 후 너비 계산
@@ -818,6 +820,41 @@ function _plSyncFakeScroll() {
 window.addEventListener('resize', () => {
   if (document.getElementById('screen-projectlog')?.classList.contains('active')) _plSyncFakeScroll();
 });
+
+// ── 목록 표 틀 — 화면 전체가 아니라 표 틀 안에서만 스크롤(2026-12-07, 사용자 요청) ──
+// 표 하나짜리 목록(일지·나의 일지·광고주·매체·내부업무 목록)만. 상세 화면(요약+여러 표)은 전체 스크롤 그대로.
+// 틀 높이 = 화면 맨 아래까지 — 틀 아래 페이지 번호·여백까지 화면 안에 들어오게 넘친 만큼 줄인다.
+const _PL_FRAME_TABS = new Set(['lognew', 'mine', 'advertiser', 'media', 'internal']);
+function _plFrameOn() {
+  const tab = document.getElementById('pl-tab-content');
+  return !!tab && _PL_FRAME_TABS.has(tab.dataset.plTab) && window.innerWidth > 768
+    && !!document.getElementById('screen-projectlog')?.classList.contains('active');
+}
+function _plFitFrame() {
+  const tab = document.getElementById('pl-tab-content');
+  const content = document.querySelector('.content');
+  if (!tab || !content) return;
+  const wrap = _plFrameOn() ? tab.querySelector('.table-wrap') : null;
+  tab.querySelectorAll('.table-wrap.pl-frame').forEach(w => { if (w !== wrap) { w.classList.remove('pl-frame'); w.style.height = ''; } });
+  if (!wrap) return;
+  wrap.classList.add('pl-frame');
+  const top = wrap.getBoundingClientRect().top - content.getBoundingClientRect().top + content.scrollTop;
+  let h = content.clientHeight - top;
+  wrap.style.height = Math.max(240, h) + 'px';
+  const over = content.scrollHeight - content.clientHeight;
+  if (over > 0) { h -= over; wrap.style.height = Math.max(240, h) + 'px'; }
+}
+// 페이지를 넘기면 틀 안 스크롤을 맨 위로
+function _plFrameToTop() { const w = document.querySelector('#pl-tab-content .pl-frame'); if (w) w.scrollTop = 0; }
+let _plFitRaf = 0;
+function _plFitFrameSoon() { cancelAnimationFrame(_plFitRaf); _plFitRaf = requestAnimationFrame(_plFitFrame); }
+window.addEventListener('resize', _plFitFrameSoon);
+// 행·필터·페이지 번호가 바뀌어 탭 내용 크기가 변하면 다시 맞춘다(행 그리는 함수가 여럿이라 한곳에서 감시).
+(function _plWatchFrame() {
+  const tab = document.getElementById('pl-tab-content');
+  if (!tab) { setTimeout(_plWatchFrame, 300); return; }
+  if (typeof ResizeObserver === 'function') new ResizeObserver(_plFitFrameSoon).observe(tab);
+})();
 
 // ══════════════════════════════════════════════════════════
 // C-2. 나의 일지 — 작성한 일지 + 댓글에서 멘션된 일지, 두 섹션으로 분리
@@ -884,7 +921,7 @@ function _plBuildMineTabSkeleton(content) {
 }
 // 필터·검색이 바뀌면 현재 서브탭 페이지를 1로 되돌리고 다시 그린다(페이지 이동만 _plMineGoPage가 유지).
 function _plMineFilterChanged() { _plMinePage[_plMineSubTab] = 1; _plRenderMineBody(); }
-function _plMineGoPage(p) { _plMinePage[_plMineSubTab] = p; _plRenderMineBody(); }
+function _plMineGoPage(p) { _plMinePage[_plMineSubTab] = p; _plRenderMineBody(); _plFrameToTop(); }
 function _plMineSwitchSubTab(tab) {
   _plMineSubTab = tab;
   _plMinePage[tab] = 1;
@@ -2361,6 +2398,8 @@ ${typeTxtCss}
 .pl-ref-sub-l{flex-shrink:0;color:var(--text3);}
 .pl-camp-sub{font-size:10.5px;color:var(--text3);margin-top:1px;font-variant-numeric:tabular-nums;}
 .pl-camp-sub-inline{font-size:10.5px;color:var(--text3);font-variant-numeric:tabular-nums;margin-left:4px;white-space:nowrap;}
+#pl-tab-content .table-wrap.pl-frame{overflow:auto;}
+#pl-tab-content .table-wrap.pl-frame thead th{position:sticky;top:0;z-index:6;}
 #screen-projectlog .combo-list,#pl-modal-write .combo-list,#pl-modal-edit .combo-list,#pl-modal-camplog .combo-list{z-index:99999;}
 .combo-item.pl-combo-active{background:var(--accent-light);}
 .pl-jump-flash{animation:plJumpFlash 1.5s ease;}
@@ -2780,7 +2819,7 @@ function _plToggleBtn(id, renderFn) {
   _plPage = 1;
   (renderFn || _plRenderNewRows)();
 }
-function _plGoPageNew(p) { _plPage = p; _plRenderNewRows(); }
+function _plGoPageNew(p) { _plPage = p; _plRenderNewRows(); _plFrameToTop(); }
 
 function plResetLogFilter(renderFn) {
   ['pl-search', 'pl-f-seller', 'pl-f-project', 'pl-f-media', 'pl-f-writer'].forEach(id => {
