@@ -5703,7 +5703,8 @@ async function plSaveLog() {
           doc.aiAssist = { continueAI: true, sessionId: it.qwContSession || null, editedFields: _plQwEditedFields(it) };
         }
         doc.searchText = _plBuildSearchText(doc);
-        savedDocs.push({ doc, images });
+        // 빠른 작성·이어쓰기 AI: AI가 처음 채운 값(qwOrig)·AI가 찾은 대상(qw.from)을 사용 기록용으로 같이 넘김(저장 문서엔 안 들어감, 2026-12-08)
+        savedDocs.push({ doc, images, qwOrig: it.qwOrig || null, qwFrom: block.qw ? (block.qw.from || '') : null });
       });
     });
 
@@ -6218,6 +6219,14 @@ function _plQwItemChip(it, field) {
   return `<span class="pl-qw-chip${same ? '' : ' edited'}">${same ? 'AI' : '수정'}</span>`;
 }
 // 저장 직후 — 일지 문서 aiAssist는 plSaveLog가 넣고, 여기선 사람별 기록(quickWriteEvents)만
+// 사용 기록용 'AI가 처음 채운 값' — 고친 칸이 있는 항목만(용량 아끼기). 사용현황 '빠른 작성'에서 AI → 최종으로 보여 줌(2026-12-08, 사용자 요청)
+function _plQwOrigForLog(s) {
+  const o = s.qwOrig, ed = (s.doc.aiAssist && s.doc.aiAssist.editedFields) || [];
+  const out = {};
+  if (o && ed.length) out.orig = { logType: o.logType, progress: o.progress === '' || o.progress == null ? null : +o.progress, summary: o.summary || '', detail: o.detail ? String(o.detail).split('\n') : [] };
+  if (s.doc.aiAssist && s.doc.aiAssist.targetChanged && s.qwFrom != null) out.targetFrom = s.qwFrom;
+  return out;
+}
 function _plQwAfterSave(savedDocs, blocksSnapshot) {
   if (!_plQw) return;
   _plQw.saved = true;
@@ -6228,6 +6237,7 @@ function _plQwAfterSave(savedDocs, blocksSnapshot) {
     detail: (s.doc.detail || []).map(d => d.text), editedFields: s.doc.aiAssist.editedFields || [],
     targetChanged: !!s.doc.aiAssist.targetChanged, manualItem: !!s.doc.aiAssist.manualItem,
     continued: !!s.doc.continuedFromId, resolved: !!s.doc.continuedFromId && s.doc.progress >= 100,
+    ..._plQwOrigForLog(s),
   }));
   _plQwLog('save', {
     logCount: items.length,
@@ -6482,16 +6492,17 @@ async function plContAiRun(bi, ii) {
 // 이어쓰기 AI로 채운 항목을 저장했을 때 — 세션별로 'save' 한 줄(mode: continue)
 function _plQwAfterContSave(savedDocs) {
   const bySession = {};
-  savedDocs.forEach(({ doc }) => {
-    const a = doc.aiAssist;
+  savedDocs.forEach(sd => {
+    const a = sd.doc.aiAssist;
     if (!a || !a.continueAI || !a.sessionId) return;
-    (bySession[a.sessionId] = bySession[a.sessionId] || []).push(doc);
+    (bySession[a.sessionId] = bySession[a.sessionId] || []).push(Object.assign({}, sd.doc, { _qwExtra: _plQwOrigForLog(sd) }));
   });
   Object.entries(bySession).forEach(([sessionId, docs]) => {
     const items = docs.map(d => ({
       id: d.id, target: _plQwBlockLabel(d.scope === 'campaign' ? Object.assign({}, d, { scope: 'project' }) : d),
       logType: d.logType, summary: d.summary, progress: d.progress, detail: (d.detail || []).map(x => x.text),
       editedFields: d.aiAssist.editedFields || [], continued: !!d.continuedFromId, resolved: d.progress >= 100 && !!d.continuedFromId,
+      ...(d._qwExtra || {}),
     }));
     _plQwLog('save', {
       sessionId, mode: 'continue', logCount: items.length, targetChangedBlocks: 0,

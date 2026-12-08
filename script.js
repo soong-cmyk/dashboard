@@ -1312,7 +1312,68 @@ function _renderUsageQwBody() {
         <tbody>${tr}</tbody>
       </table></div>
     </div>
+    ${_usageQwEditsCardHtml()}
     <div class="table-card" style="margin-top:12px;" id="usage-qw-detail">${_usageQwDetailHtml(rows.find(r => r.id === _usageQwSel))}</div>`;
+}
+// ── 빠른 작성: AI가 쓴 것 → 사람이 고친 것 (2026-12-08, 사용자 요청: "뭘 고쳤는지 알아야 개선하지") ──
+// 12-08부터 저장 기록(save.items)에 AI가 처음 채운 값(orig)·AI가 찾은 대상(targetFrom)이 같이 남는다.
+// 그 전 기록은 같은 세션의 AI 결과(done.aiResult)에서 내용이 가장 비슷한 항목을 찾아 '추정'으로 보여 준다.
+function _usageQwBigram(s) { s = String(s || '').replace(/\s+/g, ''); const set = new Set(); for (let i = 0; i < s.length - 1; i++) set.add(s.slice(i, i + 2)); return set; }
+function _usageQwSim(a, b) { const A = _usageQwBigram(a), B = _usageQwBigram(b); if (!A.size || !B.size) return 0; let n = 0; A.forEach(x => { if (B.has(x)) n++; }); return n / (A.size + B.size - n); }
+function _usageQwGuessOrig(saveEv, it) {
+  const done = _usageQwEvents.find(e => e.sessionId && e.sessionId === saveEv.sessionId && (e.event === 'done' || e.event === 'cont_done'));
+  if (!done || !Array.isArray(done.aiResult)) return null;
+  const cands = done.aiResult.flatMap(b => Array.isArray(b.items) ? b.items : [b]).filter(c => c && c.summary);
+  let best = null, score = 0;
+  cands.forEach(c => { const sc = _usageQwSim(c.summary, it.summary); if (sc > score) { score = sc; best = c; } });
+  if (!best || score < 0.25) return null;
+  return { logType: best.type || best.logType, progress: best.progress != null && best.progress !== '' ? +best.progress : null, stage: best.stage || '',
+    summary: best.summary, detail: best.details || best.detail || [], approx: true };
+}
+function _usageQwDiff(saveEv, it) {
+  const ed = it.editedFields || [];
+  if (!ed.length && it.targetFrom == null) return null;
+  const typeLbl = t => t === '시스템제약' ? '매체정보' : (t || '-');
+  const o = it.orig || (ed.length ? _usageQwGuessOrig(saveEv, it) : null);
+  const lines = [];
+  if (it.targetFrom != null) lines.push({ f: '대상', from: it.targetFrom || '(AI가 못 찾음)', to: it.target });
+  if (o) {
+    if (ed.includes('유형')) lines.push({ f: '유형', from: typeLbl(o.logType), to: typeLbl(it.logType) });
+    const STG = { inquiry: '문의·제안', check: '가능 여부 확인', booking: '부킹', copy: '문구 확정', test: '테스트', send: '발송', report1: '유입 성과 보고', report2: '광고주 성과 보고' };
+    if (ed.includes('진척률')) lines.push({ f: '진척률', from: o.progress != null ? o.progress + '%' : (o.stage ? `${STG[o.stage] || o.stage} 단계` : '-'), to: it.progress != null ? it.progress + '%' : '-', up: o.progress != null && it.progress != null ? Math.sign(it.progress - o.progress) : 0, pair: o.progress != null && it.progress != null ? `${o.progress}%→${it.progress}%` : null });
+    if (ed.includes('내용')) lines.push({ f: '내용', from: o.summary, to: it.summary });
+    if (ed.includes('하위줄')) {
+      const od = (o.detail || []).map(x => String(x).trim()).filter(Boolean), nd = (it.detail || []).map(x => String(x).trim()).filter(Boolean);
+      const rm = od.filter(x => !nd.includes(x)), add = nd.filter(x => !od.includes(x));
+      if (rm.length || add.length) lines.push({ f: '하위줄', from: rm.join(' / ') || '(없음)', to: add.join(' / ') || '(뺌)' });
+    }
+  } else if (ed.length) lines.push({ f: ed.join('·'), from: '(AI 원래 값 기록 없음)', to: '' });
+  return { at: saveEv.at, userName: saveEv.userName, target: it.target, summary: it.summary, lines, approx: !!(o && o.approx) };
+}
+function _usageQwDiffLinesHtml(d) {
+  return d.lines.map(l => `<div style="font-size:12px;line-height:1.55;"><span style="display:inline-block;min-width:44px;color:var(--text3);">${_escHtml(l.f)}</span>`
+    + `<span style="color:var(--text3);text-decoration:line-through;">${_escHtml(l.from)}</span>${l.to !== '' ? ` → <b>${_escHtml(l.to)}</b>` : ''}</div>`).join('')
+    + (d.approx ? '<div style="font-size:10.5px;color:var(--text3);">※ 12-08 이전 기록이라 AI 결과에서 비슷한 항목을 찾아 맞춘 추정</div>' : '');
+}
+function _usageQwEditsCardHtml() {
+  const diffs = [];
+  _usageQwEvents.filter(e => e.event === 'save').forEach(e => (e.items || []).forEach(it => { const d = _usageQwDiff(e, it); if (d) diffs.push(d); }));
+  if (!diffs.length) return '';
+  const cnt = {}; diffs.forEach(d => d.lines.forEach(l => { const k = l.f.includes('·') ? '기타' : l.f; cnt[k] = (cnt[k] || 0) + 1; }));
+  const prog = diffs.flatMap(d => d.lines.filter(l => l.f === '진척률'));
+  const up = prog.filter(l => l.up > 0).length, down = prog.filter(l => l.up < 0).length;
+  const pairs = {}; prog.forEach(l => { if (l.pair) pairs[l.pair] = (pairs[l.pair] || 0) + 1; });
+  const topPairs = Object.entries(pairs).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([p, n]) => `${p} ${n}건`).join(' · ');
+  const chip = (k, n) => `<span style="display:inline-block;background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:2px 9px;font-size:12px;margin:2px 4px 2px 0;">${_escHtml(k)} <b>${n}</b></span>`;
+  const list = diffs.sort((a, b) => String(b.at || '').localeCompare(String(a.at || ''))).map(d => `<tr>
+      <td style="white-space:nowrap;font-size:12px;color:var(--text2);vertical-align:top;">${d.at ? new Date(d.at).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—'}<br><b style="color:var(--text);">${_escHtml(d.userName || '')}</b></td>
+      <td style="vertical-align:top;min-width:0;"><div style="font-size:11.5px;color:var(--text3);margin-bottom:2px;">${_escHtml(d.target || '')} · ${_escHtml(String(d.summary || '').slice(0, 40))}</div>${_usageQwDiffLinesHtml(d)}</td></tr>`).join('');
+  return `<div class="table-card" style="margin-top:12px;">
+    <div class="table-header"><span class="card-title" style="font-size:15px;font-weight:600;">AI가 쓴 것 → 사람이 고친 것</span><span style="font-size:11px;color:var(--text3);margin-left:8px;">최근 ${_usageQwDays}일 · 고친 항목 ${diffs.length}건 · 취소선이 AI가 쓴 값</span></div>
+    <div style="padding:0 14px 8px;">${Object.entries(cnt).sort((a, b) => b[1] - a[1]).map(([k, n]) => chip(k, n)).join('')}
+      ${prog.length ? `<div style="font-size:12px;color:var(--text2);margin-top:4px;">진척률은 사람이 <b>올린 것 ${up}건 · 내린 것 ${down}건</b>${topPairs ? ` — 자주 나온 조합: ${_escHtml(topPairs)}` : ''}</div>` : ''}</div>
+    <div class="table-wrap" style="max-height:420px;overflow:auto;"><table class="data-table" style="font-size:12.5px;"><tbody>${list}</tbody></table></div>
+  </div>`;
 }
 function _usageQwDetailHtml(r) {
   if (!r) return '<div style="padding:24px;text-align:center;color:var(--text3);font-size:13px;">위 표에서 사람을 누르면 그 사람의 기록이 시간순으로 나와요.</div>';
@@ -1365,7 +1426,8 @@ function _usageQwDetailHtml(r) {
           </div></details>`;
     }
     if (e.event === 'target') d = `"${_escHtml(e.from || '')}" → <b>${_escHtml(e.label || '')}</b>${e.changed ? ' <span style="color:#a8710f;">(직접 바꿈)</span>' : ' (AI가 찾은 대상 그대로)'}`;
-    if (e.event === 'save') d = (e.mode === 'continue' ? '<b style="color:#6f45c9;">이어쓰기 AI</b> · ' : '') + `일지 ${e.logCount || 0}건 · ${e.mode === 'continue' ? '' : `대상 바꾼 블록 ${e.targetChangedBlocks || 0} · `}고친 칸 ${e.editedCount || 0} · 걸린 시간 ${Math.round((e.durationSec || 0) / 60 * 10) / 10}분`;
+    if (e.event === 'save') d = (e.mode === 'continue' ? '<b style="color:#6f45c9;">이어쓰기 AI</b> · ' : '') + `일지 ${e.logCount || 0}건 · ${e.mode === 'continue' ? '' : `대상 바꾼 블록 ${e.targetChangedBlocks || 0} · `}고친 칸 ${e.editedCount || 0} · 걸린 시간 ${Math.round((e.durationSec || 0) / 60 * 10) / 10}분`
+      + (e.event === 'save' ? (e.items || []).map(it => _usageQwDiff(e, it)).filter(Boolean).map(df => `<div style="margin-top:6px;padding:6px 8px;border-left:3px solid var(--accent-mid,#b4c3f3);background:var(--surface2);border-radius:4px;"><div style="font-size:11.5px;color:var(--text3);">${_escHtml(df.target || '')} · ${_escHtml(String(df.summary || '').slice(0, 40))}</div>${_usageQwDiffLinesHtml(df)}</div>`).join('') : '');
     if (e.event === 'abandon') d = `걸린 시간 ${Math.round((e.durationSec || 0) / 60 * 10) / 10}분 · 확인 안 한 블록 ${e.unconfirmedBlocks || 0}개`;
     return `<tr><td style="white-space:nowrap;color:var(--text2);font-family:'JetBrains Mono',Consolas,monospace;font-size:12px;">${fmtAt(e.at)}</td>
       <td style="white-space:nowrap;font-weight:700;color:${color[e.event] || 'var(--text)'};">${label[e.event] || _escHtml(e.event)}</td><td style="min-width:0;">${d}</td></tr>`;
