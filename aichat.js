@@ -971,7 +971,7 @@ function _aiSeed() {
   const d = document.createElement('div');
   d.className = 'aic-msg a';
   // 새 기능 안내(2026-12-03~12-31) — 맨 위
-  const _newNote = new Date() < new Date('2026-12-31T23:59:59') ? `<div class="aic-new"><b>🆕 엑셀로 받을 수 있어요</b><br>답변 아래 <b>[📥 엑셀로 받기]</b> 버튼을 누르면 집계 결과를 엑셀 파일로 받아요. 답변 속 표도 표마다 받을 수 있어요.<br><span class="mut">예: "11월 월별·카테고리별·광고주별 매출, 매출이익 엑셀로"</span></div>` : '';
+  const _newNote = new Date() < new Date('2026-12-31T23:59:59') ? `<div class="aic-new"><b>🆕 그래프·월 평균·"내 캠페인"</b><br>월별로 물으면 답변 아래 <b>[📈 그래프로 보기]</b>가 생기고, 월 평균도 계산해 드려요. "내 캠페인", "우리 팀"이라고 하면 묻는 분 기준으로 찾아요. 집계 결과는 <b>[📥 엑셀로 받기]</b>로 받을 수 있어요.<br><span class="mut">아래 예시를 눌러 바로 물어보세요</span></div>` : '';
   d.innerHTML = `<div class="aic-a">${_newNote}안녕하세요 👋 저는 <b>캠페인·정산 데이터와 프로젝트일지를 조회·집계</b>해 답하는 도우미예요. 이런 걸 물어볼 수 있어요:
     <div style="margin-top:9px;display:flex;flex-direction:column;gap:8px;">
       <div><b>📊 숫자 집계</b> — 취급고·대행료·매출·마진·발송량 등을 본부/팀/월/광고주/매체/상품별로<br><span class="mut">예: "10월 1본부 CPA 취급고", "르노 월별 마진 추이", "매체별 매출"</span></div>
@@ -984,16 +984,33 @@ function _aiSeed() {
     <div class="mut" style="margin-top:9px;padding-top:8px;border-top:1px solid var(--border);font-size:11px;line-height:1.5;">
       ℹ️ 월 기준은 집행월(CPA만 정산월)이에요· "잘 나가는 광고주"처럼 모호하면 기준을 되물어요<br>
       </div>
-      <div class="aic-sugg" style="margin-top:10px;">
-      <span class="aic-sug" data-q="10월 1본부 CPA 취급고 얼마야?">10월 1본부 CPA 취급고?</span>
-      <span class="aic-sug" data-q="성과 아직 안 넣은 캠페인 보여줘">성과 안 넣은 캠페인</span>
-      </div>
+      <div class="aic-sugg" style="margin-top:10px;">${_aiSuggestChips()}</div>
     <div>  💡 관리자에게 요청·건의가 있으면 메시지에 <b>@관리자</b>를 붙여 보내세요 </div>
       </div>`;
   t.appendChild(d);
   d.querySelectorAll('.aic-sug').forEach(el => el.onclick = () => { document.getElementById('aic-in').value = el.dataset.q; _aiSubmit(); });
 }
 
+// 처음 화면 예시 질문 버튼(2026-12-08, 사용자 결정) — 질의 로그에서 실제로 잘 답한 질문을 본떠, 누르면 바로 물어봄.
+// 이번 달·지난달 이름은 오늘 기준으로, "내 ○○"는 질문한 사람 담당 기준(서버 aiQuery가 질문자를 앎). 관리자 계정은 담당이 없어 전사 기준 예시.
+function _aiSuggestChips() {
+  const now = new Date(), m = now.getMonth() + 1, pm = m === 1 ? 12 : m - 1, y = now.getFullYear();
+  const admin = typeof currentUser !== 'undefined' && currentUser?.isAdmin;
+  const list = admin ? [
+    [`${m}월 본부별 취급고·매출이익`, `${m}월 본부별 취급고랑 매출이익 알려줘`],
+    [`${y}년 월별 매출과 월 평균 📈`, `${y}년 월별 매출이랑 월 평균 보여줘`],
+    [`${pm}월 계산서 안 뗀 캠페인`, `${pm}월 캠페인 중에 광고주 계산서 안 뗀 거 보여줘`],
+    ['성과 안 넣은 캠페인', '성과 아직 안 넣은 캠페인 보여줘'],
+    ['오늘 작성된 일지 정리', '오늘 작성된 일지 정리해줘'],
+  ] : [
+    [`${m}월 내 캠페인 성과 요약`, `${m}월 내 캠페인 성과 요약해줘`],
+    [`${pm}월 내 캠페인 중 계산서 안 뗀 것`, `${pm}월 내 캠페인 중에 광고주 계산서 안 뗀 거 보여줘`],
+    [`올해 내 월별 매출과 월 평균 📈`, `올해 내 캠페인 월별 매출이랑 월 평균 보여줘`],
+    ['내가 성과 안 넣은 캠페인', '내 캠페인 중에 성과 아직 안 넣은 거 보여줘'],
+    ['오늘 우리 팀 일지 정리', '오늘 우리 팀 일지 정리해줘'],
+  ];
+  return list.map(([label, q]) => `<span class="aic-sug" data-q="${_aiEsc(q)}">${_aiEsc(label)}</span>`).join('');
+}
 function _aiAddUser(text) {
   const t = document.getElementById('aic-thread');
   const d = document.createElement('div');
