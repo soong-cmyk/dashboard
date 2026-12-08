@@ -145,7 +145,38 @@ function _aiToolQueryCampaigns(a) {
   }
   const ROW_CAP = 400, rowTotal = rows.length;
   if (rows.length > ROW_CAP) rows = rows.slice(0, ROW_CAP);
-  _aiLastTables.push({ title: dims.map(d => DIM_LABEL[d]).join('×') || '합계', dims: dims.map(d => DIM_LABEL[d]), rows: dims.length ? rows : [finish(Object.values(groups)[0] || blank('전체'))] });
+  // 월 평균(2026-12-08, 사용자 결정) — 챗봇이 합계를 직접 나누지 않게 도구가 계산. 월로만 나눈 집계일 때.
+  //  · 기본: 집행이 있었던 달만으로 나눔(중간에 시작한 상품을 0원 달로 깎지 않게) — 몇 달인지 함께
+  //  · 기간 안에 0원 달이 있으면 '기간 전체로 나눈 값'도 같이(연간 계획용)
+  //  · 이번 달(진행 중)·미래 달은 평균에서 뺌
+  let monthAvg = null;
+  if (dims.length === 1 && dims[0] === 'month') {
+    const nowYm = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 7);
+    const all = Object.values(groups).filter(g => /^\d{4}-\d{2}$/.test(g.group));
+    const exec = all.filter(g => g.group < nowYm && g.count > 0).sort((x, y) => x.group.localeCompare(y.group));
+    const live = all.filter(g => g.group >= nowYm).map(g => g.group).sort();
+    if (exec.length) {
+      const sum = k => exec.reduce((s, g) => s + g[k], 0);
+      const per = (k, n) => Math.round(sum(k) / n);
+      const ymAdd = (ym, n) => { const d = new Date(+ym.slice(0, 4), +ym.slice(5, 7) - 1 + n, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
+      const span = (f, t) => (+t.slice(0, 4) - +f.slice(0, 4)) * 12 + (+t.slice(5, 7) - +f.slice(5, 7)) + 1;
+      let from = exec[0].group, to = exec[exec.length - 1].group;
+      if (Array.isArray(a.monthRange) && a.monthRange.length === 2) [from, to] = a.monthRange;
+      else if (a.year) { from = `${a.year}-01`; to = `${a.year}-12`; }
+      const lastDone = ymAdd(nowYm, -1);
+      if (to > lastDone) to = lastDone;
+      const spanN = from <= to ? span(from, to) : exec.length;
+      monthAvg = {
+        기준: '집행이 있었던 달만', 기준월수: exec.length, 집행월: exec.map(g => g.group),
+        취급고: per('turnover', exec.length), 대행료: per('agencyFee', exec.length), 매출: per('netSales', exec.length),
+        매입: per('cost', exec.length), 매출이익: per('margin', exec.length), 건수: +(sum('count') / exec.length).toFixed(1),
+        ...(spanN > exec.length ? { 기간전체: { 기간: `${from}~${to}`, 월수: spanN, 취급고: per('turnover', spanN), 매출: per('netSales', spanN), 매출이익: per('margin', spanN), 건수: +(sum('count') / spanN).toFixed(1) } } : {}),
+        ...(live.length ? { 제외: `${live.join(', ')}은(는) 진행 중이거나 아직 오지 않은 달이라 평균에서 뺌` } : {}),
+        안내: '평균을 물으면 이 값만 쓴다(직접 나누지 말 것). 첫 문장에 "집행이 있었던 N개월 기준"을 밝히고, 기간전체가 있으면 "기간 전체 M개월로 나누면 ○○원"을 한 줄, 제외가 있으면 그것도 밝힌다.',
+      };
+    }
+  }
+  _aiLastTables.push({ title: dims.map(d => DIM_LABEL[d]).join('×') || '합계', dims: dims.map(d => DIM_LABEL[d]), rows: dims.length ? rows : [finish(Object.values(groups)[0] || blank('전체'))], monthAvg });
   // 합계
   const tot = blank('합계');
   Object.values(groups).forEach(g => {
@@ -154,6 +185,7 @@ function _aiToolQueryCampaigns(a) {
   });
   return {
     groupBy, thenBy: dims.slice(1), rows: groupBy === 'none' ? undefined : rows, total: finish(tot),
+    ...(monthAvg ? { 월평균: monthAvg, 그래프: '이 월별 결과는 답변 아래 [📈 그래프로 보기] 버튼으로 막대·선 그래프로 볼 수 있다. 그래프를 원하면 버튼을 안내.' } : {}),
     ...(rowTotal > ROW_CAP ? { 잘림: `행이 ${rowTotal}개라 취급고 큰 순 ${ROW_CAP}개만 담음. 답변 아래 엑셀 버튼으로 받을 수 있는 것도 이 ${ROW_CAP}개` } : {}),
     엑셀: '이 집계 결과는 답변 아래 [📥 엑셀로 받기] 버튼으로 사용자가 바로 받을 수 있다. 엑셀을 원하면 표를 길게 다시 쓰지 말고 핵심만 요약하고 버튼 안내.',
     참고: '취급고=실청구액(VAT별도), 매출=취급고−대행료, 마진=매출이익(대시보드 KPI 용어 "매출이익"으로 부를 것), 마진율=이익율. 금액 원. ' +
@@ -587,6 +619,121 @@ function _aiTableXlsx(i) {
   const d = new Date(), ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
   _xlsxDownload(tb.rows, `AI질의_${String(tb.title || '표').replace(/[\\/:*?"<>|×]/g, '_')}_${ymd}.xlsx`);
 }
+// ── 월별 집계 그래프(2026-12-08, 사용자 요청) ──
+// 한 번에 지표 하나(축 하나 — 금액과 비율을 한 그림에 겹치지 않음): 금액·건수는 막대, 이익율은 선.
+// 금액 지표엔 월평균(집행월 기준)을 점선으로. 값 글자는 가장 큰 달·마지막 달만, 나머지는 마우스를 올리면.
+// 진행 중인 이번 달은 옅게. 표·엑셀이 같은 답변에 있으니 표 보기는 그쪽으로.
+const _aiChartStore = [];
+const _AI_CHART_METRICS = [
+  { k: 'turnover', label: '취급고', avg: '취급고' }, { k: 'netSales', label: '매출', avg: '매출' },
+  { k: 'margin', label: '매출이익', avg: '매출이익' }, { k: 'marginRate', label: '이익율', pct: true }, { k: 'count', label: '건수', avg: '건수', unit: '건' },
+];
+function _aiChartToggle(btn, i) {
+  const host = btn.closest('.aic-a');
+  let box = host.querySelector(`.aic-chart[data-ci="${i}"]`);
+  if (box) { box.remove(); btn.textContent = '📈 그래프로 보기'; return; }
+  box = document.createElement('div');
+  box.className = 'aic-chart'; box.dataset.ci = i;
+  host.appendChild(box);
+  btn.textContent = '📈 그래프 닫기';
+  _aiChartDraw(box, i, 'turnover');
+  _aiScroll();
+}
+function _aiChartCompact(v) {
+  const a = Math.abs(v), s = v < 0 ? '-' : '';
+  if (a >= 1e8) return s + (a / 1e8).toFixed(a >= 1e9 ? 0 : 1).replace(/\.0$/, '') + '억';
+  if (a >= 1e4) return s + Math.round(a / 1e4).toLocaleString() + '만';
+  return s + Math.round(a).toLocaleString();
+}
+function _aiChartDraw(box, i, metric) {
+  const st = _aiChartStore[i]; if (!st) return;
+  const m = _AI_CHART_METRICS.find(x => x.k === metric) || _AI_CHART_METRICS[0];
+  const nowYm = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 7);
+  // 집행이 없던 달도 축에 둔다(빈칸) — 건너뛰면 시간 간격이 숨겨져 추이가 왜곡됨
+  const byYm = new Map(st.rows.map(r => [String(r.group), r]));
+  const yms = [...byYm.keys()].filter(k => /^\d{4}-\d{2}$/.test(k)).sort();
+  const fullYms = [];
+  if (yms.length) { let d = new Date(+yms[0].slice(0, 4), +yms[0].slice(5, 7) - 1, 1); const end = yms[yms.length - 1];
+    for (let guard = 0; guard < 120; guard++) { const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; fullYms.push(k); if (k >= end) break; d = new Date(d.getFullYear(), d.getMonth() + 1, 1); } }
+  const pts = fullYms.map(ym => { const r = byYm.get(ym); return { ym, v: r ? (+r[m.k] || 0) : 0, empty: !r, live: ym >= nowYm }; });
+  const multiYear = new Set(pts.map(p => p.ym.slice(0, 4))).size > 1;
+  const xl = ym => multiYear ? `${ym.slice(2, 4)}.${+ym.slice(5, 7)}` : `${+ym.slice(5, 7)}월`;
+  const fmt = v => m.pct ? `${(+v).toFixed(1)}%` : m.unit ? `${Math.round(v).toLocaleString()}${m.unit}` : `${Math.round(v).toLocaleString()}원`;
+  const fmtAxis = v => m.pct ? `${Math.round(v)}%` : m.unit ? Math.round(v).toLocaleString() : _aiChartCompact(v);
+  const avgV = (!m.pct && st.avg && st.avg[m.avg] != null) ? st.avg[m.avg] : null;
+  const W = 520, H = 210, L = 46, R = 12, T = 22, B = 26, pw = W - L - R, ph = H - T - B;
+  const vals = pts.filter(p => !p.empty).map(p => p.v);
+  let lo = Math.min(0, ...vals), hi = Math.max(0, ...vals, avgV || 0);
+  if (hi === lo) hi = lo + 1;
+  // 깔끔한 눈금(1·2·2.5·5 × 10ⁿ) — 149만·299만 같은 어색한 값 대신 100만·200만
+  const raw = (hi - lo) / 4, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const tick = [1, 2, 2.5, 5, 10].map(f => f * mag).find(s => s >= raw) || 10 * mag;
+  hi = Math.ceil(hi / tick) * tick; lo = Math.floor(lo / tick) * tick;
+  if (hi - (Math.max(0, ...vals, avgV || 0)) < tick * 0.15) hi += tick; // 맨 위 값 글자 자리
+  const y = v => T + (hi - v) / (hi - lo) * ph;
+  const step = pw / pts.length, cx = k => L + step * (k + 0.5);
+  let g = '';
+  for (let v = lo; v <= hi + tick / 2; v += tick) {
+    const yy = y(v);
+    g += `<line x1="${L}" x2="${W - R}" y1="${yy}" y2="${yy}" stroke="#eef0f4"/><text x="${L - 6}" y="${yy + 3.5}" text-anchor="end" font-size="10" fill="#8a91a0">${fmtAxis(v)}</text>`;
+  }
+  g += `<line x1="${L}" x2="${W - R}" y1="${y(0)}" y2="${y(0)}" stroke="#c9ced8"/>`;
+  const every = pts.length > 14 ? 2 : 1;
+  pts.forEach((p, k) => { if (k % every === 0 || k === pts.length - 1) g += `<text x="${cx(k)}" y="${H - 8}" text-anchor="middle" font-size="10" fill="#8a91a0">${xl(p.ym)}</text>`; });
+  // 값 글자: 가장 큰 달 + 마지막 달만
+  const realK = pts.map((p, k) => p.empty ? -1 : k).filter(k => k >= 0);
+  let maxK = realK[0]; realK.forEach(k => { if (pts[k].v > pts[maxK].v) maxK = k; });
+  const labelK = new Set([maxK, realK[realK.length - 1]]);
+  const color = 'var(--accent,#3b5bdb)';
+  if (m.pct) {
+    // 집행 없던 달에서 선을 끊는다(0%로 이어 그리면 거짓 하락)
+    let d = '', pen = false;
+    pts.forEach((p, k) => { if (p.empty) { pen = false; return; } d += `${pen ? 'L' : 'M'}${cx(k)},${y(p.v)} `; pen = true; });
+    g += `<path d="${d}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round"/>`;
+    pts.forEach((p, k) => {
+      if (p.empty) return;
+      g += `<circle cx="${cx(k)}" cy="${y(p.v)}" r="4" fill="${color}" stroke="#fff" stroke-width="2" ${p.live ? 'opacity=".45"' : ''}/>`;
+      if (labelK.has(k)) g += `<text x="${cx(k)}" y="${y(p.v) - 9}" text-anchor="middle" font-size="10.5" font-weight="700" fill="#343a46">${fmt(p.v)}</text>`;
+    });
+  } else {
+    const bw = Math.min(26, step * 0.62), r = 4;
+    pts.forEach((p, k) => {
+      const x0 = cx(k) - bw / 2, y0 = y(0), y1 = y(p.v), hgt = Math.abs(y0 - y1);
+      if (hgt < 0.5) return;
+      const up = p.v >= 0, rr = Math.min(r, hgt, bw / 2);
+      // 바닥(0선)에 붙은 쪽은 각지게, 끝쪽만 둥글게
+      const dPath = up
+        ? `M${x0},${y0} V${y1 + rr} Q${x0},${y1} ${x0 + rr},${y1} H${x0 + bw - rr} Q${x0 + bw},${y1} ${x0 + bw},${y1 + rr} V${y0} Z`
+        : `M${x0},${y0} V${y1 - rr} Q${x0},${y1} ${x0 + rr},${y1} H${x0 + bw - rr} Q${x0 + bw},${y1} ${x0 + bw},${y1 - rr} V${y0} Z`;
+      g += `<path d="${dPath}" fill="${color}" ${p.live ? 'opacity=".4"' : ''}/>`;
+      if (labelK.has(k)) g += `<text x="${cx(k)}" y="${up ? y1 - 5 : y1 + 12}" text-anchor="middle" font-size="10.5" font-weight="700" fill="#343a46">${fmtAxis(p.v)}</text>`;
+    });
+    if (avgV != null) {
+      const ya = y(avgV);
+      g += `<line x1="${L}" x2="${W - R}" y1="${ya}" y2="${ya}" stroke="#343a46" stroke-width="1" stroke-dasharray="4 3" opacity=".55"/>`
+        + `<text x="${W - R}" y="${ya - 4}" text-anchor="end" font-size="10" fill="#343a46">월평균 ${fmtAxis(avgV)}</text>`;
+    }
+  }
+  // 마우스 올림 영역(막대보다 넓게, 칸 전체)
+  pts.forEach((p, k) => { g += `<rect class="aic-hit" data-k="${k}" x="${L + step * k}" y="${T}" width="${step}" height="${ph}" fill="transparent"/>`; });
+  const chips = _AI_CHART_METRICS.map(x => `<button type="button" class="aic-chip${x.k === m.k ? ' on' : ''}" onclick="_aiChartDraw(this.closest('.aic-chart'),${i},'${x.k}')">${x.label}</button>`).join('');
+  const avgNote = (st.avg && !m.pct) ? `<div class="aic-chart-note">점선 = 월평균(집행이 있었던 ${st.avg.기준월수}개월 기준${st.avg.제외 ? ' · 진행 중인 달 제외' : ''})${pts.some(p => p.live) ? ' · 옅은 막대 = 진행 중인 달' : ''}</div>` : (pts.some(p => p.live) ? `<div class="aic-chart-note">옅은 표시 = 진행 중인 달</div>` : '');
+  box.innerHTML = `<div class="aic-chart-head"><b>월별 ${m.label}</b><span class="aic-chips">${chips}</span></div>
+    <div class="aic-chart-plot"><svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="월별 ${m.label} 그래프">${g}</svg><div class="aic-tip" style="display:none;"></div></div>${avgNote}`;
+  const plot = box.querySelector('.aic-chart-plot'), tip = box.querySelector('.aic-tip'), svg = plot.querySelector('svg');
+  svg.querySelectorAll('.aic-hit').forEach(h => {
+    h.addEventListener('mousemove', e => {
+      const p = pts[+h.dataset.k];
+      tip.innerHTML = `<b>${p.ym.slice(0, 4)}년 ${+p.ym.slice(5, 7)}월${p.live ? ' (진행 중)' : ''}</b><br>${p.empty ? '집행 없음' : `${m.label} ${fmt(p.v)}`}`;
+      tip.style.display = '';
+      const rc = plot.getBoundingClientRect();
+      let x = e.clientX - rc.left + 12; if (x + 150 > rc.width) x = e.clientX - rc.left - 150;
+      tip.style.left = x + 'px'; tip.style.top = Math.max(0, e.clientY - rc.top - 34) + 'px';
+      h.setAttribute('fill', 'rgba(59,91,219,.06)');
+    });
+    h.addEventListener('mouseleave', () => { tip.style.display = 'none'; h.setAttribute('fill', 'transparent'); });
+  });
+}
 // 답변 속 마크다운 표(| a | b |)를 진짜 표로 그리고 엑셀 버튼을 단다(2026-12-03, 예전엔 글자 그대로 보였음)
 function _aiMdTables(text) {
   const lines = String(text).split('\n'), out = [];
@@ -673,6 +820,16 @@ function _aiInjectStyle() {
 .aic-tbl th{background:var(--surface2);font-weight:600;}
 .aic-xlsx{font-size:11.5px;font-weight:600;color:#1f7a4d;background:#eaf7ef;border:1px solid #b7e1c7;border-radius:6px;padding:4px 9px;cursor:pointer;margin:2px 0;}
 .aic-xlsx:hover{background:#d9f0e2;}
+.aic-chartbtn{font-size:11.5px;font-weight:600;color:var(--accent,#3b5bdb);background:var(--accent-light,#eef1fd);border:1px solid var(--accent-mid,#b4c3f3);border-radius:6px;padding:4px 9px;cursor:pointer;margin:2px 0;}
+.aic-chartbtn:hover{filter:brightness(.97);}
+.aic-chart{margin-top:10px;border:1px solid var(--border,#e3e6ec);border-radius:8px;padding:10px 10px 8px;background:var(--surface,#fff);}
+.aic-chart-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;font-size:12.5px;color:var(--text,#1f2430);}
+.aic-chips{margin-left:auto;display:flex;gap:4px;flex-wrap:wrap;}
+.aic-chip{font-size:11px;border:1px solid var(--border,#e3e6ec);background:var(--surface,#fff);color:var(--text2,#4a5161);border-radius:12px;padding:2px 8px;cursor:pointer;}
+.aic-chip.on{background:var(--accent,#3b5bdb);border-color:var(--accent,#3b5bdb);color:#fff;font-weight:700;}
+.aic-chart-plot{position:relative;}
+.aic-tip{position:absolute;pointer-events:none;background:#1f2430;color:#fff;font-size:11.5px;line-height:1.45;padding:5px 8px;border-radius:6px;white-space:nowrap;z-index:2;box-shadow:0 2px 8px rgba(0,0,0,.18);}
+.aic-chart-note{font-size:10.5px;color:var(--text3,#8a91a0);margin-top:2px;}
 .aic-link{color:var(--accent);text-decoration:none;border-bottom:1px dashed var(--accent);cursor:pointer;font-weight:500;}
 .aic-link:hover{text-decoration:none;border-bottom-style:solid;}
 .aic-sugg{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px;}
@@ -859,7 +1016,11 @@ function _aiAddBot(text, tables) {
   // 집계 원본(도구 결과) 엑셀 버튼 — AI가 표를 줄여 써도 원본 전체를 받을 수 있게
   const btns = (tables || []).map(tb => {
     const i = _aiTableStore.push({ title: tb.title, rows: _aiAggRowsForXlsx(tb) }) - 1;
-    return `<button type="button" class="aic-xlsx" onclick="_aiTableXlsx(${i})">📥 엑셀로 받기 (${_aiEsc(tb.title)} ${tb.rows.length}줄)</button>`;
+    // 월로만 나눈 집계는 그래프 버튼도(2026-12-08, 사용자 요청)
+    const isMonthly = tb.dims && tb.dims.length === 1 && tb.dims[0] === '월' && tb.rows.length >= 2;
+    const ci = isMonthly ? _aiChartStore.push({ rows: tb.rows.slice().sort((x, y) => String(x.group).localeCompare(String(y.group))), avg: tb.monthAvg }) - 1 : -1;
+    return `<button type="button" class="aic-xlsx" onclick="_aiTableXlsx(${i})">📥 엑셀로 받기 (${_aiEsc(tb.title)} ${tb.rows.length}줄)</button>`
+      + (ci >= 0 ? `<button type="button" class="aic-chartbtn" onclick="_aiChartToggle(this,${ci})">📈 그래프로 보기</button>` : '');
   }).join('');
   d.innerHTML = `<div class="aic-a">${_aiFmt(text)}${btns ? `<div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:6px;">${btns}</div>` : ''}</div>`;
   t.appendChild(d); _aiScroll();
