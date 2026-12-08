@@ -1432,7 +1432,8 @@ function _usageQwDetailHtml(r) {
     return `<tr><td style="white-space:nowrap;color:var(--text2);font-family:'JetBrains Mono',Consolas,monospace;font-size:12px;">${fmtAt(e.at)}</td>
       <td style="white-space:nowrap;font-weight:700;color:${color[e.event] || 'var(--text)'};">${label[e.event] || _escHtml(e.event)}</td><td style="min-width:0;">${d}</td></tr>`;
   }).join('');
-  return head + `<div class="table-wrap"><table class="data-table" style="font-size:12.5px;"><thead><tr><th>시각</th><th>행동</th><th>세부</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>`;
+  // 틀 고정 + 안에서만 스크롤(2026-12-08, 사용자 요청 — 위 'AI가 쓴 것 → 사람이 고친 것' 카드와 같게). 표 머리는 위에 붙어 있음
+  return head + `<div class="table-wrap" style="max-height:460px;overflow:auto;"><table class="data-table" style="font-size:12.5px;"><thead style="position:sticky;top:0;z-index:2;background:var(--surface2);"><tr><th>시각</th><th>행동</th><th>세부</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>`;
 }
 
 async function renderUsageErrorStats() {
