@@ -835,6 +835,13 @@ function _aiInjectStyle() {
 .aic-sugg{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px;}
 .aic-sug{font-size:11.5px;color:var(--text2);background:var(--surface2);border:1px solid var(--border);border-radius:14px;padding:5px 10px;cursor:pointer;}
 .aic-sug:hover{border-color:var(--accent);color:var(--accent);}
+.aic-qs-label{margin-top:12px;font-size:11px;font-weight:700;color:var(--text3);letter-spacing:.04em;}
+.aic-qs{display:flex;flex-direction:column;gap:6px;margin-top:6px;}
+.aic-q{display:grid;grid-template-columns:22px 1fr auto;align-items:center;gap:8px;width:100%;text-align:left;font:inherit;font-size:12.5px;color:var(--text);background:var(--surface);border:1px solid var(--border);border-radius:9px;padding:8px 10px;cursor:pointer;}
+.aic-q:hover,.aic-q:focus-visible{border-color:var(--accent);background:var(--accent-light);outline:none;}
+.aic-q:hover .aic-qa,.aic-q:focus-visible .aic-qa{color:var(--accent);}
+.aic-qi{font-size:14px;text-align:center;}.aic-qt{min-width:0;}.aic-qa{color:var(--text3);font-size:13px;}
+.aic-more{margin-top:10px;}.aic-more summary{cursor:pointer;color:var(--accent);font-size:12px;font-weight:600;}
 .aic-typing{display:flex;gap:4px;align-items:center;padding:3px 1px;}
 .aic-typing i{width:6px;height:6px;border-radius:50%;background:var(--text3);animation:aicbl 1s infinite;}
 .aic-typing i:nth-child(2){animation-delay:.2s}.aic-typing i:nth-child(3){animation-delay:.4s}
@@ -970,25 +977,28 @@ function _aiSeed() {
   const t = document.getElementById('aic-thread');
   const d = document.createElement('div');
   d.className = 'aic-msg a';
-  // 새 기능 안내(2026-12-03~12-31) — 맨 위
-  const _newNote = new Date() < new Date('2026-12-31T23:59:59') ? `<div class="aic-new"><b>🆕 그래프·월 평균·"내 캠페인"</b><br>월별로 물으면 답변 아래 <b>[📈 그래프로 보기]</b>가 생기고, 월 평균도 계산해 드려요. "내 캠페인", "우리 팀"이라고 하면 묻는 분 기준으로 찾아요. 집계 결과는 <b>[📥 엑셀로 받기]</b>로 받을 수 있어요.<br><span class="mut">아래 예시를 눌러 바로 물어보세요</span></div>` : '';
-  d.innerHTML = `<div class="aic-a">${_newNote}안녕하세요 👋 저는 <b>캠페인·정산 데이터와 프로젝트일지를 조회·집계</b>해 답하는 도우미예요. 이런 걸 물어볼 수 있어요:
-    <div style="margin-top:9px;display:flex;flex-direction:column;gap:8px;">
-      <div><b>📊 숫자 집계</b> — 취급고·대행료·매출·마진·발송량 등을 본부/팀/월/광고주/매체/상품별로<br><span class="mut">예: "10월 1본부 CPA 취급고", "르노 월별 마진 추이", "매체별 매출"</span></div>
-      <div><b>📋 캠페인 목록</b> — 조건에 맞는 캠페인 명단<br><span class="mut">예: "성과 안 넣은 캠페인", "온리원 10월 캠페인", "ㅇㅇㅇ 담당 캠페인"</span></div>
-      <div><b>🔍 캠페인 상세</b> — 개별 캠페인의 성과지표·발송문구·문구 속 링크<br><span class="mut">예: "이 캠페인 랜딩 링크 알려줘", "이 캠페인 성과 어때?"</span></div>
-      <div><b>📝 일지 요약</b> — 프로젝트일지를 날짜·본부·작성자별로 묶어 보고형식으로<br><span class="mut">예: "오늘 작성된 일지 정리해줘", "이번 주 2본부 일지 요약"</span></div>
-      <div><b>🎯 타겟 캠페인 찾기</b> — 타겟조건 문구로 과거 캠페인·매체 찾기(추정)<br><span class="mut">예: "자녀연생 타겟으로 집행한 매체", "15년생 타겟 캠페인" — 매체 '지원'이 아닌 과거 집행 기록 기반 추정</span></div>
-      <div><b>💡 성과 원인 추정</b> — 동종 평균과 비교한 가설<br><span class="mut">단, 사실이 아닌 데이터 기반 추정이에요(소재·시장 등 DB 밖 원인은 모름)</span></div>
-    </div>
-    <div class="mut" style="margin-top:9px;padding-top:8px;border-top:1px solid var(--border);font-size:11px;line-height:1.5;">
-      ℹ️ 월 기준은 집행월(CPA만 정산월)이에요· "잘 나가는 광고주"처럼 모호하면 기준을 되물어요<br>
+  // 첫 화면(2026-12-08, 사용자 확정 — 미리보기 비교 후): 짧은 안내 + 예시 질문 3개(세로) + 할 수 있는 일은 접어 둠.
+  // 예전엔 설명 6묶음이 창을 채워 예시 버튼이 스크롤 아래에 있었다.
+  const _newNote = new Date() < new Date('2026-12-31T23:59:59') ? `<div class="aic-new">🆕 "내 캠페인"이라고만 해도 알아들어요. 월별로 물으면 그래프도 그려 드려요.</div>` : '';
+  d.innerHTML = `<div class="aic-a">${_newNote}안녕하세요 👋 캠페인·정산·일지 데이터를 물어보세요.
+    <div class="aic-qs-label">이렇게 물어보세요</div>
+    <div class="aic-qs">${_aiSuggestChips()}</div>
+    <details class="aic-more">
+      <summary>무엇을 물어볼 수 있나요?</summary>
+      <div style="margin-top:8px;display:flex;flex-direction:column;gap:8px;">
+        <div><b>📊 숫자 집계</b> — 취급고·대행료·매출·매출이익·발송량을 본부/팀/월/광고주/매체/상품별로<br><span class="mut">예: "10월 1본부 CPA 취급고", "르노 월별 매출이익 추이", "매체별 매출"</span></div>
+        <div><b>📋 캠페인 목록</b> — 조건에 맞는 캠페인 명단<br><span class="mut">예: "내가 성과 안 넣은 캠페인", "온리원 10월 캠페인", "ㅇㅇㅇ 담당 캠페인"</span></div>
+        <div><b>🔍 캠페인 상세</b> — 개별 캠페인의 성과지표·발송문구·문구 속 링크<br><span class="mut">예: "이 캠페인 랜딩 링크 알려줘", "이 캠페인 성과 어때?"</span></div>
+        <div><b>📝 일지 요약</b> — 프로젝트일지를 날짜·본부·작성자별로 묶어 보고형식으로<br><span class="mut">예: "오늘 우리 팀 일지 정리해줘", "이번 주 2본부 일지 요약"</span></div>
+        <div><b>🎯 타겟 캠페인 찾기</b> — 타겟조건 문구로 과거 캠페인·매체 찾기(추정)<br><span class="mut">예: "자녀연생 타겟으로 집행한 매체", "15년생 타겟 캠페인" — 매체 '지원'이 아닌 과거 집행 기록 기반 추정</span></div>
+        <div><b>💡 성과 원인 추정</b> — 동종 평균과 비교한 가설<br><span class="mut">단, 사실이 아닌 데이터 기반 추정이에요(소재·시장 등 DB 밖 원인은 모름)</span></div>
       </div>
-      <div class="aic-sugg" style="margin-top:10px;">${_aiSuggestChips()}</div>
-    <div>  💡 관리자에게 요청·건의가 있으면 메시지에 <b>@관리자</b>를 붙여 보내세요 </div>
-      </div>`;
+    </details>
+    <div class="mut" style="margin-top:9px;padding-top:8px;border-top:1px solid var(--border);font-size:11px;line-height:1.5;">ℹ️ 월 기준은 집행월(CPA만 정산월)이에요 · "잘 나가는 광고주"처럼 모호하면 기준을 되물어요</div>
+    <div style="margin-top:6px;">💡 관리자에게 요청·건의가 있으면 메시지에 <b>@관리자</b>를 붙여 보내세요</div>
+  </div>`;
   t.appendChild(d);
-  d.querySelectorAll('.aic-sug').forEach(el => el.onclick = () => { document.getElementById('aic-in').value = el.dataset.q; _aiSubmit(); });
+  d.querySelectorAll('.aic-q').forEach(el => el.onclick = () => { document.getElementById('aic-in').value = el.dataset.q; _aiSubmit(); });
 }
 
 // 처음 화면 예시 질문 버튼(2026-12-08, 사용자 결정) — 질의 로그에서 실제로 잘 답한 질문을 본떠, 누르면 바로 물어봄.
@@ -996,20 +1006,17 @@ function _aiSeed() {
 function _aiSuggestChips() {
   const now = new Date(), m = now.getMonth() + 1, pm = m === 1 ? 12 : m - 1, y = now.getFullYear();
   const admin = typeof currentUser !== 'undefined' && currentUser?.isAdmin;
+  // 3개만(사용자 확정) — 나머지 예시(성과 미입력·일지 정리)는 '무엇을 물어볼 수 있나요?' 안에
   const list = admin ? [
-    [`${m}월 본부별 취급고·매출이익`, `${m}월 본부별 취급고랑 매출이익 알려줘`],
-    [`${y}년 월별 매출과 월 평균 📈`, `${y}년 월별 매출이랑 월 평균 보여줘`],
-    [`${pm}월 계산서 안 뗀 캠페인`, `${pm}월 캠페인 중에 광고주 계산서 안 뗀 거 보여줘`],
-    ['성과 안 넣은 캠페인', '성과 아직 안 넣은 캠페인 보여줘'],
-    ['오늘 작성된 일지 정리', '오늘 작성된 일지 정리해줘'],
+    ['📊', `${m}월 본부별 취급고·매출이익`, `${m}월 본부별 취급고랑 매출이익 알려줘`],
+    ['🧾', `${pm}월 계산서 안 뗀 캠페인`, `${pm}월 캠페인 중에 광고주 계산서 안 뗀 거 보여줘`],
+    ['📈', `${y}년 월별 매출과 월 평균`, `${y}년 월별 매출이랑 월 평균 보여줘`],
   ] : [
-    [`${m}월 내 캠페인 성과 요약`, `${m}월 내 캠페인 성과 요약해줘`],
-    [`${pm}월 내 캠페인 중 계산서 안 뗀 것`, `${pm}월 내 캠페인 중에 광고주 계산서 안 뗀 거 보여줘`],
-    [`올해 내 월별 매출과 월 평균 📈`, `올해 내 캠페인 월별 매출이랑 월 평균 보여줘`],
-    ['내가 성과 안 넣은 캠페인', '내 캠페인 중에 성과 아직 안 넣은 거 보여줘'],
-    ['오늘 우리 팀 일지 정리', '오늘 우리 팀 일지 정리해줘'],
+    ['📊', `${m}월 내 캠페인 성과 요약`, `${m}월 내 캠페인 성과 요약해줘`],
+    ['🧾', `${pm}월 내 캠페인 중 계산서 안 뗀 것`, `${pm}월 내 캠페인 중에 광고주 계산서 안 뗀 거 보여줘`],
+    ['📈', '올해 내 월별 매출과 월 평균', '올해 내 캠페인 월별 매출이랑 월 평균 보여줘'],
   ];
-  return list.map(([label, q]) => `<span class="aic-sug" data-q="${_aiEsc(q)}">${_aiEsc(label)}</span>`).join('');
+  return list.map(([ic, label, q]) => `<button type="button" class="aic-q" data-q="${_aiEsc(q)}"><span class="aic-qi">${ic}</span><span class="aic-qt">${_aiEsc(label)}</span><span class="aic-qa">→</span></button>`).join('');
 }
 function _aiAddUser(text) {
   const t = document.getElementById('aic-thread');
