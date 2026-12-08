@@ -1307,8 +1307,8 @@ function _renderUsageQwBody() {
     </div>
     <div class="table-card">
       <div class="table-header"><span class="card-title" style="font-size:15px;font-weight:600;">사람별 요약</span><span style="font-size:11px;color:var(--text3);margin-left:8px;">한 번도 안 연 사람도 0으로 보여요 · 줄을 누르면 아래에 기록이 열려요</span></div>
-      <div class="table-wrap"><table class="data-table" style="font-size:12.5px;">
-        <thead><tr>${th('name', '이름')}${th('dept', '소속')}${th('open', '열기', 1)}${th('req', '정리 요청', 1)}${th('fail', '실패', 1)}${th('save', '저장', 1)}${th('rate', '저장률', 1)}${th('chg', '대상 바꿈', 1)}${th('split', '블록 분리', 1)}${th('contReq', '이어쓰기 AI', 1)}${th('editAvg', '평균 고친 칸', 1)}${th('cost', '비용', 1)}${th('last', '마지막 사용')}<th>상태</th></tr></thead>
+      <div class="table-wrap" style="max-height:420px;overflow:auto;"><table class="data-table" style="font-size:12.5px;">
+        <thead style="position:sticky;top:0;z-index:2;background:var(--surface2);"><tr>${th('name', '이름')}${th('dept', '소속')}${th('open', '열기', 1)}${th('req', '정리 요청', 1)}${th('fail', '실패', 1)}${th('save', '저장', 1)}${th('rate', '저장률', 1)}${th('chg', '대상 바꿈', 1)}${th('split', '블록 분리', 1)}${th('contReq', '이어쓰기 AI', 1)}${th('editAvg', '평균 고친 칸', 1)}${th('cost', '비용', 1)}${th('last', '마지막 사용')}<th>상태</th></tr></thead>
         <tbody>${tr}</tbody>
       </table></div>
     </div>
