@@ -10162,7 +10162,7 @@ function _plMtgFormHtml() {
       <div class="combo-list" id="pl-m-user-list" style="display:none;"></div></div>
 
     <label class="pl-m-k" for="pl-m-raw">내용</label>
-    <div class="pl-m-wide"><textarea class="form-input pl-m-raw" id="pl-m-raw" placeholder="회의 내용 (네이버웍스에 쓴 회의록을 그대로 붙여 넣어도 돼요)" oninput="_plMtgSet('raw',this.value)">${esc(d.raw || '')}</textarea></div>
+    <div class="pl-m-wide"><textarea class="form-input pl-m-raw" id="pl-m-raw" placeholder="회의 내용" oninput="_plMtgSet('raw',this.value)">${esc(d.raw || '')}</textarea></div>
 
     <label class="pl-m-k" for="pl-m-act">액션 아이템</label>
     <div class="pl-m-wide"><textarea class="form-input pl-m-act" id="pl-m-act" placeholder="한 줄에 하나씩 (줄마다 할 일 1건으로 저장)&#10;예) 단순 CPA 제휴 외 DB 활용 수익화 방안 검토" oninput="_plMtgSet('actions',this.value)">${esc(d.actions || '')}</textarea></div>
