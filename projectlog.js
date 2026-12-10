@@ -9886,18 +9886,19 @@ if (window._fbWhenDataStart) window._fbWhenDataStart(() => setTimeout(() => { _p
 // 회의록 (2026-12-10, 사용자 확정 — 미리보기 https://claude.ai/artifact/6oSZi25RaEuEqHVeVVLYeu)
 // ══════════════════════════════════════════════════════════
 // · 프로젝트일지의 한 종류(kind:'meeting', logType:'회의'). 새 메뉴 없이 '회의록' 탭 + 작성 창(일지 작성 창에서 '회의록'으로 전환).
-// · 1단계(지금): 원문 붙여넣기 + 사람이 칸을 채움. 2단계에서 AI가 칸을 나눠 주고 그 처음 값은 meeting.aiOrig에 따로 저장(사용자 결정).
-// · 저장: 원문(meeting.raw, 손대지 않음) + 정리 칸(meeting.date·time·place·parties·external·summary·terms·todos·mentions).
-// · 전 직원 공개(일지와 같음, 사용자 결정). 작성·수정 권한도 일지와 같음(_plCanEditLog / 삭제는 _plCanDeleteLog).
+// · 작성 창은 게시판 글쓰기처럼 한 줄씩(12-10 사용자 요청으로 좌우 나눔 → 위아래):
+//   일시(글자로 쓰면 날짜·시간 자동 인식) / 장소 / 제목 / 상대 회사 / 우리 쪽·외부 참석자 / 내용(회의록 본문=원문) / 액션 아이템.
+//   2단계에서 AI가 내용을 읽어 칸을 채우고, 그 처음 값은 meeting.aiOrig에 따로 저장(사용자 결정).
+// · 저장: meeting.raw(내용, 손대지 않음)·whenText·date·time·place·parties·external·actions(액션 아이템 원글)·todos(줄마다 1건).
+//   예전 칸(summary·terms·mentions)은 지금 창엔 없지만 값이 있으면 수정 때 그대로 둔다.
+// · 전 직원 공개(일지와 같음, 사용자 결정). 작성·수정 권한도 일지와 같음(삭제는 _plCanDeleteLog).
 // · 상대 회사(parties): 등록된 광고주·브랜드·매체 중 첫 번째로 scope/seller/content/media를 채워 기존 광고주·매체 상세에 모이게 함.
 //   대시보드에 없는 회사는 이름만(registered:false) — 전부 미등록이면 scope:'meeting'. 같은 이름이 등록되면 '연결할까요?'는 3단계.
 //   두 번째 이후 매체는 refMediaNames(매체 상세에도 보임). 두 번째 이후 광고주는 parties에만 — 3단계에서 연결.
-// · 본문에 나온 다른 회사(mentions)는 연결하지 않음(엉뚱한 상세 화면에 뜨지 않게, 사용자 결정).
-// · 기존 화면(일지·광고주·매체 탭·챗봇)에서도 읽히도록 summary(제목)·detail(일시·참석·요약·조건·할 일 줄)을 같이 만든다.
+// · 기존 화면(일지·광고주·매체 탭·챗봇)에서도 읽히도록 summary(제목)·detail(일시·장소·참석·할 일 줄)을 같이 만든다.
 //   detail 중 회의록이 만든 줄(PL_MTG_GEN_LABELS)은 수정 때 다시 만들고, 'ㄴ 추가'로 붙인 줄은 그대로 둔다.
-// · progress는 비움(null) — 할 일을 '나의 미완료 일지'에 올리는 건 3단계.
+// · progress는 비움(null) — 액션 아이템을 '나의 미완료 일지'에 올리는 건 3단계.
 const PL_MTG_GEN_LABELS = new Set(['일시·장소', '참석', '요약', '조건', '할 일']);
-const PL_MTG_TERM_TAGS = ['우리 제안', '상대 제안', '합의', '안내만'];
 const PL_MTG_TMP_TTL = 7 * 864e5;
 let _plMtg = null;          // 작성·수정 중인 회의록
 let _plMtgPartyCache = [];  // 상대 회사 검색 결과
@@ -9906,25 +9907,21 @@ let _plMtgTmpT = null;
 
 function _plIsMeeting(log) { return !!log && log.kind === 'meeting'; }
 function _plMtgEmpty() {
-  return { id: null, date: _plTodayStr(), time: '', place: '', title: '', summary: '', raw: '',
-           parties: [], external: '', internal: [], terms: [], todos: [], mentions: '' };
+  return { id: null, whenText: '', place: '', title: '', raw: '', parties: [], external: '', internal: [], actions: '' };
 }
 function _plMtgFromLog(log) {
   const m = log.meeting || {};
+  const whenText = m.whenText || [m.date || log.logDate || '', m.time || ''].filter(Boolean).join(' ');
   return {
-    id: log.id, date: m.date || log.logDate || '', time: m.time || '', place: m.place || '',
-    title: log.summary || '', summary: m.summary || '', raw: m.raw || '',
+    id: log.id, whenText, place: m.place || '', title: log.summary || '', raw: m.raw || '',
     parties: (m.parties || []).map(p => ({ ...p })),
     external: (m.external || []).join(', '),
     internal: (log.collaborators || []).map(c => ({ id: c.id, name: c.name })),
-    terms: (m.terms || []).map(t => ({ ...t })),
-    todos: (m.todos || []).map(t => ({ ...t })),
-    mentions: (m.mentions || []).join(', '),
+    actions: m.actions != null ? m.actions : (m.todos || []).map(t => t.text).join('\n'),
   };
 }
 function _plMtgHasContent(d) {
-  return !!d && !!((d.raw || '').trim() || (d.title || '').trim() || (d.summary || '').trim() || d.parties.length
-    || d.terms.some(t => (t.item || t.value || '').trim()) || d.todos.some(t => (t.text || '').trim()));
+  return !!d && !!((d.raw || '').trim() || (d.title || '').trim() || (d.actions || '').trim() || (d.parties || []).length);
 }
 function _plMtgSplit(s) { return String(s || '').split(/[,\n]/).map(x => x.trim()).filter(Boolean); }
 function _plMtgPartyLabel(p) { return p.type === 'project' ? `${p.seller} / ${p.content}` : (p.name || p.seller || p.media || ''); }
@@ -9932,8 +9929,63 @@ function _plMtgPartyKindLabel(p) {
   if (!p.registered) return p.kind === 'advertiser' ? '광고주 후보' : p.kind === 'media' ? '매체 후보' : '미등록';
   return p.type === 'media' ? '매체' : p.type === 'project' ? '브랜드' : '광고주';
 }
+// 액션 아이템 글 → 줄마다 1건(앞의 '-', '•', '1.', 'ㄴ' 같은 표시는 뗌)
+function _plMtgActionLines(text) {
+  return String(text || '').split('\n').map(x => x.replace(/^\s*(?:[-•·*ㄴ>]+|\d+[.)]|\(\d+\))\s*/, '').trim()).filter(Boolean);
+}
 
-// ── 임시저장(새 회의록만, 이 브라우저) — 긴 원문을 붙여 넣고 잃어버리지 않게 ──
+// ── 일시 자동 인식: "26.12.08(화) 오전 10시", "2026-12-08 10:00", "12/8 14:30", "12월 8일 오후 3시 반", "오늘 3시" ──
+function _plMtgParseWhen(text) {
+  let s = String(text || '').trim();
+  if (!s) return { date: '', time: '' };
+  const today = new Date();
+  const pad = n => String(n).padStart(2, '0');
+  let y = null, mo = null, d = null, m;
+  const rel = s.match(/(그제|어제|오늘|내일|모레)/);
+  if ((m = s.match(/(\d{4}|\d{2})\s*년\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일?/))) { y = +m[1]; mo = +m[2]; d = +m[3]; }
+  else if ((m = s.match(/(\d{4}|\d{2})\s*([.\-/])\s*(\d{1,2})\s*\2\s*(\d{1,2})/))) { y = +m[1]; mo = +m[3]; d = +m[4]; }
+  else if ((m = s.match(/(\d{1,2})\s*월\s*(\d{1,2})\s*일?/))) { mo = +m[1]; d = +m[2]; }
+  else if ((m = s.match(/(?<![\d:])(\d{1,2})\s*[./]\s*(\d{1,2})(?![\d:])/))) { mo = +m[1]; d = +m[2]; }
+  else if (rel) {
+    const off = { 그제: -2, 어제: -1, 오늘: 0, 내일: 1, 모레: 2 }[rel[1]];
+    const t = new Date(today.getFullYear(), today.getMonth(), today.getDate() + off);
+    y = t.getFullYear(); mo = t.getMonth() + 1; d = t.getDate(); m = rel;
+  }
+  let date = '';
+  if (mo != null) {
+    if (y == null) y = today.getFullYear();
+    else if (y < 100) y += 2000;
+    const t = new Date(y, mo - 1, d);
+    if (mo >= 1 && mo <= 12 && d >= 1 && t.getMonth() === mo - 1) date = `${y}-${pad(mo)}-${pad(d)}`;
+  }
+  if (m) s = s.replace(m[0], ' ');
+  let time = '';
+  const tm = s.match(/(오전|오후|낮|저녁|밤|아침|am|pm)?\s*(\d{1,2})\s*(?::\s*(\d{2})|시\s*(?:(\d{1,2})\s*분|(반))?)/i);
+  if (tm) {
+    let h = +tm[2];
+    const mi = tm[3] != null ? +tm[3] : tm[4] != null ? +tm[4] : tm[5] ? 30 : 0;
+    const ap = (tm[1] || '').toLowerCase();
+    if (/오후|저녁|밤|pm/.test(ap) && h < 12) h += 12;
+    else if (/낮/.test(ap) && h < 6) h += 12;
+    else if (/오전|아침|am/.test(ap) && h === 12) h = 0;
+    else if (!ap && h >= 1 && h <= 7) h += 12; // 오전·오후 없이 1~7시 = 업무 회의라 오후로 봄(안내 줄에 바뀐 시간이 보여 고칠 수 있음)
+    if (h >= 0 && h <= 23 && mi >= 0 && mi <= 59) time = `${pad(h)}:${pad(mi)}`;
+  }
+  return { date, time };
+}
+function _plMtgWhenHint() {
+  const el = document.getElementById('pl-m-when-hint');
+  if (!el || !_plMtg) return;
+  const txt = (_plMtg.whenText || '').trim();
+  if (!txt) { el.className = 'pl-m-hint'; el.textContent = '예) 26.12.08(화) 오전 10시 · 12/8 14:30 · 오늘 3시'; return; }
+  const { date, time } = _plMtgParseWhen(txt);
+  if (!date) { el.className = 'pl-m-hint bad'; el.textContent = '날짜를 못 알아봤어요. 예) 12/8 14:30 처럼 써 주세요'; return; }
+  const wd = '일월화수목금토'[new Date(date + 'T00:00:00').getDay()];
+  el.className = 'pl-m-hint ok';
+  el.textContent = `→ ${date} (${wd})${time ? ' ' + time : ' · 시간 없음'}로 저장돼요`;
+}
+
+// ── 임시저장(새 회의록만, 이 브라우저) — 긴 내용을 붙여 넣고 잃어버리지 않게 ──
 function _plMtgTmpKey() { return 'pl_mtg_tmp_' + (currentUser?.id || 'anon'); }
 function _plMtgTmpSoon() { if (!_plMtg || _plMtg.id) return; clearTimeout(_plMtgTmpT); _plMtgTmpT = setTimeout(_plMtgTmpSaveNow, 800); }
 function _plMtgTmpSaveNow() {
@@ -9966,7 +10018,7 @@ function _plMtgTmpRestore() {
   const o = _plMtgTmpLoad();
   if (!o) return;
   _plMtg = Object.assign(_plMtgEmpty(), o.d, { id: null });
-  _plMtgRender(true);
+  _plMtgRender();
   const bar = document.getElementById('pl-m-tmpbar'); if (bar) bar.style.display = 'none';
 }
 function _plMtgTmpDiscard() {
@@ -9981,7 +10033,7 @@ function _plMtgBuildShell() {
   ov.className = 'modal-overlay';
   ov.id = 'pl-modal-meeting';
   ov.innerHTML = `
-    <div class="modal" style="width:1180px;max-width:96vw;">
+    <div class="modal" style="width:900px;max-width:96vw;">
       <div class="modal-head">
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
           <span class="modal-title" id="pl-m-title">✎ 회의록 작성</span>
@@ -9990,19 +10042,12 @@ function _plMtgBuildShell() {
         </div>
         <button class="modal-close" onclick="plCloseMeeting()">✕</button>
       </div>
-      <div class="modal-body" style="background:var(--bg);max-height:72vh;overflow-y:auto;">
+      <div class="modal-body" style="max-height:74vh;overflow-y:auto;">
         <div id="pl-m-tmpbar" style="display:none;"></div>
-        <div class="pl-m-grid">
-          <div class="pl-m-left">
-            <label class="pl-m-lbl" for="pl-m-raw">회의록 원문 <span class="form-hint" style="font-weight:400;">— 네이버웍스에 쓴 걸 그대로 붙여 넣으세요</span></label>
-            <textarea id="pl-m-raw" class="form-input pl-m-raw" placeholder=". 일시 / 장소 : …&#10;. 참여인원 : …&#10;&#10;1. …" oninput="if(_plMtg){_plMtg.raw=this.value;_plMtgTmpSoon();}"></textarea>
-            <div class="form-hint">원문은 고치지 않고 그대로 저장돼요. 오른쪽 칸은 원문을 보고 채워 주세요.</div>
-          </div>
-          <div class="pl-m-right" id="pl-m-form"></div>
-        </div>
+        <div id="pl-m-form"></div>
       </div>
       <div class="modal-foot">
-        <span class="form-hint">원문과 정리한 칸이 함께 저장돼요 · 전 직원 공개</span>
+        <span class="form-hint">전 직원이 볼 수 있어요 · 쓰는 내용은 이 브라우저에 자동 임시저장</span>
         <div style="margin-left:auto;display:flex;gap:8px;">
           <button class="btn btn-outline btn-sm" id="pl-m-del" style="display:none;color:var(--red);" onclick="plMtgDelete()">삭제</button>
           <button class="btn btn-primary btn-sm" id="pl-m-save" onclick="plMtgSave()">저장</button>
@@ -10027,10 +10072,10 @@ function plOpenMeeting(logId) {
   document.getElementById('pl-m-del').style.display = (log && _plCanDeleteLog(log)) ? '' : 'none';
   const who = document.getElementById('pl-m-who');
   if (who) who.textContent = log ? `${log.writer || ''} 작성 · ${log.id}` : `${currentUser?.name || ''} · ${currentUser?.bonbu || ''} ${currentUser?.dept || ''} (자동)`;
-  _plMtgRender(true);
+  _plMtgRender();
   openModal('pl-modal-meeting');
   _plMtgTmpBar();
-  if (!log) setTimeout(() => document.getElementById('pl-m-raw')?.focus(), 0);
+  if (!log) setTimeout(() => document.getElementById('pl-m-when')?.focus(), 0);
 }
 function plCloseMeeting() {
   if (_plMtg && !_plMtg.id && _plMtgHasContent(_plMtg)
@@ -10053,93 +10098,78 @@ function plWriteToMeeting() {
   plOpenMeeting();
 }
 
-function _plMtgRender(withRaw) {
+// 칸 전체를 다시 그리는 건 상대 회사·참석자 칩이 바뀔 때만 — 글자 칸은 입력 중 다시 그리지 않음(커서 유지)
+function _plMtgRender() {
   if (!_plMtg) return;
-  if (withRaw) { const raw = document.getElementById('pl-m-raw'); if (raw) raw.value = _plMtg.raw || ''; }
   const el = document.getElementById('pl-m-form');
   if (el) el.innerHTML = _plMtgFormHtml();
+  _plMtgWhenHint();
 }
-function _plMtgSet(field, val) { if (!_plMtg) return; _plMtg[field] = val; _plMtgTmpSoon(); }
-function _plMtgRowSet(list, i, field, val) { const r = _plMtg?.[list]?.[i]; if (!r) return; r[field] = val; _plMtgTmpSoon(); }
-function _plMtgAddRow(list) {
-  if (!_plMtg) return;
-  if (list === 'terms') _plMtg.terms.push({ item: '', value: '', tag: '우리 제안' });
-  else _plMtg.todos.push({ text: '', ownerId: currentUser?.id || '', ownerName: currentUser?.name || '', due: '', done: false });
-  _plMtgRender();
-  _plMtgTmpSoon();
-  setTimeout(() => { const ins = document.querySelectorAll(`#pl-m-form [data-mrow="${list}"] input[type=text]`); ins[ins.length - 1]?.focus(); }, 0);
+function _plMtgRenderChips() {
+  const p = document.getElementById('pl-m-parties'); if (p) p.innerHTML = _plMtgPartyChipsHtml();
+  const u = document.getElementById('pl-m-internal'); if (u) u.innerHTML = _plMtgUserChipsHtml();
 }
-function _plMtgDelRow(list, i) { _plMtg?.[list]?.splice(i, 1); _plMtgRender(); _plMtgTmpSoon(); }
-function _plMtgTodoOwner(i, uid) {
-  const r = _plMtg?.todos?.[i]; if (!r) return;
-  const u = USERS.find(x => x.id === uid);
-  r.ownerId = u ? u.id : ''; r.ownerName = u ? u.name : '';
-  _plMtgTmpSoon();
-}
+function _plMtgSet(field, val) { if (!_plMtg) return; _plMtg[field] = val; if (field === 'whenText') _plMtgWhenHint(); _plMtgTmpSoon(); }
 
-function _plMtgFormHtml() {
-  const d = _plMtg;
-  const esc = _escHtml;
-  const partyChips = d.parties.map((p, i) => `<span class="pl-m-chip${p.registered ? '' : ' unreg'}">${esc(_plMtgPartyLabel(p))} <span class="pl-m-chipk">${esc(_plMtgPartyKindLabel(p))}</span>${p.registered ? '' : `
+function _plMtgPartyChipsHtml() {
+  const d = _plMtg, esc = _escHtml;
+  const chips = d.parties.map((p, i) => `<span class="pl-m-chip${p.registered ? '' : ' unreg'}">${esc(_plMtgPartyLabel(p))} <span class="pl-m-chipk">${esc(_plMtgPartyKindLabel(p))}</span>${p.registered ? '' : `
       <select class="pl-m-kindsel" onchange="_plMtgPartyKind(${i},this.value)" title="어떤 회사인지"><option value="">구분</option><option value="media" ${p.kind === 'media' ? 'selected' : ''}>매체 후보</option><option value="advertiser" ${p.kind === 'advertiser' ? 'selected' : ''}>광고주 후보</option></select>`}
       <span class="pl-x" onclick="_plMtgPartyRemove(${i})" title="빼기">✕</span></span>`).join('');
-  const unregNote = d.parties.some(p => !p.registered)
-    ? `<div class="pl-m-warn">대시보드 매체·광고주 목록에 없는 회사는 이름만 저장해 둬요. 나중에 같은 이름이 등록되면 이 회의록을 연결할 수 있게 할 거예요.</div>` : '';
-  const meChip = `<span class="pl-m-chip me">${esc(_plMtg.id ? (PL_LOGS.find(l => l.id === _plMtg.id)?.writer || '') : (currentUser?.name || ''))} · 작성자</span>`;
-  const internalChips = d.internal.map((c, i) => `<span class="pl-m-chip me">${esc(c.name)} <span class="pl-x" onclick="_plMtgUserRemove(${i})" title="빼기">✕</span></span>`).join('');
-  const userOpts = sel => `<option value="">담당 없음</option>` + USERS.filter(u => u.name).slice().sort((a, b) => a.name.localeCompare(b.name, 'ko'))
-    .map(u => `<option value="${esc(u.id)}" ${u.id === sel ? 'selected' : ''}>${esc(u.name)}</option>`).join('');
-  const termRows = d.terms.map((t, i) => `<tr data-mrow="terms">
-      <td><input type="text" class="form-input pl-m-in" value="${esc(t.item || '')}" placeholder="예) 장기TM 제휴" oninput="_plMtgRowSet('terms',${i},'item',this.value)"></td>
-      <td><input type="text" class="form-input pl-m-in" value="${esc(t.value || '')}" placeholder="예) CPA 27,000원 (VAT 별도)" oninput="_plMtgRowSet('terms',${i},'value',this.value)"></td>
-      <td><select class="form-input pl-m-in" onchange="_plMtgRowSet('terms',${i},'tag',this.value)">${PL_MTG_TERM_TAGS.map(g => `<option ${t.tag === g ? 'selected' : ''}>${g}</option>`).join('')}</select></td>
-      <td class="td-c"><span class="pl-x" onclick="_plMtgDelRow('terms',${i})" title="지우기">✕</span></td></tr>`).join('');
-  const todoRows = d.todos.map((t, i) => `<tr data-mrow="todos">
-      <td><input type="text" class="form-input pl-m-in" value="${esc(t.text || '')}" placeholder="예) DB 활용 수익화 방안 검토" oninput="_plMtgRowSet('todos',${i},'text',this.value)"></td>
-      <td><select class="form-input pl-m-in" onchange="_plMtgTodoOwner(${i},this.value)">${userOpts(t.ownerId)}</select></td>
-      <td><input type="date" max="9999-12-31" class="form-input pl-m-in f-mono" value="${esc(t.due || '')}" onchange="_plMtgRowSet('todos',${i},'due',this.value)"></td>
-      <td class="td-c"><span class="pl-x" onclick="_plMtgDelRow('todos',${i})" title="지우기">✕</span></td></tr>`).join('');
+  const note = d.parties.some(p => !p.registered)
+    ? `<div class="pl-m-warn">대시보드에 없는 회사는 이름만 저장해 둬요. 나중에 같은 이름이 등록되면 이 회의록을 연결할 수 있게 할 거예요.</div>` : '';
+  return (chips ? `<div class="pl-m-chips">${chips}</div>` : '') + note;
+}
+function _plMtgUserChipsHtml() {
+  const esc = _escHtml;
+  const writer = _plMtg.id ? (PL_LOGS.find(l => l.id === _plMtg.id)?.writer || '') : (currentUser?.name || '');
+  return `<span class="pl-m-chip me">${esc(writer)} · 작성자</span>`
+    + _plMtg.internal.map((c, i) => `<span class="pl-m-chip me">${esc(c.name)} <span class="pl-x" onclick="_plMtgUserRemove(${i})" title="빼기">✕</span></span>`).join('');
+}
+function _plMtgFormHtml() {
+  const d = _plMtg, esc = _escHtml;
   return `
-    <div class="pl-m-row">
-      <div style="width:150px;"><label class="pl-m-lbl">회의 날짜 *</label><input type="date" max="9999-12-31" class="form-input f-mono" value="${esc(d.date || '')}" onchange="_plMtgSet('date',this.value)"></div>
-      <div style="width:110px;"><label class="pl-m-lbl">시간</label><input type="time" class="form-input f-mono" value="${esc(d.time || '')}" onchange="_plMtgSet('time',this.value)"></div>
-      <div style="flex:1;min-width:0;"><label class="pl-m-lbl">장소</label><input type="text" class="form-input" value="${esc(d.place || '')}" placeholder="예) 엑스비온 공유오피스 / 화상 / 전화" oninput="_plMtgSet('place',this.value)"></div>
-    </div>
-    <div><label class="pl-m-lbl">제목 * <span class="form-hint" style="font-weight:400;">— 일지 목록에 이 한 줄이 보여요</span></label>
-      <input type="text" class="form-input" maxlength="60" value="${esc(d.title || '')}" placeholder="예) 엑스비온 보험 제휴 미팅" oninput="_plMtgSet('title',this.value)"></div>
-    <div><label class="pl-m-lbl">상대 회사 *</label>
-      ${partyChips ? `<div class="pl-m-chips">${partyChips}</div>` : ''}
+  <div class="pl-m-form">
+    <label class="pl-m-k" for="pl-m-when">일시 *</label>
+    <div><input type="text" class="form-input" id="pl-m-when" value="${esc(d.whenText || '')}" placeholder="회의한 날짜와 시간" oninput="_plMtgSet('whenText',this.value)">
+      <div id="pl-m-when-hint" class="pl-m-hint"></div></div>
+
+    <label class="pl-m-k" for="pl-m-place">장소</label>
+    <div><input type="text" class="form-input" id="pl-m-place" value="${esc(d.place || '')}" placeholder="예) 엑스비온 공유오피스 / 화상 / 전화" oninput="_plMtgSet('place',this.value)"></div>
+
+    <label class="pl-m-k" for="pl-m-ttl">제목 *</label>
+    <div><input type="text" class="form-input" id="pl-m-ttl" maxlength="60" value="${esc(d.title || '')}" placeholder="예) 엑스비온 보험 제휴 미팅" oninput="_plMtgSet('title',this.value)">
+      <div class="pl-m-hint">일지 목록에 이 한 줄이 보여요(60자까지)</div></div>
+
+    <label class="pl-m-k" for="pl-m-party">상대 회사 *</label>
+    <div><div id="pl-m-parties">${_plMtgPartyChipsHtml()}</div>
       <div style="position:relative;">
-        <input type="text" class="form-input" id="pl-m-party" autocomplete="off" placeholder="광고주·브랜드·매체 이름 검색 — 목록에 없으면 이름을 다 쓰고 '대시보드에 없는 회사'"
+        <input type="text" class="form-input" id="pl-m-party" autocomplete="off" placeholder="광고주·브랜드·매체 이름 검색 — 목록에 없으면 이름을 다 쓰고 '대시보드에 없는 회사로 넣기'"
           oninput="_plMtgPartySearch(this)" onfocus="_plMtgPartySearch(this)" onkeydown="_plComboKeyNav(event,'pl-m-party-list')"
           onblur="setTimeout(()=>{const l=document.getElementById('pl-m-party-list');if(l)l.style.display='none';},150)">
         <div class="combo-list" id="pl-m-party-list" style="display:none;"></div>
       </div>
-      ${unregNote}
-    </div>
-    <div class="pl-m-row">
-      <div style="flex:1;min-width:0;"><label class="pl-m-lbl">외부 참석자</label>
-        <input type="text" class="form-input" value="${esc(d.external || '')}" placeholder="예) 김태경 대표(엑스비온) — 여러 명은 쉼표로" oninput="_plMtgSet('external',this.value)"></div>
-      <div style="flex:1;min-width:0;"><label class="pl-m-lbl">우리 쪽 참석자 <span class="form-hint" style="font-weight:400;">— 공동작업자로 저장, 처음 한 번 알림</span></label>
-        <div class="pl-m-chips">${meChip}${internalChips}</div>
-        <div style="position:relative;">
-          <input type="text" class="form-input" id="pl-m-user" autocomplete="off" placeholder="이름 검색"
-            oninput="_plMtgUserSearch(this)" onfocus="_plMtgUserSearch(this)" onkeydown="_plComboKeyNav(event,'pl-m-user-list')"
-            onblur="setTimeout(()=>{const l=document.getElementById('pl-m-user-list');if(l)l.style.display='none';},150)">
-          <div class="combo-list" id="pl-m-user-list" style="display:none;"></div>
-        </div>
-      </div>
-    </div>
-    <div><label class="pl-m-lbl">요약</label>
-      <textarea class="form-input" rows="3" style="resize:vertical;" placeholder="회의 핵심을 2~3줄로" oninput="_plMtgSet('summary',this.value)">${esc(d.summary || '')}</textarea></div>
-    <div><label class="pl-m-lbl">오간 조건 <span class="form-hint" style="font-weight:400;">— 단가·수수료 등. 나중에 이 회사로 캠페인 등록할 때 힌트로 쓰여요</span></label>
-      ${d.terms.length ? `<table class="pl-m-tbl"><thead><tr><th style="width:28%;">항목</th><th>내용</th><th style="width:110px;">구분</th><th style="width:30px;"></th></tr></thead><tbody>${termRows}</tbody></table>` : ''}
-      <button type="button" class="btn btn-outline btn-sm" onclick="_plMtgAddRow('terms')">+ 조건 추가</button></div>
-    <div><label class="pl-m-lbl">할 일</label>
-      ${d.todos.length ? `<table class="pl-m-tbl"><thead><tr><th>할 일</th><th style="width:120px;">담당</th><th style="width:140px;">기한</th><th style="width:30px;"></th></tr></thead><tbody>${todoRows}</tbody></table>` : ''}
-      <button type="button" class="btn btn-outline btn-sm" onclick="_plMtgAddRow('todos')">+ 할 일 추가</button></div>
-    <div><label class="pl-m-lbl">본문에만 남기는 이름 <span class="form-hint" style="font-weight:400;">— 회의 중 언급된 다른 회사. 연결하지 않아요</span></label>
-      <input type="text" class="form-input" value="${esc(d.mentions || '')}" placeholder="예) 메리츠파트너스, 롯데손보 원더 — 쉼표로" oninput="_plMtgSet('mentions',this.value)"></div>`;
+      <div class="pl-m-hint">등록된 회사면 그 광고주·매체 상세 화면에도 이 회의록이 보여요</div></div>
+
+    <label class="pl-m-k" for="pl-m-user">우리 쪽 참석자</label>
+    <div><div class="pl-m-chips" id="pl-m-internal">${_plMtgUserChipsHtml()}</div>
+      <div style="position:relative;">
+        <input type="text" class="form-input" id="pl-m-user" autocomplete="off" placeholder="이름 검색 — 공동작업자로 저장되고 처음 한 번 알림이 가요"
+          oninput="_plMtgUserSearch(this)" onfocus="_plMtgUserSearch(this)" onkeydown="_plComboKeyNav(event,'pl-m-user-list')"
+          onblur="setTimeout(()=>{const l=document.getElementById('pl-m-user-list');if(l)l.style.display='none';},150)">
+        <div class="combo-list" id="pl-m-user-list" style="display:none;"></div>
+      </div></div>
+
+    <label class="pl-m-k" for="pl-m-ext">외부 참석자</label>
+    <div><input type="text" class="form-input" id="pl-m-ext" value="${esc(d.external || '')}" placeholder="예) 김태경 대표(엑스비온) — 여러 명은 쉼표로" oninput="_plMtgSet('external',this.value)"></div>
+
+    <label class="pl-m-k" for="pl-m-raw">내용</label>
+    <div><textarea class="form-input pl-m-raw" id="pl-m-raw" placeholder="회의 내용 — 네이버웍스에 쓴 회의록을 그대로 붙여 넣어도 돼요" oninput="_plMtgSet('raw',this.value)">${esc(d.raw || '')}</textarea></div>
+
+    <label class="pl-m-k" for="pl-m-act">액션 아이템</label>
+    <div><textarea class="form-input pl-m-act" id="pl-m-act" placeholder="한 줄에 하나씩&#10;예) 단순 CPA 제휴 외 DB 활용 수익화 방안 검토" oninput="_plMtgSet('actions',this.value)">${esc(d.actions || '')}</textarea>
+      <div class="pl-m-hint">줄마다 할 일 1건으로 저장돼요</div></div>
+  </div>`;
 }
 
 // ── 상대 회사 고르기 ──
@@ -10162,9 +10192,10 @@ function _plMtgPartyAdd(p) {
   const key = x => [x.type || '', x.seller || '', x.content || '', x.media || '', x.name || ''].join('|');
   if (_plMtg.parties.some(x => key(x) === key(p))) { toast('이미 넣은 회사예요', 'warn'); return; }
   _plMtg.parties.push(p);
-  _plMtgRender();
+  _plMtgRenderChips();
   _plMtgTmpSoon();
-  setTimeout(() => document.getElementById('pl-m-party')?.focus(), 0);
+  const inp = document.getElementById('pl-m-party');
+  if (inp) { inp.value = ''; setTimeout(() => inp.focus(), 0); }
 }
 function _plMtgPartyPick(i) {
   const r = _plMtgPartyCache[i];
@@ -10176,8 +10207,8 @@ function _plMtgPartyPickNew() {
   if (!q || !_plMtg) return;
   _plMtgPartyAdd({ name: q, type: '', seller: null, content: null, media: null, registered: false, kind: '' });
 }
-function _plMtgPartyKind(i, v) { const p = _plMtg?.parties?.[i]; if (!p) return; p.kind = v; _plMtgRender(); _plMtgTmpSoon(); }
-function _plMtgPartyRemove(i) { _plMtg?.parties?.splice(i, 1); _plMtgRender(); _plMtgTmpSoon(); }
+function _plMtgPartyKind(i, v) { const p = _plMtg?.parties?.[i]; if (!p) return; p.kind = v; _plMtgRenderChips(); _plMtgTmpSoon(); }
+function _plMtgPartyRemove(i) { _plMtg?.parties?.splice(i, 1); _plMtgRenderChips(); _plMtgTmpSoon(); }
 
 // ── 우리 쪽 참석자 ──
 function _plMtgUserSearch(input) {
@@ -10197,21 +10228,23 @@ function _plMtgUserPick(i) {
   const u = _plMtgUserCache[i];
   if (!u || !_plMtg) return;
   _plMtg.internal.push({ id: u.id, name: u.name });
-  _plMtgRender();
+  _plMtgRenderChips();
   _plMtgTmpSoon();
-  setTimeout(() => document.getElementById('pl-m-user')?.focus(), 0);
+  const inp = document.getElementById('pl-m-user');
+  if (inp) { inp.value = ''; setTimeout(() => inp.focus(), 0); }
 }
-function _plMtgUserRemove(i) { _plMtg?.internal?.splice(i, 1); _plMtgRender(); _plMtgTmpSoon(); }
+function _plMtgUserRemove(i) { _plMtg?.internal?.splice(i, 1); _plMtgRenderChips(); _plMtgTmpSoon(); }
 
 // ── 저장 ──
 function _plMtgValidate(d) {
-  if (!d.date) return '회의 날짜를 입력해주세요.';
+  if (!(d.whenText || '').trim()) return '일시를 입력해주세요.';
+  if (!_plMtgParseWhen(d.whenText).date) return '일시에서 날짜를 못 알아봤어요.\n예) 12/8 14:30, 26.12.08 오전 10시 처럼 써 주세요.';
   if (!(d.title || '').trim()) return '제목을 입력해주세요.';
-  if (!d.parties.length) return '상대 회사를 하나 이상 넣어주세요.';
   if ((d.title || '').trim().length > 60) return '제목은 60자 이하로 입력해주세요.';
+  if (!d.parties.length) return '상대 회사를 하나 이상 넣어주세요.';
   return '';
 }
-// 기존 화면(일지 목록의 'ㄴ' 줄·챗봇)에서 읽히는 줄 — 회의록 칸에서 만든다
+// 기존 화면(일지 목록의 'ㄴ' 줄·챗봇)에서 읽히는 줄 — 회의록 칸에서 만든다(내용 전체는 길어서 'ㄴ' 줄에 넣지 않음, 펼치면 보임)
 function _plMtgGenDetail(m) {
   const out = [];
   const when = [m.date, m.time].filter(Boolean).join(' ');
@@ -10231,23 +10264,32 @@ function _plMtgBuildFields(d, base) {
   const scope = first ? first.type : 'meeting';
   const extraMedia = reg.filter(p => p.type === 'media' && p !== first).map(p => p.media);
   const collaborators = d.internal.filter(c => c && c.id && c.id !== base.writerId).map(c => ({ id: c.id, name: c.name }));
+  const { date, time } = _plMtgParseWhen(d.whenText);
+  const om = base.meeting || {};
+  // 액션 아이템: 줄마다 1건. 같은 글의 할 일은 완료 표시를 이어받음(3단계에서 완료 체크가 생기면 쓰임)
+  const prevTodos = new Map((om.todos || []).map(t => [t.text, t]));
+  const todos = _plMtgActionLines(d.actions).map(text => {
+    const p = prevTodos.get(text);
+    return { text, ownerId: p?.ownerId || '', ownerName: p?.ownerName || '', due: p?.due || '', done: !!p?.done };
+  });
   const meeting = {
-    v: 1,
-    date: d.date, time: d.time || '', place: (d.place || '').trim(),
+    v: 2,
+    whenText: (d.whenText || '').trim(), date, time,
+    place: (d.place || '').trim(),
     parties,
     external: _plMtgSplit(d.external),
-    summary: (d.summary || '').trim(),
-    terms: d.terms.filter(t => (t.item || t.value || '').trim()).map(t => ({ item: (t.item || '').trim(), value: (t.value || '').trim(), tag: t.tag || '' })),
-    todos: d.todos.filter(t => (t.text || '').trim()).map(t => ({ text: t.text.trim(), ownerId: t.ownerId || '', ownerName: t.ownerName || '', due: t.due || '', done: !!t.done })),
-    mentions: _plMtgSplit(d.mentions),
     raw: d.raw || '',
-    aiOrig: base.aiOrig || null, // 2단계(AI 칸 나누기)에서 채움
+    actions: d.actions || '',
+    todos,
+    // 지금 창엔 없는 예전 칸 — 값이 있으면 그대로(1단계 첫 판에서 쓴 회의록 대비)
+    summary: om.summary || '', terms: om.terms || [], mentions: om.mentions || [],
+    aiOrig: om.aiOrig || null, // 2단계(AI 칸 나누기)에서 채움
   };
   const gen = _plMtgGenDetail(Object.assign({}, meeting, { writerName: base.writer, internalNames: collaborators.map(c => c.name) }));
   const kept = (base.detail || []).filter(x => !PL_MTG_GEN_LABELS.has(x.label));
   return {
     kind: 'meeting', logType: '회의',
-    logDate: d.date,
+    logDate: date,
     scope, seller: first && first.type !== 'media' ? first.seller : null,
     content: first && first.type === 'project' ? first.content : null,
     media: first && first.type === 'media' ? first.media : null,
@@ -10297,23 +10339,21 @@ async function plMtgSave() {
       closeModal('pl-modal-meeting');
       toast('✓ 회의록이 저장되었습니다', 'ok');
     } else {
-      const base = { writer: old.writer, writerId: old.writerId, detail: old.detail || [], aiOrig: old.meeting?.aiOrig || null };
+      const base = { writer: old.writer, writerId: old.writerId, detail: old.detail || [], meeting: old.meeting || {} };
       const upd = Object.assign(_plMtgBuildFields(d, base), { updatedAt: now });
       const prevCollab = new Set((old.collaborators || []).map(c => c.id));
       await (typeof _fbWithTimeout === 'function' ? _fbWithTimeout(_plDb('projectLogs').doc(d.id).update(upd), 12000, '회의록 수정') : _plDb('projectLogs').doc(d.id).update(upd));
-      // 이력: 바뀐 칸 이름만(원문 전체를 이력에 복사하지 않음)
+      // 이력: 바뀐 칸 이름만(내용 전체를 이력에 복사하지 않음)
       const om = old.meeting || {}, nm = upd.meeting;
-      const changed = [];
       const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+      const changed = [];
       if (old.summary !== upd.summary) changed.push({ field: 'summary', label: '제목', before: old.summary || '', after: upd.summary });
-      if (old.logDate !== upd.logDate || !same(om.time, nm.time) || !same(om.place, nm.place)) changed.push({ field: 'meeting.when', label: '일시·장소', before: [om.date, om.time, om.place].filter(Boolean).join(' '), after: [nm.date, nm.time, nm.place].filter(Boolean).join(' ') });
+      if (old.logDate !== upd.logDate || !same(om.time, nm.time)) changed.push({ field: 'meeting.when', label: '일시', before: [om.date, om.time].filter(Boolean).join(' '), after: [nm.date, nm.time].filter(Boolean).join(' ') });
+      if (!same(om.place, nm.place)) changed.push({ field: 'meeting.place', label: '장소', before: om.place || '', after: nm.place });
       if (!same(om.parties, nm.parties)) changed.push({ field: 'meeting.parties', label: '상대 회사', before: (om.parties || []).map(_plMtgPartyLabel).join(', '), after: nm.parties.map(_plMtgPartyLabel).join(', ') });
       if (!same(om.external, nm.external) || !same((old.collaborators || []).map(c => c.id), upd.collaborators.map(c => c.id))) changed.push({ field: 'meeting.attendees', label: '참석자', before: '', after: '' });
-      if (!same(om.summary, nm.summary)) changed.push({ field: 'meeting.summary', label: '요약', before: om.summary || '', after: nm.summary });
-      if (!same(om.terms, nm.terms)) changed.push({ field: 'meeting.terms', label: '오간 조건', before: '', after: '' });
-      if (!same(om.todos, nm.todos)) changed.push({ field: 'meeting.todos', label: '할 일', before: '', after: '' });
-      if (!same(om.mentions, nm.mentions)) changed.push({ field: 'meeting.mentions', label: '언급된 이름', before: (om.mentions || []).join(', '), after: nm.mentions.join(', ') });
-      if (!same(om.raw, nm.raw)) changed.push({ field: 'meeting.raw', label: '원문', before: '', after: '' });
+      if (!same(om.raw, nm.raw)) changed.push({ field: 'meeting.raw', label: '내용', before: '', after: '' });
+      if (!same(om.actions ?? (om.todos || []).map(t => t.text).join('\n'), nm.actions)) changed.push({ field: 'meeting.actions', label: '액션 아이템', before: '', after: '' });
       if (changed.length) {
         _plDb('projectLogHistory').add({ logId: d.id, changedBy: currentUser?.name || '', changedAt: now, changes: changed })
           .catch(e => console.error('[회의록] 이력 저장 실패', e));
@@ -10349,13 +10389,13 @@ async function plMtgDelete() {
   setTimeout(() => { if (before && !PL_LOGS.some(l => l.id === id)) { _plMtg = null; closeModal('pl-modal-meeting'); } }, 300);
 }
 
-// ── 상세 펼침(어느 탭이든)에 붙는 회의록 칸: 상대 회사(미등록 표시)·원문 ──
+// ── 상세 펼침(어느 탭이든)에 붙는 회의록 칸: 상대 회사(미등록 표시)·내용 ──
 function _plMtgDetailExtraHtml(log) {
   const m = log.meeting || {};
   const parties = (m.parties || []).map(p => `<span class="pl-m-chip${p.registered ? '' : ' unreg'}">${_escHtml(_plMtgPartyLabel(p))} <span class="pl-m-chipk">${_escHtml(_plMtgPartyKindLabel(p))}</span></span>`).join(' ');
   const mentions = (m.mentions || []).length ? `<div class="form-hint" style="margin-top:4px;">언급된 이름(연결 안 함): ${(m.mentions || []).map(_escHtml).join(', ')}</div>` : '';
   const raw = (m.raw || '').trim()
-    ? `<details class="pl-m-rawbox" onclick="event.stopPropagation();"><summary>회의록 원문 보기</summary><pre>${_escHtml(m.raw)}</pre></details>` : '';
+    ? `<details class="pl-m-rawbox" onclick="event.stopPropagation();"><summary>회의 내용 보기</summary><pre>${_escHtml(m.raw)}</pre></details>` : '';
   return `<div class="pl-m-detail" onclick="event.stopPropagation();">
       <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;"><span class="form-hint" style="font-weight:700;">상대 회사</span>${parties || '<span class="td-dim">—</span>'}</div>
       ${mentions}${raw}
@@ -10377,7 +10417,7 @@ function _plBuildMeetingTabSkeleton(content) {
   const orgOpts = ['<option value="">전체 본부</option>', ...ORG_STRUCTURE.map(o => `<option value="${_escHtml(o.bonbu)}">${_escHtml(o.bonbu)}</option>`)].join('');
   content.innerHTML = `
     <div class="filter-bar" style="margin-bottom:14px;">
-      <input type="text" class="f-search" id="pl-mtg-q" placeholder="🔍 회사·제목·원문 검색" style="width:220px;" oninput="_plMtgPage=1;_plRenderMeetingRows()">
+      <input type="text" class="f-search" id="pl-mtg-q" placeholder="🔍 회사·제목·내용 검색" style="width:220px;" oninput="_plMtgPage=1;_plRenderMeetingRows()">
       <input type="date" max="9999-12-31" class="form-input f-mono" id="pl-mtg-from" style="width:140px;" onchange="_plMtgPage=1;_plRenderMeetingRows()" title="회의일 시작">
       <span class="form-hint">~</span>
       <input type="date" max="9999-12-31" class="form-input f-mono" id="pl-mtg-to" style="width:140px;" onchange="_plMtgPage=1;_plRenderMeetingRows()" title="회의일 끝">
@@ -10388,7 +10428,7 @@ function _plBuildMeetingTabSkeleton(content) {
     </div>
     <div class="table-card">
       <div class="table-wrap"><table class="pl-lgt pl-mtg-t" style="width:100%;">
-        <thead><tr><th style="width:24px;"></th><th style="width:96px;">회의일</th><th style="width:180px;">상대 회사</th><th>제목 · 요약</th><th style="width:170px;">오간 조건</th><th style="width:90px;">할 일</th><th style="width:150px;">참석</th><th style="width:70px;">작성자</th></tr></thead>
+        <thead><tr><th style="width:24px;"></th><th style="width:96px;">일시</th><th style="width:180px;">상대 회사</th><th>제목 · 내용</th><th style="width:110px;">액션 아이템</th><th style="width:160px;">참석</th><th style="width:70px;">작성자</th></tr></thead>
         <tbody id="pl-mtg-tbody"></tbody>
       </table></div>
       <div id="pl-mtg-pagination"></div>
@@ -10434,7 +10474,7 @@ function _plRenderMeetingRows() {
   const cnt = document.getElementById('pl-mtg-count');
   if (cnt) cnt.innerHTML = `<b>${list.length}</b>건`;
   tbody.innerHTML = items.length ? items.map(l => _plMtgRowHtml(l, q)).join('')
-    : `<tr><td colspan="8" style="text-align:center;padding:40px;color:var(--text3);font-size:13px;">회의록이 없습니다. 오른쪽 위 '+ 회의록 작성'으로 남겨 보세요.</td></tr>`;
+    : `<tr><td colspan="7" style="text-align:center;padding:40px;color:var(--text3);font-size:13px;">회의록이 없습니다. 오른쪽 위 '+ 회의록 작성'으로 남겨 보세요.</td></tr>`;
   const pag = document.getElementById('pl-mtg-pagination');
   if (pag) pag.innerHTML = _plBuildPagination(list.length, _plMtgPage, totalPages, '_plMtgGoPage');
 }
@@ -10444,37 +10484,36 @@ function _plMtgRowHtml(l, q) {
   const isOpen = _plExpanded.has(l.id);
   const date = (m.date || l.logDate || '').slice(2).replace(/-/g, '.');
   const parties = (m.parties || []).map(p => `<div class="pl-m-pline">${_escHtml(_plMtgPartyLabel(p))}${p.registered ? '' : ' <span class="pl-m-unreg">미등록</span>'}</div>`).join('') || '<span class="td-dim">—</span>';
-  const terms = (m.terms || []);
-  const termHtml = terms.length ? `<div class="pl-m-pline">${_escHtml([terms[0].item, terms[0].value].filter(Boolean).join(' '))}</div>${terms.length > 1 ? `<div class="form-hint">외 ${terms.length - 1}건</div>` : ''}` : '<span class="td-dim">—</span>';
-  const todos = (m.todos || []);
+  const todos = m.todos || [];
   const doneN = todos.filter(t => t.done).length;
-  const todoHtml = todos.length ? `<span class="f-mono">${doneN}/${todos.length}</span> <span class="form-hint">완료</span>` : '<span class="td-dim">—</span>';
-  const ours = (l.collaborators || []).map(c => c.name);
+  const todoHtml = todos.length ? `<span class="f-mono">${todos.length}</span>건${doneN ? ` <span class="form-hint">(${doneN} 완료)</span>` : ''}` : '<span class="td-dim">—</span>';
+  const ours = [l.writer, ...(l.collaborators || []).map(c => c.name)].filter(Boolean);
   const att = [...(m.external || []), ...ours].join(', ');
+  const preview = (m.raw || m.summary || '').replace(/\s+/g, ' ').trim().slice(0, 140);
   const cmt = `<span id="pl-cmt-badge-${l.id}">${_plCommentBadgeHtml(l.id)}</span>`;
   const row = `<tr class="pl-lg-head" style="cursor:pointer;" onclick="_plToggleRowGuarded(event,'${l.id}','meeting')">
       <td class="pl-lg-arrow" style="vertical-align:top;">${isOpen ? '▾' : '▸'}</td>
       <td class="f-mono td-num" style="vertical-align:top;font-size:11.5px;">${_escHtml(date)}${m.time ? `<div class="form-hint">${_escHtml(m.time)}</div>` : ''}</td>
       <td style="vertical-align:top;">${parties}</td>
-      <td style="vertical-align:top;"><div style="font-weight:600;display:flex;gap:6px;align-items:center;flex-wrap:wrap;">${_plHighlight(l.summary || '', q)}${cmt}</div>${m.summary ? `<div class="pl-m-sum">${_plHighlight(m.summary, q)}</div>` : ''}</td>
-      <td style="vertical-align:top;font-size:12px;">${termHtml}</td>
+      <td style="vertical-align:top;"><div style="font-weight:600;display:flex;gap:6px;align-items:center;flex-wrap:wrap;">${_plHighlight(l.summary || '', q)}${cmt}</div>${preview ? `<div class="pl-m-sum">${_plHighlight(preview, q)}</div>` : ''}</td>
       <td style="vertical-align:top;font-size:12px;">${todoHtml}</td>
       <td style="vertical-align:top;font-size:12px;color:var(--text2);">${_escHtml(att) || '<span class="td-dim">—</span>'}</td>
       <td style="vertical-align:top;font-size:11.5px;">${_escHtml(l.writer || '—')}</td>
     </tr>`;
   if (!isOpen) return row;
-  const termTbl = terms.length ? `<table class="pl-m-tbl"><thead><tr><th style="width:28%;">항목</th><th>내용</th><th style="width:100px;">구분</th></tr></thead><tbody>${terms.map(t => `<tr><td>${_escHtml(t.item || '')}</td><td>${_escHtml(t.value || '')}</td><td>${_escHtml(t.tag || '')}</td></tr>`).join('')}</tbody></table>` : '';
-  const todoTbl = todos.length ? `<table class="pl-m-tbl"><thead><tr><th>할 일</th><th style="width:100px;">담당</th><th style="width:100px;">기한</th></tr></thead><tbody>${todos.map(t => `<tr><td>${_escHtml(t.text || '')}</td><td>${_escHtml(t.ownerName || '—')}</td><td class="f-mono">${_escHtml(t.due || '—')}</td></tr>`).join('')}</tbody></table>` : '';
-  const head = `<div class="pl-m-full">
-      <div class="form-hint" style="margin-bottom:6px;">${_escHtml([m.date, m.time].filter(Boolean).join(' '))}${m.place ? ' · ' + _escHtml(m.place) : ''} · 참석: ${_escHtml(att || '—')}</div>
-      ${m.summary ? `<div style="white-space:pre-line;font-size:13px;margin-bottom:8px;">${_escHtml(m.summary)}</div>` : ''}
-      ${termTbl ? `<div class="pl-m-lbl">오간 조건</div>${termTbl}` : ''}
-      ${todoTbl ? `<div class="pl-m-lbl">할 일</div>${todoTbl}` : ''}
+  const full = `<div class="pl-m-full">
+      <div class="form-hint" style="margin-bottom:8px;">${_escHtml([m.date, m.time].filter(Boolean).join(' '))}${m.place ? ' · ' + _escHtml(m.place) : ''} · 참석: ${_escHtml(att || '—')}</div>
+      ${(m.raw || '').trim() ? `<div class="pl-m-lbl">내용</div><div class="pl-m-body">${_escHtml(m.raw)}</div>` : ''}
+      ${todos.length ? `<div class="pl-m-lbl">액션 아이템</div><ul class="pl-m-todo">${todos.map(t => `<li>${_escHtml(t.text)}</li>`).join('')}</ul>` : ''}
     </div>`;
-  return row + `<tr class="pl-lg-det"><td colspan="8">${head}${_plDetailBoxHtml(l, q)}</td></tr>`;
+  // 펼친 칸 아래 공통 상세(댓글·수정/삭제). 내용은 위에 이미 보이니 상세 쪽 '회의 내용 보기'는 여기선 빼고 그린다
+  const detail = _plDetailBoxHtml(Object.assign({}, l, { meeting: Object.assign({}, m, { raw: '' }) }), q);
+  return row + `<tr class="pl-lg-det"><td colspan="7">${full}${detail}</td></tr>`;
 }
+
 (function _plMtgInjectStyles() {
-  if (document.getElementById('pl-mtg-styles')) return;
+  const old = document.getElementById('pl-mtg-styles');
+  if (old) old.remove();
   const st = document.createElement('style');
   st.id = 'pl-mtg-styles';
   st.textContent = `
@@ -10482,34 +10521,35 @@ function _plMtgRowHtml(l, q) {
 .pl-kind-tog button{font:inherit;font-size:12.5px;border:none;background:transparent;color:var(--text2);padding:4px 12px;border-radius:6px;cursor:pointer}
 .pl-kind-tog button:hover{color:var(--text)}
 .pl-kind-tog button.on{background:var(--accent);color:#fff;font-weight:700;cursor:default}
-.pl-m-grid{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:18px}
-.pl-m-left{display:flex;flex-direction:column;gap:6px;min-height:0}
-.pl-m-raw{flex:1;min-height:440px;resize:vertical;font-size:12.5px;line-height:1.6;white-space:pre-wrap}
-.pl-m-right{display:flex;flex-direction:column;gap:14px;min-width:0}
-.pl-m-row{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap}
-.pl-m-lbl{display:block;font-size:12px;font-weight:700;color:var(--text2);margin-bottom:4px}
+.pl-m-form{display:grid;grid-template-columns:110px minmax(0,1fr);border-top:2px solid var(--text);}
+.pl-m-form>.pl-m-k{display:flex;align-items:flex-start;padding:14px 12px;background:var(--surface2);border-bottom:1px solid var(--border);font-size:13px;font-weight:700;color:var(--text);}
+.pl-m-form>.pl-m-k+*{padding:9px 12px;border-bottom:1px solid var(--border);min-width:0;}
+.pl-m-form .form-input{width:100%;box-sizing:border-box;}
+.pl-m-hint{font-size:11.5px;color:var(--text2);margin-top:4px;}
+.pl-m-hint.ok{color:var(--green);font-weight:600;}
+.pl-m-hint.bad{color:var(--red);font-weight:600;}
+.pl-m-raw{width:100%;box-sizing:border-box;min-height:300px;resize:vertical;font-size:13px;line-height:1.65;white-space:pre-wrap;}
+.pl-m-act{width:100%;box-sizing:border-box;min-height:96px;resize:vertical;font-size:13px;line-height:1.65;}
+.pl-m-lbl{display:block;font-size:12px;font-weight:700;color:var(--text2);margin:8px 0 4px;}
 .pl-m-chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px}
+.pl-m-chips:empty{display:none}
 .pl-m-chip{display:inline-flex;align-items:center;gap:5px;font-size:12px;background:var(--surface);border:1px solid var(--border);border-radius:99px;padding:3px 10px}
 .pl-m-chip.me{background:var(--accent-light);border-color:var(--accent-mid)}
 .pl-m-chip.unreg{background:#fff8e6;border-color:#f2d48a}
 .pl-m-chipk{font-size:10.5px;color:var(--text2)}
 .pl-m-kindsel{font:inherit;font-size:11px;border:1px solid var(--border);border-radius:5px;padding:1px 2px;background:#fff}
-.pl-m-warn{margin-top:6px;background:#fff8e6;border:1px solid #f2d48a;border-radius:7px;padding:7px 10px;font-size:12px;color:#6b4a00}
-.pl-m-tbl{width:100%;border-collapse:separate;border-spacing:0;border:1px solid var(--border);border-radius:8px;overflow:hidden;margin-bottom:6px;font-size:12.5px;background:var(--surface)}
-.pl-m-tbl th{background:var(--surface2);color:var(--text2);font-weight:600;text-align:left;padding:6px 8px;border-bottom:1px solid var(--border);font-size:11.5px}
-.pl-m-tbl td{padding:4px 6px;border-bottom:1px solid var(--border);vertical-align:middle}
-.pl-m-tbl tbody tr:last-child td{border-bottom:none}
-.pl-m-in{padding:5px 7px;font-size:12.5px;width:100%;box-sizing:border-box}
+.pl-m-warn{margin:0 0 6px;background:#fff8e6;border:1px solid #f2d48a;border-radius:7px;padding:7px 10px;font-size:12px;color:#6b4a00}
 .pl-m-tmpbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:var(--accent-light);border:1px solid var(--accent-mid);border-radius:8px;padding:8px 12px;margin-bottom:12px;font-size:12.5px}
 .pl-m-detail{margin-bottom:10px;padding:8px 10px;background:#f8f6ff;border:1px solid #e5dbff;border-radius:8px}
 .pl-m-rawbox{margin-top:6px}
 .pl-m-rawbox summary{cursor:pointer;font-size:12px;font-weight:600;color:var(--accent)}
-.pl-m-rawbox pre{white-space:pre-wrap;font:inherit;font-size:12px;line-height:1.6;background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:10px;margin:6px 0 0;max-height:360px;overflow:auto}
+.pl-m-rawbox pre,.pl-m-body{white-space:pre-wrap;font:inherit;font-size:12.5px;line-height:1.65;background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:10px 12px;margin:6px 0 0;max-height:420px;overflow:auto}
+.pl-m-todo{margin:4px 0 0;padding-left:20px;font-size:12.5px;line-height:1.7}
 .pl-m-pline{font-size:12.5px;line-height:1.5}
 .pl-m-unreg{font-size:10.5px;font-weight:700;color:#8a5a00;background:#fff3bf;border-radius:4px;padding:0 5px}
-.pl-m-sum{font-size:12px;color:var(--text2);margin-top:2px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-line}
-.pl-m-full{padding:10px 12px 0}
-@media(max-width:860px){.pl-m-grid{grid-template-columns:1fr}.pl-m-raw{min-height:220px}}
+.pl-m-sum{font-size:12px;color:var(--text2);margin-top:2px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.pl-m-full{padding:10px 12px 4px}
+@media(max-width:700px){.pl-m-form{grid-template-columns:1fr}.pl-m-form>.pl-m-k{padding:10px 12px 4px;border-bottom:none}.pl-m-raw{min-height:220px}}
 `;
   document.head.appendChild(st);
 })();
