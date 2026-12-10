@@ -1867,14 +1867,14 @@
 
           <button class="btn btn-primary btn-sm" onclick="searchMedia()">조회</button>
           <button class="btn btn-outline btn-sm" onclick="resetMediaSearch()">초기화</button>
-          <!-- 매체정보 대시보드 바로가기(2026-12-10, 사용자 요청): 검색줄 오른쪽 끝 -->
-          <a class="btn btn-outline btn-sm" href="https://braincube-media-hub.vercel.app/?page=calendar" target="_blank" rel="noopener noreferrer"
-            style="margin-left:auto;text-decoration:none;display:inline-flex;align-items:center;gap:5px;">매체정보 대시보드 바로가기
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></a>
         </div>
         <div class="table-card">
           <div class="table-header">
             <span class="card-title" style="font-size:15px;font-weight:600;">매체사 관리</span>
+            <!-- 매체정보 대시보드 바로가기(2026-12-10, 사용자 요청): 표 제목 '매체사 관리' 바로 옆 -->
+            <a class="btn btn-outline btn-sm" href="https://braincube-media-hub.vercel.app/?page=calendar" target="_blank" rel="noopener noreferrer"
+              style="margin-left:8px;text-decoration:none;display:inline-flex;align-items:center;gap:5px;">매체정보 대시보드 바로가기
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></a>
             <div style="flex:1;"></div>
             <button class="btn btn-outline btn-sm" onclick="openMediaLog()">📋 이력</button>
             <button class="btn btn-primary btn-sm" onclick="openMediaModal(null)">+ 매체사 등록</button>
