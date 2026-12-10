@@ -144,14 +144,14 @@
       <div class="nav-item only-mgr" id="nav-users" onclick="goScreen('users')">
         <span class="nav-icon">👤</span>사용자 관리
       </div>
-      <!-- 외부 바로가기(2026-12-10, 사용자 요청): 메뉴 맨 아래(사용자 관리 밑), 새 창 -->
-      <a class="nav-item" href="https://attend-tan.vercel.app/" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">
-        <span class="nav-icon">🕘</span>ATTEND 바로가기
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-label="새 창으로 열기" style="margin-left:auto;opacity:.7;"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>
-      </a>
       <!-- 사용현황·질의 로그는 '사용자 관리' 메뉴의 탭으로 합침(2026-12-07, 사용자 결정) — 화면(screen-usage·screen-aiquery)은 그대로 -->
     </nav>
     <div class="sidebar-user" style="flex-direction:column;align-items:flex-start;gap:10px;">
+        <!-- 외부 바로가기(2026-12-10, 사용자 요청): 메뉴 아래 구분선 밑(사용자 정보 칸 맨 위), 새 창 — 메뉴 스크롤과 상관없이 고정 -->
+        <a class="nav-item" href="https://attend-tan.vercel.app/" target="_blank" rel="noopener noreferrer" style="text-decoration:none;width:calc(100% + 12px);margin:-6px -6px 0;box-sizing:border-box;">
+          <span class="nav-icon">🕘</span>ATTEND 바로가기
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-label="새 창으로 열기" style="margin-left:auto;opacity:.7;"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>
+        </a>
       <div
         style="display:flex;align-items:center;gap:10px;position:relative;width:100%;cursor:pointer;border-radius:var(--radius-sm);padding:4px 2px;"
         onclick="toggleAvatarPopover(event)">
