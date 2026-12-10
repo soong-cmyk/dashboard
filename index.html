@@ -134,7 +134,12 @@
         <span class="nav-icon" style="position: relative;top: -3px;">💳</span>월별 지급내역
       </div>
 -->
-      <div class="nav-sec" style="margin-top:auto;border-top:1px solid var(--border);padding-top:12px;">관리</div>
+      <!-- 외부 바로가기(2026-12-10, 사용자 요청): 관리 구분선 바로 위. margin-top:auto를 여기로 옮겨 맨 아래에 붙임 -->
+      <a class="nav-item" href="https://attend-tan.vercel.app/" target="_blank" rel="noopener noreferrer" style="margin-top:auto;text-decoration:none;">
+        <span class="nav-icon">🕘</span>ATTEND 바로가기
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-label="새 창으로 열기" style="margin-left:auto;opacity:.7;"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>
+      </a>
+      <div class="nav-sec" style="border-top:1px solid var(--border);padding-top:12px;">관리</div>
       <div class="nav-item" id="nav-media" onclick="goScreen('media')">
         <span class="nav-icon">📡</span>매체사 관리
       </div>
@@ -1862,6 +1867,10 @@
 
           <button class="btn btn-primary btn-sm" onclick="searchMedia()">조회</button>
           <button class="btn btn-outline btn-sm" onclick="resetMediaSearch()">초기화</button>
+          <!-- 매체정보 대시보드 바로가기(2026-12-10, 사용자 요청): 검색줄 오른쪽 끝 -->
+          <a class="btn btn-outline btn-sm" href="https://braincube-media-hub.vercel.app/?page=calendar" target="_blank" rel="noopener noreferrer"
+            style="margin-left:auto;text-decoration:none;display:inline-flex;align-items:center;gap:5px;">매체정보 대시보드 바로가기
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></a>
         </div>
         <div class="table-card">
           <div class="table-header">
