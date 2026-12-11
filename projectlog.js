@@ -11210,14 +11210,14 @@ function _plMtgViewHtml(l, q) {
     <button type="button" class="btn btn-outline btn-sm pl-mv-back" onclick="_plMtgBackToList()">← 목록</button>
     <div class="pl-mv-head">
       <div style="flex:1;min-width:0;">
-        <div class="pl-mv-meta">${esc(when)}${m.place ? ' · ' + esc(m.place) : ''} · ${esc(l.writer || '')} 작성
-          <span class="pl-x" style="margin-left:4px;" onclick="plOpenHistoryModal('${esc(l.id)}')">이력 보기</span></div>
-        <h2 class="pl-mv-title">${_plHighlight(l.summary || '(제목 없음)', q)}</h2>
+        <h2 class="pl-mv-title" style="margin-top:2px;">${_plHighlight(l.summary || '(제목 없음)', q)}</h2>
       </div>
       <button class="btn btn-outline btn-sm" onclick="plMtgOpenWindow('${esc(l.id)}')" title="이 회의록만 새 창으로 (인쇄 가능)">↗ 새 창</button>
       ${canEdit ? `<button class="btn btn-outline btn-sm" onclick="plOpenMeeting('${esc(l.id)}')">수정</button>` : ''}
     </div>
     <div class="pl-mv-info">
+      <div class="pl-mv-row"><span class="pl-mv-lbl">일시</span><span class="pl-mv-val">${esc(when) || '<span class="td-dim">—</span>'}</span></div>
+      ${m.place ? `<div class="pl-mv-row"><span class="pl-mv-lbl">장소</span><span class="pl-mv-val">${esc(m.place)}</span></div>` : ''}
       <div class="pl-mv-row"><span class="pl-mv-lbl">상대 회사</span><span class="pl-mv-val" style="display:flex;gap:6px;flex-wrap:wrap;">${parties || '—'}</span></div>
       <div class="pl-mv-row"><span class="pl-mv-lbl">외부 참석</span><span class="pl-mv-val">${esc((m.external || []).join(', ')) || '<span class="td-dim">—</span>'}</span></div>
       <div class="pl-mv-row"><span class="pl-mv-lbl">우리 쪽</span><span class="pl-mv-val">${esc(ours)}</span></div>
@@ -11271,9 +11271,9 @@ b.over{color:#c92a2a}
 </style></head><body>
 <div class="tools"><button onclick="window.print()">인쇄</button><button onclick="window.close()">닫기</button></div>
 <div class="page">
-<div class="meta">회의록 · ${esc(_plMtgFmtWhen(m.date || l.logDate || '', m.time))}${m.place ? ' · ' + esc(m.place) : ''}</div>
+<div class="meta">회의록</div>
 <h1>${esc(l.summary || '')}</h1>
-<div class="info"><b>상대 회사</b><span>${parties || '—'}</span><b>외부 참석</b><span>${esc((m.external || []).join(', ')) || '—'}</span><b>우리 쪽</b><span>${esc(ours)}</span></div>
+<div class="info"><b>일시</b><span>${esc(_plMtgFmtWhen(m.date || l.logDate || '', m.time)) || '—'}</span>${m.place ? `<b>장소</b><span>${esc(m.place)}</span>` : ''}<b>상대 회사</b><span>${parties || '—'}</span><b>외부 참석</b><span>${esc((m.external || []).join(', ')) || '—'}</span><b>우리 쪽</b><span>${esc(ours)}</span></div>
 ${todos ? `<h2>액션 아이템</h2><ul>${todos}</ul>` : ''}
 <h2>회의 내용</h2><div class="body">${_plMdHtml(m.raw || '') || '<span style="color:#9da3bc">내용 없음</span>'}</div>
 </div></body></html>`);
