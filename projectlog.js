@@ -153,7 +153,7 @@ let _plMtgUserCache = [];   // 우리 쪽 참석자 검색 결과
 let _plMtgTmpT = null;
 let _plMtgOfferItems = [];
 let _plMtgLinkCtx = null, _plMtgLinkCache = [];
-let _plTodoOpen = false, _plTodoShowDone = false;
+let _plTodoOpenByTab = { mine: true, meeting: false }, _plTodoShowDone = false; // '내 할 일' 펼침 — 나의 일지는 처음부터 켜짐, 회의록 탭은 꺼짐(12-11 사용자 요청)
 let _plMtgWatchStarted = false;
 let _plMtgSel = null, _plMtgViewKey = '', _plMtgShowN = 60, _plMtgMobileView = false;
 const PL_MTG_SHOW_STEP = 60;
@@ -775,7 +775,6 @@ function _plRenderShell() {
         <div class="view-tabs">
           <button class="view-tab" id="pl-vt-mine" onclick="plSwitchTab('mine')">나의 일지</button>
         </div>
-        <button class="btn btn-outline btn-sm pl-todo-btn" id="pl-todo-btn" onclick="plToggleMyTodos()" title="회의록 액션 아이템 중 내가 담당인 것">✅ 내 할 일 <span id="pl-todo-cnt"></span></button>
         <button class="btn btn-outline btn-sm" style="margin-left:auto;" onclick="_plOpenOnboarding()">❓도움말</button>
         <button class="btn btn-outline btn-sm" onclick="_plOpenProgressGuide()">📊 진척률 기준 확인</button>
         <a class="btn btn-outline btn-sm" style="text-decoration:none;" href="help.html#log" target="_blank" rel="noopener">📖 기능 안내</a>
@@ -784,7 +783,6 @@ function _plRenderShell() {
         <button class="btn btn-sm pl-qw-open" onclick="plOpenQuickWrite()" title="메모하듯 쓰면 AI가 일지 형식으로 정리해요">✨ 빠른 작성 <span class="pl-qw-beta">베타</span></button>
         <button class="btn btn-primary btn-sm" onclick="plOpenWrite()">+ 일지 작성</button>
       </div>
-      <div id="pl-todo-panel" style="display:none;"></div>
       <div id="pl-tab-content"></div>
     `;
     container.dataset.plReady = '1';
@@ -944,8 +942,9 @@ function _plBuildMineTabSkeleton(content) {
         <span class="combo-clear" onmousedown="event.preventDefault();_clearSearchInput('pl-mine-search', _plMineFilterChanged)">✕</span>
       </div>
     </div>
+    <div id="pl-todo-panel" style="display:none;"></div>
     <div class="table-card">
-      <div class="table-header"><span class="card-title" id="pl-mine-title">내가 작성한 일지</span><span class="table-count" id="pl-mine-count"></span><button class="btn btn-outline btn-sm pl-progress-btn${_plMineOpenOnly ? ' pl-toggle-on' : ''}" id="pl-mine-progress-toggle" onclick="_plMineToggleOpenOnly()" style="display:${_plMineSubTab === 'written' ? '' : 'none'};" onmouseenter="_plShowFixedTip(this,'이어쓰기로 이미 이어진 옛 기록은 제외하고, 진짜 미완료(=진행중)인 것만 보여줍니다')" onmouseleave="_plHideFixedTip()">🔴 진행중 <b id="pl-mine-open-cnt">—</b>건</button><button class="btn btn-outline btn-sm${_plMineInclCollab ? ' pl-toggle-on' : ''}" id="pl-mine-collab-toggle" onclick="_plMineToggleInclCollab()" style="display:${_plMineSubTab === 'written' ? '' : 'none'};" onmouseenter="_plShowFixedTip(this,'내가 작성한 일지에 더해, 내가 공동작업자로 지정된 일지도 함께 보여줍니다')" onmouseleave="_plHideFixedTip()">👥 공동작업자 포함</button><button class="btn btn-outline btn-sm${_plMineCommentedOnly ? ' pl-toggle-on' : ''}" id="pl-mine-commented-toggle" onclick="_plMineToggleCommentedOnly()" style="display:${_plMineSubTab === 'written' ? '' : 'none'};">💬 댓글 있는 것만</button></div>
+      <div class="table-header"><span class="card-title" id="pl-mine-title">내가 작성한 일지</span><span class="table-count" id="pl-mine-count"></span><button class="btn btn-outline btn-sm pl-progress-btn${_plMineOpenOnly ? ' pl-toggle-on' : ''}" id="pl-mine-progress-toggle" onclick="_plMineToggleOpenOnly()" style="display:${_plMineSubTab === 'written' ? '' : 'none'};" onmouseenter="_plShowFixedTip(this,'이어쓰기로 이미 이어진 옛 기록은 제외하고, 진짜 미완료(=진행중)인 것만 보여줍니다')" onmouseleave="_plHideFixedTip()">🔴 진행중 <b id="pl-mine-open-cnt">—</b>건</button><button class="btn btn-outline btn-sm${_plMineInclCollab ? ' pl-toggle-on' : ''}" id="pl-mine-collab-toggle" onclick="_plMineToggleInclCollab()" style="display:${_plMineSubTab === 'written' ? '' : 'none'};" onmouseenter="_plShowFixedTip(this,'내가 작성한 일지에 더해, 내가 공동작업자로 지정된 일지도 함께 보여줍니다')" onmouseleave="_plHideFixedTip()">👥 공동작업자 포함</button><button class="btn btn-outline btn-sm${_plMineCommentedOnly ? ' pl-toggle-on' : ''}" id="pl-mine-commented-toggle" onclick="_plMineToggleCommentedOnly()" style="display:${_plMineSubTab === 'written' ? '' : 'none'};">💬 댓글 있는 것만</button><button class="btn btn-outline btn-sm${_plTodoOpenByTab.mine ? ' pl-toggle-on' : ''}" id="pl-todo-btn" onclick="plToggleMyTodos()" title="회의록 액션 아이템 중 내가 담당인 것 — 위에 펼쳐 보기">✅ 내 할 일 <span id="pl-todo-cnt"></span></button></div>
       <div class="table-wrap"><table class="pl-lgt pl-lgt-new" style="width:100%;">
         <thead>${_PL_MINE_THEAD}</thead>
         <tbody id="pl-mine-tbody"></tbody>
@@ -10728,6 +10727,8 @@ async function _plMtgLinkPick(i) {
 // · 목록 = 회의록 액션 아이템 중 담당자가 나인 것(완료 안 한 것). '완료한 것도 보기'·'내가 맡긴 할 일'(내가 쓴 회의록에서 남이 담당)도.
 // · 정렬: 기한 지난 것 → 기한 가까운 순 → 기한 없음(회의일 최근 순).
 // · 완료 체크는 담당자·회의록 작성자·관리자만. 체크하면 meeting.todos[].done/doneAt/doneBy + 일지 'ㄴ 할 일' 줄도 다시 만들고 이력 남김.
+// 할 일 구분값: 아이디(12-11~). 12-10에 만든 할 일은 아이디가 없어 순서('#0')로 — 체크하면 그때 아이디가 붙음
+function _plMtgTodoKey(t, i) { return t.id || ('#' + i); }
 function _plMtgTodoOwnerId(log, t) { return t.ownerId || log.writerId || ''; }
 function _plMtgCanCheck(log, t) {
   const me = currentUser?.id;
@@ -10737,7 +10738,7 @@ function _plMtgTodoItems(filterFn) {
   const out = [];
   PL_LOGS.forEach(l => {
     if (!_plIsMeeting(l)) return;
-    (l.meeting?.todos || []).forEach(t => { if (t.id && filterFn(l, t)) out.push({ log: l, t }); });
+    (l.meeting?.todos || []).forEach((t, i) => { if (filterFn(l, t)) out.push({ log: l, t, key: _plMtgTodoKey(t, i) }); });
   });
   const today = _plTodayStr();
   const rank = x => x.t.done ? 3 : (x.t.due && x.t.due < today) ? 0 : x.t.due ? 1 : 2;
@@ -10756,24 +10757,28 @@ function _plMtgTodoRefresh() {
   const over = mine.filter(x => x.t.due && x.t.due < today).length;
   const cnt = document.getElementById('pl-todo-cnt');
   if (cnt) cnt.innerHTML = `<b>${mine.length}</b>${over ? ` <span class="pl-todo-over">기한 지남 ${over}</span>` : ''}`;
-  document.getElementById('pl-todo-btn')?.classList.toggle('on', _plTodoOpen);
-  if (_plTodoOpen) _plMtgTodoRenderPanel();
+  // 버튼·목록은 '나의 일지'(처음부터 켜짐)와 '회의록' 탭(꺼짐) 안에만 있음 — 다른 탭에선 없으니 건너뜀(12-11 사용자 요청)
+  const open = !!_plTodoOpenByTab[PL_STATE.tab];
+  document.getElementById('pl-todo-btn')?.classList.toggle('pl-toggle-on', open);
+  const p = document.getElementById('pl-todo-panel');
+  if (!p) return;
+  if (open) _plMtgTodoRenderPanel();
+  else { p.style.display = 'none'; p.innerHTML = ''; }
 }
 function plToggleMyTodos() {
-  _plTodoOpen = !_plTodoOpen;
-  const p = document.getElementById('pl-todo-panel');
-  if (p && !_plTodoOpen) { p.style.display = 'none'; p.innerHTML = ''; }
+  const tab = PL_STATE.tab;
+  _plTodoOpenByTab[tab] = !_plTodoOpenByTab[tab];
   _plMtgTodoRefresh();
 }
 function _plMtgTodoRowHtml(x, showOwner) {
-  const { log, t } = x, esc = _escHtml;
+  const { log, t, key } = x, esc = _escHtml;
   const today = _plTodayStr();
   const over = !t.done && t.due && t.due < today;
   const can = _plMtgCanCheck(log, t);
   const parties = (log.meeting?.parties || []).map(_plMtgPartyLabel).filter(Boolean).join(', ');
   const due = t.due ? `<span class="pl-todo-due${over ? ' over' : ''}">~${esc(_plMtgFmtWhen(t.due, ''))}${over ? ' 지남' : ''}</span>` : '';
   return `<div class="pl-todo-row${t.done ? ' done' : ''}">
-      <input type="checkbox" ${t.done ? 'checked' : ''} ${can ? '' : 'disabled title="담당자·회의록 작성자만 체크할 수 있어요"'} onchange="plMtgTodoToggle('${esc(log.id)}','${esc(t.id)}',this.checked,this)">
+      <input type="checkbox" ${t.done ? 'checked' : ''} ${can ? '' : 'disabled title="담당자·회의록 작성자만 체크할 수 있어요"'} onchange="plMtgTodoToggle('${esc(log.id)}','${esc(key)}',this.checked,this)">
       <div class="pl-todo-main">
         <div class="pl-todo-text">${esc(t.text)}</div>
         <div class="pl-todo-sub"><a href="javascript:void(0)" onclick="plMtgGoTo('${esc(log.id)}')">${esc(_plMtgFmtWhen(log.meeting?.date || log.logDate || '', ''))} ${esc(log.summary || '')}</a>${parties ? ` · ${esc(parties)}` : ''}${showOwner ? ` · 담당 <b>${esc(t.ownerName || log.writer || '')}</b>` : log.writerId !== currentUser?.id ? ` · ${esc(log.writer || '')}님 회의록` : ''}${t.done && t.doneAt ? ` · ${esc(_plFmtDateTimeLocal(t.doneAt))} 완료` : ''}</div>
@@ -10804,7 +10809,8 @@ async function plMtgTodoToggle(logId, todoId, done, el) {
   const log = PL_LOGS.find(l => l.id === logId);
   const meeting = Object.assign({}, log?.meeting || {});
   const todos = (meeting.todos || []).map(t => ({ ...t }));
-  const t = todos.find(x => x.id === todoId);
+  const t = todos.find((x, i) => _plMtgTodoKey(x, i) === todoId);
+  todos.forEach(x => { if (!x.id) x.id = _plMtgTodoId(); }); // 12-10에 만든(아이디 없는) 할 일은 처음 체크할 때 아이디를 붙여 저장
   if (!log || !t) { toast('할 일을 찾을 수 없어요. 새로고침 후 다시 해 주세요.', 'err'); if (el) el.checked = !done; return; }
   if (!_plMtgCanCheck(log, t)) { toast('담당자·회의록 작성자만 체크할 수 있어요', 'warn'); if (el) el.checked = !done; return; }
   if (!!t.done === !!done) return;
@@ -10865,8 +10871,10 @@ function _plBuildMeetingTabSkeleton(content) {
       <select class="form-input" id="pl-mtg-org" style="width:120px;" onchange="_plMtgShowN=PL_MTG_SHOW_STEP;_plRenderMeetingRows()">${orgOpts}</select>
       <label class="form-hint" style="display:flex;align-items:center;gap:4px;cursor:pointer;white-space:nowrap;"><input type="checkbox" id="pl-mtg-unreg" onchange="_plMtgShowN=PL_MTG_SHOW_STEP;_plRenderMeetingRows()">미등록 회사만</label>
       <span class="table-count" id="pl-mtg-count" style="margin-left:auto;"></span>
+      <button class="btn btn-outline btn-sm${_plTodoOpenByTab.meeting ? ' pl-toggle-on' : ''}" id="pl-todo-btn" onclick="plToggleMyTodos()" title="회의록 액션 아이템 중 내가 담당인 것">✅ 내 할 일 <span id="pl-todo-cnt"></span></button>
       <button class="btn btn-primary btn-sm" onclick="plOpenMeeting()">+ 회의록 작성</button>
     </div>
+    <div id="pl-todo-panel" style="display:none;"></div>
     <div class="pl-mtg-split" id="pl-mtg-split">
       <div class="pl-mtg-list" id="pl-mtg-list"></div>
       <div class="pl-mtg-view" id="pl-mtg-view"></div>
@@ -10973,12 +10981,12 @@ function _plMtgViewHtml(l, q) {
   const todos = m.todos || [];
   const st = _plMtgTodoStat(l);
   const today = _plTodayStr();
-  const todoRows = todos.map(t => {
+  const todoRows = todos.map((t, ti) => {
     const over = !t.done && t.due && t.due < today;
-    const can = t.id && _plMtgCanCheck(l, t);
+    const can = _plMtgCanCheck(l, t);
     const right = t.done ? `${esc(t.ownerName || l.writer || '')} · ${t.doneAt ? esc(_plFmtDateTimeLocal(t.doneAt).slice(3, 8).replace('-', '.')) + ' 완료' : '완료'}`
       : `${esc(t.ownerName || l.writer || '')}${t.due ? ` · <b class="${over ? 'pl-mv-over' : ''}">~${esc(_plMtgFmtWhen(t.due, ''))}${over ? ' 지남' : ''}</b>` : ''}`;
-    return `<label class="pl-mv-todo${t.done ? ' done' : ''}"><input type="checkbox" ${t.done ? 'checked' : ''} ${can ? '' : 'disabled title="담당자·회의록 작성자만 체크할 수 있어요"'} onchange="plMtgTodoToggle('${esc(l.id)}','${esc(t.id || '')}',this.checked,this)"><span class="pl-mv-tt">${esc(t.text)}</span><span class="pl-mv-tr">${right}</span></label>`;
+    return `<label class="pl-mv-todo${t.done ? ' done' : ''}"><input type="checkbox" ${t.done ? 'checked' : ''} ${can ? '' : 'disabled title="담당자·회의록 작성자만 체크할 수 있어요"'} onchange="plMtgTodoToggle('${esc(l.id)}','${esc(_plMtgTodoKey(t, ti))}',this.checked,this)"><span class="pl-mv-tt">${esc(t.text)}</span><span class="pl-mv-tr">${right}</span></label>`;
   }).join('');
   const kept = (l.detail || []).filter(x => !PL_MTG_GEN_LABELS.has(x.label)); // 'ㄴ 추가'로 붙인 줄
   const mentions = (m.mentions || []).length ? `<div class="form-hint" style="margin-top:6px;">언급된 이름(연결 안 함): ${(m.mentions || []).map(esc).join(', ')}</div>` : '';
@@ -11087,7 +11095,6 @@ ${todos ? `<h2>액션 아이템</h2><ul>${todos}</ul>` : ''}
 .pl-m-todoi{display:flex;align-items:baseline;gap:6px;font-size:12.5px;line-height:1.7;cursor:pointer}
 .pl-m-todoi input{position:relative;top:2px}
 .pl-m-todoi.done>span:first-of-type{text-decoration:line-through;color:var(--text3)}
-.pl-todo-btn.on{background:var(--accent-light);border-color:var(--accent-mid);color:var(--accent)}
 .pl-todo-over{font-size:10.5px;font-weight:700;color:#fff;background:var(--red);border-radius:4px;padding:0 5px;margin-left:2px}
 .pl-todo-panel{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px 14px;margin-bottom:12px}
 .pl-todo-head{display:flex;align-items:center;gap:8px;padding-bottom:8px;border-bottom:1px solid var(--border);margin-bottom:4px;font-size:13px}
