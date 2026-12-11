@@ -761,6 +761,7 @@ function _plRenderShell() {
         <div class="view-tabs">
           <button class="view-tab" id="pl-vt-mine" onclick="plSwitchTab('mine')">나의 일지</button>
         </div>
+        <button class="btn btn-outline btn-sm pl-todo-btn" id="pl-todo-btn" onclick="plToggleMyTodos()" title="회의록 액션 아이템 중 내가 담당인 것">✅ 내 할 일 <span id="pl-todo-cnt"></span></button>
         <button class="btn btn-outline btn-sm" style="margin-left:auto;" onclick="_plOpenOnboarding()">❓도움말</button>
         <button class="btn btn-outline btn-sm" onclick="_plOpenProgressGuide()">📊 진척률 기준 확인</button>
         <a class="btn btn-outline btn-sm" style="text-decoration:none;" href="help.html#log" target="_blank" rel="noopener">📖 기능 안내</a>
@@ -769,6 +770,7 @@ function _plRenderShell() {
         <button class="btn btn-sm pl-qw-open" onclick="plOpenQuickWrite()" title="메모하듯 쓰면 AI가 일지 형식으로 정리해요">✨ 빠른 작성 <span class="pl-qw-beta">베타</span></button>
         <button class="btn btn-primary btn-sm" onclick="plOpenWrite()">+ 일지 작성</button>
       </div>
+      <div id="pl-todo-panel" style="display:none;"></div>
       <div id="pl-tab-content"></div>
     `;
     container.dataset.plReady = '1';
@@ -813,6 +815,7 @@ function plRenderActiveTab() {
   // old 일지 탭 삭제(2026-09-21) 이후의 안전망 — 과거 세션의 history.state.plTab이 'log'로
   // 남아있다가 뒤로가기 등으로 복원돼도 지금 쓰는 탭으로 대체한다.
   else plRenderLogNewTab();
+  if (typeof _plMtgTodoRefresh === 'function') _plMtgTodoRefresh(); // '내 할 일' 건수·열린 목록(일지가 바뀌면 여기로 옴)
   // 표가 좁은 화면/확대 배율에서 컬럼이 잘려 보이는 대신, 정산·KPI 화면과 같은 방식(플로팅
   // 가로스크롤바)으로 화면 하단에 스크롤바를 띄운다 — 탭이 뭐든 렌더 직후 한 번씩 동기화
   // (2026-09-10, 사용자 요청).
@@ -10369,7 +10372,7 @@ function _plMtgGenDetail(m) {
   if (att) out.push({ label: '참석', text: att });
   if ((m.summary || '').trim()) out.push({ label: '요약', text: m.summary.trim() });
   (m.terms || []).forEach(t => out.push({ label: '조건', text: `${t.item ? t.item + ': ' : ''}${t.value || ''}${t.tag ? ` (${t.tag})` : ''}` }));
-  (m.todos || []).forEach(t => out.push({ label: '할 일', text: `${t.text}${t.ownerName ? ' — ' + t.ownerName : ''}${t.due ? ' ~' + t.due : ''}` }));
+  (m.todos || []).forEach(t => out.push({ label: '할 일', text: `${t.done ? '✓ ' : ''}${t.text}${t.ownerName ? ' — ' + t.ownerName : ''}${t.due ? ' ~' + t.due : ''}${t.done ? ' (완료)' : ''}` }));
   return out;
 }
 function _plMtgBuildFields(d, base) {
@@ -10693,6 +10696,122 @@ async function _plMtgLinkPick(i) {
   if (n) toast(`✓ ${r.label}에 연결했어요`, 'ok');
 }
 
+// ── 내 할 일(2026-12-11, 사용자 확정): 프로젝트일지 화면 맨 위 '✅ 내 할 일 N' → 목록 펼침, 바로 완료 체크 ──
+// · 목록 = 회의록 액션 아이템 중 담당자가 나인 것(완료 안 한 것). '완료한 것도 보기'·'내가 맡긴 할 일'(내가 쓴 회의록에서 남이 담당)도.
+// · 정렬: 기한 지난 것 → 기한 가까운 순 → 기한 없음(회의일 최근 순).
+// · 완료 체크는 담당자·회의록 작성자·관리자만. 체크하면 meeting.todos[].done/doneAt/doneBy + 일지 'ㄴ 할 일' 줄도 다시 만들고 이력 남김.
+let _plTodoOpen = false, _plTodoShowDone = false;
+function _plMtgTodoOwnerId(log, t) { return t.ownerId || log.writerId || ''; }
+function _plMtgCanCheck(log, t) {
+  const me = currentUser?.id;
+  return !!me && (currentUser.isAdmin || me === _plMtgTodoOwnerId(log, t) || me === log.writerId);
+}
+function _plMtgTodoItems(filterFn) {
+  const out = [];
+  PL_LOGS.forEach(l => {
+    if (!_plIsMeeting(l)) return;
+    (l.meeting?.todos || []).forEach(t => { if (t.id && filterFn(l, t)) out.push({ log: l, t }); });
+  });
+  const today = _plTodayStr();
+  const rank = x => x.t.done ? 3 : (x.t.due && x.t.due < today) ? 0 : x.t.due ? 1 : 2;
+  return out.sort((a, b) => rank(a) - rank(b)
+    || (a.t.due && b.t.due ? a.t.due.localeCompare(b.t.due) : 0)
+    || (b.log.meeting?.date || b.log.logDate || '').localeCompare(a.log.meeting?.date || a.log.logDate || ''));
+}
+function _plMtgMyOpenTodos() {
+  const me = currentUser?.id;
+  return me ? _plMtgTodoItems((l, t) => !t.done && _plMtgTodoOwnerId(l, t) === me) : [];
+}
+function _plMtgTodoRefresh() {
+  _plMtgEnsureLoaded();
+  const mine = _plMtgMyOpenTodos();
+  const today = _plTodayStr();
+  const over = mine.filter(x => x.t.due && x.t.due < today).length;
+  const cnt = document.getElementById('pl-todo-cnt');
+  if (cnt) cnt.innerHTML = `<b>${mine.length}</b>${over ? ` <span class="pl-todo-over">기한 지남 ${over}</span>` : ''}`;
+  document.getElementById('pl-todo-btn')?.classList.toggle('on', _plTodoOpen);
+  if (_plTodoOpen) _plMtgTodoRenderPanel();
+}
+function plToggleMyTodos() {
+  _plTodoOpen = !_plTodoOpen;
+  const p = document.getElementById('pl-todo-panel');
+  if (p && !_plTodoOpen) { p.style.display = 'none'; p.innerHTML = ''; }
+  _plMtgTodoRefresh();
+}
+function _plMtgTodoRowHtml(x, showOwner) {
+  const { log, t } = x, esc = _escHtml;
+  const today = _plTodayStr();
+  const over = !t.done && t.due && t.due < today;
+  const can = _plMtgCanCheck(log, t);
+  const parties = (log.meeting?.parties || []).map(_plMtgPartyLabel).filter(Boolean).join(', ');
+  const due = t.due ? `<span class="pl-todo-due${over ? ' over' : ''}">~${esc(_plMtgFmtWhen(t.due, ''))}${over ? ' 지남' : ''}</span>` : '';
+  return `<div class="pl-todo-row${t.done ? ' done' : ''}">
+      <input type="checkbox" ${t.done ? 'checked' : ''} ${can ? '' : 'disabled title="담당자·회의록 작성자만 체크할 수 있어요"'} onchange="plMtgTodoToggle('${esc(log.id)}','${esc(t.id)}',this.checked,this)">
+      <div class="pl-todo-main">
+        <div class="pl-todo-text">${esc(t.text)}</div>
+        <div class="pl-todo-sub"><a href="javascript:void(0)" onclick="plMtgGoTo('${esc(log.id)}')">${esc(_plMtgFmtWhen(log.meeting?.date || log.logDate || '', ''))} ${esc(log.summary || '')}</a>${parties ? ` · ${esc(parties)}` : ''}${showOwner ? ` · 담당 <b>${esc(t.ownerName || log.writer || '')}</b>` : log.writerId !== currentUser?.id ? ` · ${esc(log.writer || '')}님 회의록` : ''}${t.done && t.doneAt ? ` · ${esc(_plFmtDateTimeLocal(t.doneAt))} 완료` : ''}</div>
+      </div>
+      ${due}
+    </div>`;
+}
+function _plMtgTodoRenderPanel() {
+  const p = document.getElementById('pl-todo-panel');
+  if (!p) return;
+  const me = currentUser?.id;
+  const mine = _plMtgTodoItems((l, t) => _plMtgTodoOwnerId(l, t) === me && (!t.done || _plTodoShowDone));
+  const given = _plMtgTodoItems((l, t) => l.writerId === me && _plMtgTodoOwnerId(l, t) !== me && (!t.done || _plTodoShowDone));
+  // 열려 있던 '내가 맡긴 할 일'은 다시 그려도 열린 채로
+  const givenOpen = !!p.querySelector('details.pl-todo-given[open]');
+  p.style.display = '';
+  p.innerHTML = `<div class="pl-todo-panel">
+      <div class="pl-todo-head">
+        <b>✅ 내 할 일</b><span class="form-hint">회의록 액션 아이템 중 내가 담당</span>
+        <label class="form-hint" style="display:flex;align-items:center;gap:4px;cursor:pointer;margin-left:auto;"><input type="checkbox" ${_plTodoShowDone ? 'checked' : ''} onchange="_plTodoShowDone=this.checked;_plMtgTodoRenderPanel()">완료한 것도 보기</label>
+        <button class="btn btn-outline btn-sm" onclick="plToggleMyTodos()">접기</button>
+      </div>
+      ${mine.length ? mine.map(x => _plMtgTodoRowHtml(x, false)).join('') : `<div class="pl-todo-empty">${_plTodoShowDone ? '맡은 할 일이 없어요' : '남은 할 일이 없어요 🎉'}</div>`}
+      ${given.length ? `<details class="pl-todo-given"${givenOpen ? ' open' : ''}><summary>내가 맡긴 할 일 <b>${given.length}</b> <span class="form-hint">— 내가 쓴 회의록에서 다른 사람이 담당</span></summary>${given.map(x => _plMtgTodoRowHtml(x, true)).join('')}</details>` : ''}
+    </div>`;
+}
+async function plMtgTodoToggle(logId, todoId, done, el) {
+  const log = PL_LOGS.find(l => l.id === logId);
+  const meeting = Object.assign({}, log?.meeting || {});
+  const todos = (meeting.todos || []).map(t => ({ ...t }));
+  const t = todos.find(x => x.id === todoId);
+  if (!log || !t) { toast('할 일을 찾을 수 없어요. 새로고침 후 다시 해 주세요.', 'err'); if (el) el.checked = !done; return; }
+  if (!_plMtgCanCheck(log, t)) { toast('담당자·회의록 작성자만 체크할 수 있어요', 'warn'); if (el) el.checked = !done; return; }
+  if (!!t.done === !!done) return;
+  const now = new Date().toISOString();
+  Object.assign(t, { done: !!done, doneAt: done ? now : null, doneBy: done ? (currentUser?.name || '') : null });
+  meeting.todos = todos;
+  const gen = _plMtgGenDetail(Object.assign({}, meeting, { writerName: log.writer, internalNames: (log.collaborators || []).map(c => c.name) }));
+  const kept = (log.detail || []).filter(x => !PL_MTG_GEN_LABELS.has(x.label));
+  if (el) el.disabled = true;
+  try {
+    const upd = { meeting, detail: [...gen, ...kept], updatedAt: now };
+    await (typeof _fbWithTimeout === 'function' ? _fbWithTimeout(_plDb('projectLogs').doc(logId).update(upd), 12000, '할 일 체크') : _plDb('projectLogs').doc(logId).update(upd));
+    _plDb('projectLogHistory').add({ logId, changedBy: currentUser?.name || '', changedAt: now,
+      changes: [{ field: 'meeting.todos', label: done ? '할 일 완료' : '할 일 완료 취소', before: '', after: t.text }] })
+      .catch(e => console.error('[회의록] 할 일 이력 저장 실패', e));
+    toast(done ? '✓ 완료했어요' : '완료를 취소했어요', 'ok');
+  } catch (e) {
+    console.error('[회의록] 할 일 체크 실패', e);
+    toast('저장 중 오류가 났어요. 새로고침 후 다시 해 주세요.', 'err', 8000);
+    if (el) { el.checked = !done; el.disabled = false; }
+  }
+}
+// 할 일 목록에서 회의록 제목 → 회의록 탭에서 그 회의록을 펼쳐 보여줌
+function plMtgGoTo(logId) {
+  _plExpanded.add(logId);
+  if (PL_STATE.tab !== 'meeting') plSwitchTab('meeting');
+  ['pl-mtg-q', 'pl-mtg-from', 'pl-mtg-to', 'pl-mtg-org'].forEach(id => { const e = document.getElementById(id); if (e) e.value = ''; });
+  const u = document.getElementById('pl-mtg-unreg'); if (u) u.checked = false;
+  const idx = _plMtgFiltered().findIndex(l => l.id === logId);
+  _plMtgPage = idx < 0 ? 1 : Math.floor(idx / PL_MTG_PAGE_SIZE) + 1;
+  _plRenderMeetingRows();
+  setTimeout(() => document.getElementById('pl-mtg-row-' + logId)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 50);
+}
+
 // ── 회의록 탭 ──
 let _plMtgWatchStarted = false;
 function _plMtgEnsureLoaded() {
@@ -10782,7 +10901,7 @@ function _plMtgRowHtml(l, q) {
   const att = [...(m.external || []), ...ours].join(', ');
   const preview = (m.raw || m.summary || '').replace(/\s+/g, ' ').trim().slice(0, 140);
   const cmt = `<span id="pl-cmt-badge-${l.id}">${_plCommentBadgeHtml(l.id)}</span>`;
-  const row = `<tr class="pl-lg-head" style="cursor:pointer;" onclick="_plToggleRowGuarded(event,'${l.id}','meeting')">
+  const row = `<tr class="pl-lg-head" id="pl-mtg-row-${_escHtml(l.id)}" style="cursor:pointer;" onclick="_plToggleRowGuarded(event,'${l.id}','meeting')">
       <td class="pl-lg-arrow" style="vertical-align:top;">${isOpen ? '▾' : '▸'}</td>
       <td class="f-mono td-num" style="vertical-align:top;font-size:11.5px;">${_escHtml(date)}${m.time ? `<div class="form-hint">${_escHtml(m.time)}</div>` : ''}</td>
       <td style="vertical-align:top;">${parties}</td>
@@ -10795,7 +10914,7 @@ function _plMtgRowHtml(l, q) {
   const full = `<div class="pl-m-full">
       <div class="form-hint" style="margin-bottom:8px;">${_escHtml(_plMtgFmtWhen(m.date || l.logDate || '', m.time))}${m.place ? ' · ' + _escHtml(m.place) : ''} · 참석: ${_escHtml(att || '—')}</div>
       ${(m.raw || '').trim() ? `<div class="pl-m-lbl">내용</div><div class="pl-m-body">${_escHtml(m.raw)}</div>` : ''}
-      ${todos.length ? `<div class="pl-m-lbl">액션 아이템</div><ul class="pl-m-todo">${todos.map(t => `<li${t.done ? ' class="done"' : ''}>${_escHtml(t.text)} <span class="form-hint">— ${_escHtml(t.ownerName || l.writer || '')}${t.due ? ' · ~' + _escHtml(_plMtgFmtWhen(t.due, '')) : ''}</span></li>`).join('')}</ul>` : ''}
+      ${todos.length ? `<div class="pl-m-lbl">액션 아이템</div><div class="pl-m-todo" onclick="event.stopPropagation();">${todos.map(t => `<label class="pl-m-todoi${t.done ? ' done' : ''}"><input type="checkbox" ${t.done ? 'checked' : ''} ${t.id && _plMtgCanCheck(l, t) ? '' : 'disabled title="담당자·회의록 작성자만 체크할 수 있어요"'} onchange="plMtgTodoToggle('${_escHtml(l.id)}','${_escHtml(t.id || '')}',this.checked,this)"><span>${_escHtml(t.text)}</span> <span class="form-hint">— ${_escHtml(t.ownerName || l.writer || '')}${t.due ? ' · ~' + _escHtml(_plMtgFmtWhen(t.due, '')) : ''}</span></label>`).join('')}</div>` : ''}
     </div>`;
   // 펼친 칸 아래 공통 상세(댓글·수정/삭제). 내용은 위에 이미 보이니 상세 쪽 '회의 내용 보기'는 여기선 빼고 그린다
   const detail = _plDetailBoxHtml(Object.assign({}, l, { meeting: Object.assign({}, m, { raw: '' }) }), q);
@@ -10830,7 +10949,27 @@ function _plMtgRowHtml(l, q) {
 .pl-m-form .pl-m-towner{width:120px;flex-shrink:0}
 .pl-m-form .pl-m-tdue{width:140px;flex-shrink:0}
 .pl-m-tdue.empty{color:var(--text3)}
-.pl-m-todo li.done{text-decoration:line-through;color:var(--text3)}
+.pl-m-todoi{display:flex;align-items:baseline;gap:6px;font-size:12.5px;line-height:1.7;cursor:pointer}
+.pl-m-todoi input{position:relative;top:2px}
+.pl-m-todoi.done>span:first-of-type{text-decoration:line-through;color:var(--text3)}
+.pl-todo-btn.on{background:var(--accent-light);border-color:var(--accent-mid);color:var(--accent)}
+.pl-todo-over{font-size:10.5px;font-weight:700;color:#fff;background:var(--red);border-radius:4px;padding:0 5px;margin-left:2px}
+.pl-todo-panel{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px 14px;margin-bottom:12px}
+.pl-todo-head{display:flex;align-items:center;gap:8px;padding-bottom:8px;border-bottom:1px solid var(--border);margin-bottom:4px;font-size:13px}
+.pl-todo-row{display:flex;align-items:flex-start;gap:10px;padding:7px 2px;border-bottom:1px dashed var(--border)}
+.pl-todo-row:last-child{border-bottom:none}
+.pl-todo-row input[type=checkbox]{margin-top:3px;cursor:pointer}
+.pl-todo-main{flex:1;min-width:0}
+.pl-todo-text{font-size:13px;font-weight:600}
+.pl-todo-row.done .pl-todo-text{text-decoration:line-through;color:var(--text3);font-weight:400}
+.pl-todo-sub{font-size:11.5px;color:var(--text2);margin-top:1px}
+.pl-todo-sub a{color:var(--accent);text-decoration:none}
+.pl-todo-sub a:hover{text-decoration:underline}
+.pl-todo-due{font-size:11.5px;font-family:var(--mono,monospace);color:var(--text2);white-space:nowrap;padding-top:2px}
+.pl-todo-due.over{color:var(--red);font-weight:700}
+.pl-todo-empty{padding:14px 4px;font-size:12.5px;color:var(--text3)}
+.pl-todo-given{margin-top:8px;border-top:1px solid var(--border);padding-top:6px}
+.pl-todo-given summary{cursor:pointer;font-size:12.5px;padding:4px 0}
 .pl-m-lbl{display:block;font-size:12px;font-weight:700;color:var(--text2);margin:8px 0 4px;}
 .pl-m-chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px}
 .pl-m-chips:empty{display:none}
