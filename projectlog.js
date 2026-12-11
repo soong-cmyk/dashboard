@@ -10091,9 +10091,10 @@ function _plMtgBuildShell() {
         <div id="pl-m-form"></div>
       </div>
       <div class="modal-foot">
+        <button class="btn btn-outline btn-sm" id="pl-m-del" style="display:none;color:var(--red);" onclick="plMtgDelete()">삭제</button>
         <span class="form-hint">전 직원이 볼 수 있어요 · 쓰는 내용은 이 브라우저에 자동 임시저장</span>
         <div style="margin-left:auto;display:flex;gap:8px;">
-          <button class="btn btn-outline btn-sm" id="pl-m-del" style="display:none;color:var(--red);" onclick="plMtgDelete()">삭제</button>
+          <button class="btn btn-outline btn-sm" onclick="plCloseMeeting()">취소</button>
           <button class="btn btn-primary btn-sm" id="pl-m-save" onclick="plMtgSave()">저장</button>
         </div>
       </div>
@@ -10461,7 +10462,7 @@ function _plMtgFormHtml() {
     </div></div>
 
     <label class="pl-m-k" for="pl-m-t-0">액션 아이템</label>
-    <div class="pl-m-wide"><textarea class="form-input pl-m-act" id="pl-m-act" placeholder="할 일 / 담당자 / 기한 — 한 줄에 하나씩&#10;예) 단가표 전달 / 김철수 / 12.12&#10;담당자를 빼면 작성자, 기한은 빼도 돼요" oninput="_plMtgSet('actText',this.value);_plMtgActHint()">${esc(d.actText || '')}</textarea>
+    <div class="pl-m-wide"><textarea class="form-input pl-m-act" id="pl-m-act" placeholder="할 일 / 담당자 / 기한 — 한 줄에 하나씩&#10;예) 단가표 전달 / 김철수 / 12.12&#10;담당자를 안 쓰면 내가 담당, 기한은 필수가 아니에요" oninput="_plMtgSet('actText',this.value);_plMtgActHint()">${esc(d.actText || '')}</textarea>
       <div id="pl-m-act-hint" class="pl-m-acthint"></div></div>
   </div>`;
 }
