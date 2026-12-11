@@ -9939,6 +9939,7 @@ function _plMtgNormDraft(d) {
   if (!Array.isArray(d.todos)) d.todos = _plMtgActionLines(d.actions).map(t => _plMtgNewTodo(d, t));
   d.todos = d.todos.map(t => Object.assign(_plMtgNewTodo(d), t, { id: t.id || _plMtgTodoId(), ownerId: t.ownerId || d.writerId || '', ownerName: t.ownerName || (t.ownerId ? '' : d.writerName) || '' }));
   delete d.actions;
+  if (typeof d.actText !== 'string') d.actText = _plMtgTodosToText(d.todos, d); // 글상자에 보일 글(저장된 할 일 → '할 일 / 담당자 / 기한')
   return d;
 }
 function _plMtgFromLog(log) {
@@ -9956,7 +9957,7 @@ function _plMtgFromLog(log) {
   return _plMtgNormDraft(d);
 }
 function _plMtgHasContent(d) {
-  return !!d && !!((d.raw || '').trim() || (d.title || '').trim() || (d.actions || '').trim()
+  return !!d && !!((d.raw || '').trim() || (d.title || '').trim() || (d.actions || '').trim() || (d.actText || '').trim()
     || (d.todos || []).some(t => (t.text || '').trim()) || (d.parties || []).length);
 }
 function _plMtgSplit(s) { return String(s || '').split(/[,\n]/).map(x => x.trim()).filter(Boolean); }
@@ -10149,110 +10150,68 @@ function _plMtgRender() {
   const el = document.getElementById('pl-m-form');
   if (el) el.innerHTML = _plMtgFormHtml();
   _plMtgWhenHint();
+  _plMtgActHint();
   _plTuiMount();
 }
 function _plMtgRenderChips() {
   const p = document.getElementById('pl-m-parties'); if (p) p.innerHTML = _plMtgPartyChipsHtml();
   const u = document.getElementById('pl-m-internal'); if (u) u.innerHTML = _plMtgUserChipsHtml();
-  _plMtgRenderTodos(); // 우리 쪽 참석자가 바뀌면 담당자 목록 위쪽(참석자)도 바뀜
+  _plMtgActHint();
 }
-function _plMtgRenderTodos(focusIdx, caretEnd) {
-  const el = document.getElementById('pl-m-todos');
+// ── 액션 아이템 = 글상자 한 칸, 줄마다 '할 일 / 담당자 / 기한'(2026-12-11, 사용자 확정 — 칸 나눈 줄 입력에서 바꿈) ──
+// · '/' 앞이나 뒤에 띄어쓰기가 있을 때만 나눔('A/B 테스트'는 안 나뉨). 담당자는 직원 이름과 정확히 같을 때만(뒤 '님' 무시, '나'·'본인'·'작성자' = 작성자).
+// · 날짜처럼 생긴 칸은 기한(일시 칸과 같은 인식기 _plMtgParseWhen). 연도 없이 쓴 날짜가 회의일보다 한 달 넘게 앞이면 다음 해로.
+// · 담당자 빼면 작성자, 기한 빼도 됨. 글상자 아래에 알아들은 결과·⚠(못 알아본 이름·같은 이름 둘 이상·남는 칸)를 바로 보여 줌.
+// · 저장 때 줄마다 할 일로(meeting.todos) — 같은 글의 할 일은 아이디·완료 표시를 이어받음(글을 고치면 그 줄은 새 할 일).
+function _plMtgSet(field, val) { if (!_plMtg) return; _plMtg[field] = val; if (field === 'whenText') { _plMtgWhenHint(); _plMtgActHint(); } _plMtgTmpSoon(); }
+function _plMtgTodosToText(todos, d) {
+  return (todos || []).filter(t => (t.text || '').trim()).map(t => {
+    const parts = [t.text.trim()];
+    if (t.ownerId && t.ownerId !== d.writerId && t.ownerName) parts.push(t.ownerName);
+    if (t.due) parts.push(t.due.replace(/-/g, '.'));
+    return parts.join(' / ');
+  }).join('\n');
+}
+function _plMtgParseActions(text, d) {
+  const items = [], warns = [];
+  const base = _plMtgParseWhen(d?.whenText || '').date || _plTodayStr();
+  _plMtgActionLines(text).forEach(line => {
+    const parts = line.split(/\s+\/\s*|\s*\/\s+/).map(x => x.trim()).filter(Boolean);
+    const it = { text: parts[0] || '', ownerId: '', ownerName: '', due: '' };
+    parts.slice(1).forEach(p => {
+      if (/\d|오늘|내일|모레|어제|그제/.test(p) && !it.due) {
+        let { date } = _plMtgParseWhen(p);
+        if (date) {
+          const explicitYear = /\d{4}|년|^\s*\d{2}\s*[.\-/]\s*\d{1,2}\s*[.\-/]\s*\d{1,2}/.test(p);
+          if (!explicitYear && /^\d/.test(p.trim())) {
+            const t = new Date(date + 'T00:00:00'), b = new Date(base + 'T00:00:00');
+            if (t < b - 31 * 864e5) date = `${t.getFullYear() + 1}${date.slice(4)}`;
+          }
+          it.due = date; return;
+        }
+      }
+      const name = p.replace(/\s*님$/, '').trim();
+      if (!it.ownerId && ['나', '본인', '작성자'].includes(name)) { it.ownerId = d.writerId; it.ownerName = d.writerName; return; }
+      const hits = USERS.filter(u => u.name === name);
+      if (!it.ownerId && hits.length === 1) { it.ownerId = hits[0].id; it.ownerName = hits[0].name; return; }
+      if (hits.length > 1) warns.push(`'${name}' — 같은 이름의 직원이 ${hits.length}명이라 누군지 몰라요 (작성자로 들어감)`);
+      else if (!it.ownerId) warns.push(`'${p}' — 직원 이름이나 날짜로 못 알아봤어요 (작성자로 들어감)`);
+      else warns.push(`'${p}' — 남는 칸이에요 (무시됨)`);
+    });
+    if (it.text) items.push(it);
+  });
+  return { items, warns };
+}
+function _plMtgActHint() {
+  const el = document.getElementById('pl-m-act-hint');
   if (!el || !_plMtg) return;
-  el.innerHTML = _plMtgTodosHtml();
-  if (focusIdx != null) {
-    const inp = document.getElementById('pl-m-t-' + focusIdx);
-    if (inp) { inp.focus(); const n = caretEnd ? inp.value.length : 0; try { inp.setSelectionRange(n, n); } catch (e) { /* 무시 */ } }
-  }
+  const { items, warns } = _plMtgParseActions(_plMtg.actText, _plMtg);
+  if (!items.length) { el.innerHTML = ''; return; }
+  const esc = _escHtml;
+  el.innerHTML = `<div class="pl-m-hint ok" style="margin-bottom:2px;">→ ${items.length}건</div>`
+    + items.map(t => `<div class="pl-m-actrow"><span class="pl-m-actt">· ${esc(t.text)}</span><span class="pl-m-acto">— ${t.ownerId ? esc(t.ownerName) : `${esc(_plMtg.writerName)}(작성자)`}${t.due ? ` · ~${esc(_plMtgFmtWhen(t.due, ''))}` : ''}</span></div>`).join('')
+    + warns.map(w => `<div class="pl-m-hint bad">⚠ ${esc(w)}</div>`).join('');
 }
-// 담당자 고르기: 위쪽 '참석자'(작성자+우리 쪽 참석자), 아래쪽 '그 외 직원'
-function _plMtgOwnerOptsHtml(t) {
-  const d = _plMtg, esc = _escHtml;
-  const att = [{ id: d.writerId, name: d.writerName }, ...d.internal].filter(a => a.id);
-  const attIds = new Set(att.map(a => a.id));
-  const others = USERS.filter(u => u.id && u.name && !attIds.has(u.id)).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
-  const opt = (id, name) => `<option value="${esc(id)}" ${id === t.ownerId ? 'selected' : ''}>${esc(name)}</option>`;
-  let html = `<optgroup label="참석자">${att.map(a => opt(a.id, a.name)).join('')}</optgroup>`;
-  if (others.length) html += `<optgroup label="그 외 직원">${others.map(u => opt(u.id, u.name)).join('')}</optgroup>`;
-  if (t.ownerId && !attIds.has(t.ownerId) && !others.some(u => u.id === t.ownerId)) html = opt(t.ownerId, t.ownerName || '(퇴사·삭제된 사용자)') + html;
-  return html;
-}
-function _plMtgTodosHtml() {
-  const d = _plMtg, esc = _escHtml;
-  if (!d.todos.length) d.todos.push(_plMtgNewTodo(d));
-  return d.todos.map((t, i) => `<div class="pl-m-trow${t.done ? ' done' : ''}">
-      <span class="pl-m-tdot">${t.done ? '✓' : '·'}</span>
-      <input type="text" class="form-input pl-m-ttext" id="pl-m-t-${i}" autocomplete="off" value="${esc(t.text || '')}"
-        placeholder="${i === 0 ? '할 일 입력 후 Enter → 다음 줄 (여러 줄 붙여넣기도 돼요)' : '할 일'}"
-        oninput="_plMtgTodoSet(${i},'text',this.value)" onkeydown="_plMtgTodoKey(event,${i})" onpaste="_plMtgTodoPaste(event,${i})">
-      <select class="form-input pl-m-towner" title="담당자" onchange="_plMtgTodoOwner(${i},this.value)">${_plMtgOwnerOptsHtml(t)}</select>
-      <input type="date" max="9999-12-31" class="form-input f-mono pl-m-tdue${t.due ? '' : ' empty'}" title="기한(안 넣어도 돼요)" value="${esc(t.due || '')}"
-        onchange="_plMtgTodoSet(${i},'due',this.value);this.classList.toggle('empty',!this.value)">
-      <span class="pl-m-tokx" onclick="_plMtgTodoRemove(${i})" title="빼기">✕</span>
-    </div>`).join('')
-    + `<button type="button" class="pl-m-tadd" onclick="_plMtgTodoAdd()">＋ 할 일 추가</button>`; // 수정할 때도 추가하는 길이 보이게(12-11 사용자 지적)
-}
-function _plMtgTodoAdd() {
-  if (!_plMtg) return;
-  const last = _plMtg.todos[_plMtg.todos.length - 1];
-  if (last && !(last.text || '').trim()) { _plMtgRenderTodos(_plMtg.todos.length - 1, true); return; } // 마지막 줄이 비어 있으면 거기로
-  _plMtg.todos.push(_plMtgNewTodo(_plMtg));
-  _plMtgRenderTodos(_plMtg.todos.length - 1, true);
-  _plMtgTmpSoon();
-}
-function _plMtgTodoSet(i, k, v) { const t = _plMtg?.todos?.[i]; if (!t) return; t[k] = v; _plMtgTmpSoon(); }
-function _plMtgTodoOwner(i, id) {
-  const t = _plMtg?.todos?.[i]; if (!t) return;
-  const u = USERS.find(x => x.id === id) || [{ id: _plMtg.writerId, name: _plMtg.writerName }, ..._plMtg.internal].find(x => x.id === id);
-  t.ownerId = id; t.ownerName = u?.name || t.ownerName || '';
-  _plMtgTmpSoon();
-}
-function _plMtgTodoRemove(i) {
-  if (!_plMtg) return;
-  _plMtg.todos.splice(i, 1);
-  _plMtgRenderTodos(Math.max(0, Math.min(i, _plMtg.todos.length - 1)), true);
-  _plMtgTmpSoon();
-}
-function _plMtgTodoKey(e, i) {
-  if (!_plMtg || e.isComposing || e.keyCode === 229) return; // 한글 조합 중 Enter는 무시(두 번 들어감 방지)
-  const inp = e.target, todos = _plMtg.todos;
-  if (e.key === 'Enter') {
-    e.preventDefault();
-    const pos = inp.selectionStart ?? inp.value.length;
-    const rest = inp.value.slice(pos);
-    todos[i].text = inp.value.slice(0, pos);
-    todos.splice(i + 1, 0, _plMtgNewTodo(_plMtg, rest));
-    _plMtgRenderTodos(i + 1, false);
-    _plMtgTmpSoon();
-  } else if (e.key === 'Backspace' && !inp.value && todos.length > 1) {
-    e.preventDefault();
-    todos.splice(i, 1);
-    _plMtgRenderTodos(Math.max(0, i - 1), true);
-    _plMtgTmpSoon();
-  } else if (e.key === 'ArrowUp' && i > 0) {
-    e.preventDefault(); document.getElementById('pl-m-t-' + (i - 1))?.focus();
-  } else if (e.key === 'ArrowDown' && i < todos.length - 1) {
-    e.preventDefault(); document.getElementById('pl-m-t-' + (i + 1))?.focus();
-  }
-}
-// 여러 줄 붙여넣기 → 줄마다 할 일 1건(앞의 '-', '1.' 같은 표시는 뗌)
-function _plMtgTodoPaste(e, i) {
-  const text = (e.clipboardData || window.clipboardData)?.getData('text') || '';
-  if (!/\n/.test(text.trim()) || !_plMtg) return;
-  e.preventDefault();
-  const lines = _plMtgActionLines(text);
-  if (!lines.length) return;
-  const inp = e.target, t = _plMtg.todos[i];
-  const s = inp.selectionStart ?? inp.value.length, en = inp.selectionEnd ?? s;
-  t.text = (inp.value.slice(0, s) + lines[0]).trim();
-  const tail = inp.value.slice(en);
-  const added = lines.slice(1).map(x => _plMtgNewTodo(_plMtg, x));
-  if (tail) { if (added.length) added[added.length - 1].text += tail; else t.text += tail; }
-  _plMtg.todos.splice(i + 1, 0, ...added);
-  _plMtgRenderTodos(i + added.length, true);
-  _plMtgTmpSoon();
-}
-function _plMtgSet(field, val) { if (!_plMtg) return; _plMtg[field] = val; if (field === 'whenText') _plMtgWhenHint(); _plMtgTmpSoon(); }
 
 // ── 내용 칸 서식(2026-12-11, 사용자 확정 A안): 저장은 글자 그대로(검색·챗봇·알림 영향 없음), 기호만 넣고 보여줄 때 꾸밈 ──
 // 기호: '## 소제목' · '**굵게**' · '- 글머리'(•·*·ㄴ도) · '1. 번호'(1)도) · 앞 공백 2칸 = 한 단계 들여쓰기 · '---' 구분선 · http 주소는 링크.
@@ -10502,7 +10461,8 @@ function _plMtgFormHtml() {
     </div></div>
 
     <label class="pl-m-k" for="pl-m-t-0">액션 아이템</label>
-    <div class="pl-m-wide"><div id="pl-m-todos" class="pl-m-todos">${_plMtgTodosHtml()}</div></div>
+    <div class="pl-m-wide"><textarea class="form-input pl-m-act" id="pl-m-act" placeholder="할 일 / 담당자 / 기한 — 한 줄에 하나씩&#10;예) 단가표 전달 / 김철수 / 12.12&#10;담당자를 빼면 작성자, 기한은 빼도 돼요" oninput="_plMtgSet('actText',this.value);_plMtgActHint()">${esc(d.actText || '')}</textarea>
+      <div id="pl-m-act-hint" class="pl-m-acthint"></div></div>
   </div>`;
 }
 // 태그 칸 키: 목록 이동·선택은 콤보 그대로, 빈 칸에서 Backspace면 마지막 태그 빼기
@@ -10612,10 +10572,10 @@ function _plMtgBuildFields(d, base) {
   // 액션 아이템: 빈 줄은 버림. 완료 표시는 id로 이어받음(작성 창에서 글을 고쳐도 유지, 완료 체크는 '내 할 일'에서)
   const prevById = new Map((om.todos || []).filter(t => t.id).map(t => [t.id, t]));
   const prevByText = new Map((om.todos || []).map(t => [t.text, t]));
-  const todos = (d.todos || []).map(t => ({ ...t, text: (t.text || '').trim() })).filter(t => t.text).map(t => {
+  const todos = _plMtgParseActions(d.actText, Object.assign({}, d, { writerId: base.writerId, writerName: base.writer })).items.map(t => {
     const p = prevById.get(t.id) || prevByText.get(t.text);
     return {
-      id: t.id || _plMtgTodoId(), text: t.text,
+      id: p?.id || _plMtgTodoId(), text: t.text,
       ownerId: t.ownerId || base.writerId || '', ownerName: t.ownerName || (t.ownerId ? '' : base.writer) || '',
       due: /^\d{4}-\d{2}-\d{2}$/.test(t.due || '') ? t.due : '',
       done: !!p?.done, doneAt: p?.doneAt || null, doneBy: p?.doneBy || null,
@@ -10674,6 +10634,8 @@ async function plMtgSave() {
   if (_plTui) { try { d.raw = _plTui.getMarkdown(); } catch (e) { console.warn('[회의록] 편집기 값 읽기 실패', e); } }
   const err = _plMtgValidate(d);
   if (err) { alert(err); return; }
+  const actWarns = _plMtgParseActions(d.actText, d).warns;
+  if (actWarns.length && !confirm('액션 아이템에서 못 알아본 부분이 있어요.\n\n' + actWarns.map(w => '· ' + w).join('\n') + '\n\n이대로 저장할까요?')) return;
   const btn = document.getElementById('pl-m-save');
   const isEdit = !!d.id;
   const old = isEdit ? PL_LOGS.find(l => l.id === d.id) : null;
@@ -11299,15 +11261,6 @@ ${todos ? `<h2>액션 아이템</h2><ul>${todos}</ul>` : ''}
 .pl-m-hint.ok{color:var(--green);font-weight:600;}
 .pl-m-hint.bad{color:var(--red);font-weight:600;}
 .pl-m-raw{width:100%;box-sizing:border-box;min-height:300px;resize:vertical;font-size:13px;line-height:1.65;white-space:pre-wrap;}
-.pl-m-todos{display:flex;flex-direction:column;gap:4px}
-.pl-m-trow{display:flex;align-items:center;gap:6px}
-.pl-m-tdot{width:12px;text-align:center;color:var(--text3);font-weight:700;flex-shrink:0}
-.pl-m-trow.done .pl-m-tdot{color:var(--green)}
-.pl-m-trow.done .pl-m-ttext{text-decoration:line-through;color:var(--text3)}
-.pl-m-form .pl-m-ttext{flex:1;min-width:0;width:auto}
-.pl-m-form .pl-m-towner{width:120px;flex-shrink:0}
-.pl-m-form .pl-m-tdue{width:140px;flex-shrink:0}
-.pl-m-tdue.empty{color:var(--text3)}
 .pl-m-todoi{display:flex;align-items:baseline;gap:6px;font-size:12.5px;line-height:1.7;cursor:pointer}
 .pl-m-todoi input{position:relative;top:2px}
 .pl-m-todoi.done>span:first-of-type{text-decoration:line-through;color:var(--text3)}
@@ -11328,6 +11281,11 @@ ${todos ? `<h2>액션 아이템</h2><ul>${todos}</ul>` : ''}
 .pl-todo-empty{padding:14px 4px;font-size:12.5px;color:var(--text3)}
 .pl-todo-given{margin-top:8px;border-top:1px solid var(--border);padding-top:6px}
 .pl-todo-given summary{cursor:pointer;font-size:12.5px;padding:4px 0}
+.pl-m-act{width:100%;box-sizing:border-box;min-height:110px;resize:vertical;font-size:13px;line-height:1.7;}
+.pl-m-acthint{margin-top:4px;font-size:12px}
+.pl-m-actrow{display:flex;gap:6px;line-height:1.6}
+.pl-m-actt{min-width:0}
+.pl-m-acto{color:var(--text2);white-space:nowrap}
 .pl-m-lbl{display:block;font-size:12px;font-weight:700;color:var(--text2);margin:8px 0 4px;}
 .pl-m-chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px}
 .pl-m-chips:empty{display:none}
@@ -11356,8 +11314,6 @@ ${todos ? `<h2>액션 아이템</h2><ul>${todos}</ul>` : ''}
 .pl-m-unreg{font-size:10.5px;font-weight:700;color:#8a5a00;background:#fff3bf;border-radius:4px;padding:0 5px}
 .pl-m-sum{font-size:12px;color:var(--text2);margin-top:2px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .pl-m-full{padding:10px 12px 4px}
-.pl-m-tadd{align-self:flex-start;font:inherit;font-size:12.5px;font-weight:600;color:var(--accent);background:none;border:1px dashed var(--accent-mid);border-radius:6px;padding:5px 12px;margin:2px 0 0 18px;cursor:pointer}
-.pl-m-tadd:hover{background:var(--accent-light)}
 .pl-md-ed{border:1px solid var(--border2);border-radius:var(--radius-sm,6px);overflow:hidden;background:var(--surface)}
 .pl-md-ed:focus-within{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-light)}
 .pl-md-bar{display:flex;align-items:center;gap:2px;flex-wrap:wrap;padding:4px 6px;background:var(--surface2);border-bottom:1px solid var(--border)}
@@ -11433,7 +11389,7 @@ ${todos ? `<h2>액션 아이템</h2><ul>${todos}</ul>` : ''}
 #pl-mtg-offer{position:fixed;right:20px;bottom:20px;z-index:10050;width:360px;max-width:calc(100vw - 40px)}
 .pl-mtg-offer{background:var(--surface);border:1px solid var(--accent-mid);border-left:4px solid var(--accent);border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.18);padding:12px 14px;font-size:13px}
 .pl-mtg-offer ul{margin:6px 0 10px;padding-left:18px;font-size:12px;color:var(--text2);line-height:1.6}
-@media(max-width:700px){.pl-m-trow{flex-wrap:wrap}.pl-m-form .pl-m-ttext{flex-basis:100%}.pl-m-form{grid-template-columns:1fr}.pl-m-form>.pl-m-wide{grid-column:auto}.pl-m-form>.pl-m-k{padding:10px 12px 4px;border-bottom:none}.pl-m-raw{min-height:220px}}
+@media(max-width:700px){.pl-m-form{grid-template-columns:1fr}.pl-m-form>.pl-m-wide{grid-column:auto}.pl-m-form>.pl-m-k{padding:10px 12px 4px;border-bottom:none}.pl-m-raw{min-height:220px}}
 `;
   document.head.appendChild(st);
 })();
