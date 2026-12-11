@@ -10857,8 +10857,9 @@ function _plMtgDetailExtraHtml(log) {
   const mentions = (m.mentions || []).length ? `<div class="form-hint" style="margin-top:4px;">언급된 이름(연결 안 함): ${(m.mentions || []).map(_escHtml).join(', ')}</div>` : '';
   const raw = (m.raw || '').trim()
     ? `<details class="pl-m-rawbox" onclick="event.stopPropagation();"><summary>회의 내용 보기</summary><div class="pl-m-body pl-md">${_plMdHtml(m.raw)}</div></details>` : '';
+  const go = PL_STATE.tab === 'meeting' ? '' : `<span style="margin-left:auto;display:inline-flex;gap:6px;"><button type="button" class="btn btn-outline btn-sm" onclick="event.stopPropagation();plMtgGoTo('${_escHtml(log.id)}')" title="회의록 탭에서 이 회의록 열기">📝 회의록에서 보기</button><button type="button" class="btn btn-outline btn-sm" onclick="event.stopPropagation();plMtgOpenWindow('${_escHtml(log.id)}')" title="이 회의록만 새 창으로">↗ 새 창</button></span>`;
   return `<div class="pl-m-detail" onclick="event.stopPropagation();">
-      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;"><span class="form-hint" style="font-weight:700;">상대 회사</span>${parties || '<span class="td-dim">—</span>'}</div>
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;"><span class="form-hint" style="font-weight:700;">상대 회사</span>${parties || '<span class="td-dim">—</span>'}${go}</div>
       ${(m.files || []).length ? `<div style="margin-top:6px;">${_plMtgFilesViewHtml(log)}</div>` : ''}
       ${mentions}${raw}
     </div>`;
