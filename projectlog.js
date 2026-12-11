@@ -157,6 +157,7 @@ let _plTodoOpenByTab = { mine: true, meeting: false }, _plTodoShowDone = false; 
 let _plMtgWatchStarted = false;
 let _plMtgSel = null, _plMtgViewKey = '', _plMtgShowN = 60, _plMtgMobileView = false;
 const PL_MTG_SHOW_STEP = 60;
+let _plMtgUploads = {}; // 회의록 첨부파일 올리는 중 { 키: { name, pct, d } }
 let _plTui = null, _plTuiP = null, _plTuiSeq = 0; // 회의록 내용 편집기(Toast UI) 인스턴스·불러오기 약속·마운트 순번
 const PL_MD_BULLET = /^(\s*)([-*•·]|ㄴ)\s+/;
 const PL_MD_NUM = /^(\s*)(\d+)[.)]\s+/;
@@ -6765,6 +6766,7 @@ async function plDeleteLog(logId) {
     });
     await _plDb('projectLogDeleted').doc(`del_${logId}_${Date.now()}`).set(archived);
     await _plDb('projectLogs').doc(logId).delete();
+    if (log.meeting?.files?.length) _plMtgFileDelPaths(log.meeting.files.map(f => f.path)); // 회의록 첨부파일도 같이 지움(사용자 확정 12-11)
     _plExpanded.delete(logId);
     toast('✓ 삭제되었습니다', 'ok');
   } catch (e) {
@@ -9926,7 +9928,7 @@ if (window._fbWhenDataStart) window._fbWhenDataStart(() => setTimeout(() => { _p
 function _plIsMeeting(log) { return !!log && log.kind === 'meeting'; }
 function _plMtgEmpty() {
   return { id: null, whenText: '', place: '', title: '', raw: '', parties: [], external: '', internal: [],
-    writerId: currentUser?.id || '', writerName: currentUser?.name || '', todos: [] };
+    writerId: currentUser?.id || '', writerName: currentUser?.name || '', todos: [], files: [] };
 }
 // ── 액션 아이템 = 할 일 목록(2026-12-11, 사용자 확정): 한 줄씩 입력 + 줄마다 담당자(기본 작성자)·기한(선택) ──
 // todo: { id, text, ownerId, ownerName, due('YYYY-MM-DD'|''), done, doneAt, doneBy } — id로 완료 표시를 이어받음(글을 고쳐도 유지)
@@ -9939,6 +9941,7 @@ function _plMtgNormDraft(d) {
   if (!Array.isArray(d.todos)) d.todos = _plMtgActionLines(d.actions).map(t => _plMtgNewTodo(d, t));
   d.todos = d.todos.map(t => Object.assign(_plMtgNewTodo(d), t, { id: t.id || _plMtgTodoId(), ownerId: t.ownerId || d.writerId || '', ownerName: t.ownerName || (t.ownerId ? '' : d.writerName) || '' }));
   delete d.actions;
+  if (!Array.isArray(d.files)) d.files = [];
   if (typeof d.actText !== 'string') d.actText = _plMtgTodosToText(d.todos, d); // 글상자에 보일 글(저장된 할 일 → '할 일 / 담당자 / 기한')
   return d;
 }
@@ -9951,13 +9954,14 @@ function _plMtgFromLog(log) {
     external: (m.external || []).join(', '),
     internal: (log.collaborators || []).map(c => ({ id: c.id, name: c.name })),
     writerId: log.writerId || '', writerName: log.writer || '',
+    files: (m.files || []).map(f => ({ ...f })),
   };
   d.todos = (m.todos && m.todos.length) ? m.todos.map(t => ({ ...t })) : null;
   if (!d.todos) d.actions = m.actions || '';
   return _plMtgNormDraft(d);
 }
 function _plMtgHasContent(d) {
-  return !!d && !!((d.raw || '').trim() || (d.title || '').trim() || (d.actions || '').trim() || (d.actText || '').trim()
+  return !!d && !!((d.raw || '').trim() || (d.title || '').trim() || (d.actions || '').trim() || (d.actText || '').trim() || (d.files || []).length
     || (d.todos || []).some(t => (t.text || '').trim()) || (d.parties || []).length);
 }
 function _plMtgSplit(s) { return String(s || '').split(/[,\n]/).map(x => x.trim()).filter(Boolean); }
@@ -10067,6 +10071,7 @@ function _plMtgTmpRestore() {
 }
 function _plMtgTmpDiscard() {
   if (!confirm('임시저장된 회의록을 버릴까요?')) return;
+  _plMtgFileDelPaths((_plMtgTmpLoad()?.d?.files || []).map(f => f.path)); // 그 회의록에 올려 둔 파일도
   _plMtgTmpClear();
   _plMtgTmpBar();
 }
@@ -10104,6 +10109,7 @@ function _plMtgBuildShell() {
   new MutationObserver(() => {
     if (ov.classList.contains('open')) return;
     if (_plMtg && !_plMtg.id) _plMtgTmpSaveNow();
+    else if (_plMtg && _plMtg.id) _plMtgFileDelPaths(_plMtg._sessUp); // 저장 안 하고 닫은 수정 창 — 이번에 올린 파일은 버림
     _plTuiDestroy();
     _plMtg = null;
   }).observe(ov, { attributes: true, attributeFilter: ['class'] });
@@ -10202,6 +10208,113 @@ function _plMtgParseActions(text, d) {
     if (it.text) items.push(it);
   });
   return { items, warns };
+}
+// ── 회의록 첨부파일(2026-12-11, 사용자 확정): 제안서·견적서 등. Firebase Storage meetingFiles/{폴더}/{파일이름}, 한 파일 10MB, 회의록만.
+// · 저장소 규칙: 로그인한 직원만 읽기·지우기, 올리기는 10MB 이하(Storage 규칙 탭). Storage 도구는 작성 창·파일 열 때만 받음(_libLoad 'fbstorage').
+// · 회의록을 지우면 파일도 지움(plDeleteLog). 수정 창에서 뺀 예전 파일은 '저장'할 때 지움(취소하면 그대로).
+// · 새 회의록에 올린 파일·수정 창에서 이번에 올린 파일은 빼는 즉시 지움. 수정 창을 저장 없이 닫으면 이번에 올린 파일은 지움.
+const PL_MTG_FILE_MAX = 10 * 1024 * 1024;
+function _plMtgStorage() { return window._libLoad('fbstorage').then(() => firebase.storage()); }
+function _plMtgFileSize(n) { n = +n || 0; return n >= 1048576 ? (n / 1048576).toFixed(1) + 'MB' : Math.max(1, Math.round(n / 1024)) + 'KB'; }
+function _plMtgFileIcon(name) {
+  const ext = (String(name || '').match(/\.([a-z0-9]+)$/i) || [])[1]?.toLowerCase() || '';
+  if (ext === 'pdf') return '📕';
+  if (['ppt', 'pptx', 'key'].includes(ext)) return '📙';
+  if (['xls', 'xlsx', 'csv'].includes(ext)) return '📗';
+  if (['doc', 'docx', 'hwp', 'hwpx', 'txt'].includes(ext)) return '📘';
+  if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg'].includes(ext)) return '🖼';
+  if (['zip', '7z', 'rar'].includes(ext)) return '🗜';
+  return '📄';
+}
+function _plMtgFileDelPaths(paths) {
+  const list = (paths || []).filter(Boolean);
+  if (!list.length) return;
+  _plMtgStorage().then(st => Promise.all(list.map(p => st.ref(p).delete().catch(e => {
+    if (e?.code !== 'storage/object-not-found') console.warn('[회의록] 첨부파일 지우기 실패', p, e?.code || e);
+  })))).catch(e => console.warn('[회의록] 첨부파일 지우기 — 저장소 도구 못 받음', e));
+}
+function _plMtgFilesEditHtml() {
+  const d = _plMtg, esc = _escHtml;
+  if (!d) return '';
+  const done = (d.files || []).map((f, i) => `<div class="pl-m-file"><span>${_plMtgFileIcon(f.name)}</span><span class="pl-m-fname" title="${esc(f.name)}">${esc(f.name)}</span><span class="pl-m-fsize">${_plMtgFileSize(f.size)}</span><button type="button" class="pl-m-fdel" onclick="_plMtgFileRemove(${i})" title="빼기">✕</button></div>`).join('');
+  const up = Object.values(_plMtgUploads).filter(u => u.d === d).map(u => `<div class="pl-m-file up"><span>⏳</span><span class="pl-m-fname">${esc(u.name)}</span><span class="pl-m-fsize">${u.pct}%</span><span class="pl-m-fbar"><span style="width:${u.pct}%"></span></span></div>`).join('');
+  return done + up;
+}
+function _plMtgFilesRefresh() { const el = document.getElementById('pl-m-files'); if (el) el.innerHTML = _plMtgFilesEditHtml(); }
+function _plMtgFileDrop(e) {
+  e.preventDefault();
+  e.currentTarget.classList.remove('over');
+  if (e.dataTransfer?.files?.length) _plMtgFileAdd(e.dataTransfer.files);
+}
+function _plMtgFilePick(input) { const fs = input.files; if (fs?.length) _plMtgFileAdd(fs); input.value = ''; }
+async function _plMtgFileAdd(fileList) {
+  const d = _plMtg;
+  if (!d) return;
+  const arr = [...fileList];
+  const big = arr.filter(f => f.size > PL_MTG_FILE_MAX);
+  if (big.length) alert('10MB가 넘는 파일은 올릴 수 없어요.\n\n' + big.map(f => `· ${f.name} (${_plMtgFileSize(f.size)})`).join('\n'));
+  const ok = arr.filter(f => f.size > 0 && f.size <= PL_MTG_FILE_MAX);
+  if (!ok.length) return;
+  let st;
+  try { st = await _plMtgStorage(); } catch (e) { window._libFail('fbstorage')(e); return; }
+  ok.forEach(f => {
+    const key = _plMtgTodoId();
+    const safe = f.name.replace(/[\\/#?\[\]*\u0000-\u001f]/g, '_').slice(-150) || 'file';
+    const path = `meetingFiles/${key}/${safe}`;
+    _plMtgUploads[key] = { name: f.name, pct: 0, d };
+    const task = st.ref(path).put(f, {
+      contentType: f.type || 'application/octet-stream',
+      contentDisposition: `inline; filename*=UTF-8''${encodeURIComponent(f.name)}`,
+      customMetadata: { by: currentUser?.id || '' },
+    });
+    task.on('state_changed',
+      s => { const u = _plMtgUploads[key]; if (u) { u.pct = s.totalBytes ? Math.floor(s.bytesTransferred / s.totalBytes * 100) : 0; _plMtgFilesRefresh(); } },
+      e => {
+        delete _plMtgUploads[key]; _plMtgFilesRefresh();
+        console.error('[회의록] 첨부파일 올리기 실패', f.name, e);
+        toast(`'${f.name}' 올리기에 실패했어요` + (e?.code === 'storage/unauthorized' ? ' (권한이 없어요 — 로그아웃 후 다시 로그인해 보세요)' : ' — 인터넷 연결을 확인하고 다시 올려 주세요'), 'err', 8000);
+      },
+      () => {
+        delete _plMtgUploads[key];
+        if (_plMtg !== d) { _plMtgFileDelPaths([path]); return; } // 다 올라가기 전에 창을 닫았으면 버림
+        d.files.push({ name: f.name, path, size: f.size, type: f.type || '', by: currentUser?.name || '', at: new Date().toISOString() });
+        (d._sessUp = d._sessUp || []).push(path);
+        _plMtgTmpSoon();
+        _plMtgFilesRefresh();
+      });
+  });
+  _plMtgFilesRefresh();
+}
+function _plMtgFileRemove(i) {
+  const d = _plMtg;
+  const f = d?.files?.[i];
+  if (!f) return;
+  if (!confirm(`'${f.name}' 파일을 뺄까요?`)) return;
+  d.files.splice(i, 1);
+  const fresh = !d.id || (d._sessUp || []).includes(f.path); // 저장된 회의록에 없는 파일 → 바로 지움
+  if (fresh) { _plMtgFileDelPaths([f.path]); d._sessUp = (d._sessUp || []).filter(p => p !== f.path); }
+  _plMtgTmpSoon();
+  _plMtgFilesRefresh();
+}
+// 파일 열기(읽기 창·나의 일지 펼침): 받을 주소를 묻는 동안 팝업이 막히지 않게 빈 창을 먼저 연다
+function plMtgFileOpen(logId, i) {
+  const l = PL_LOGS.find(x => x.id === logId);
+  const f = l?.meeting?.files?.[i];
+  if (!f) return;
+  const w = window.open('', '_blank');
+  if (w) { try { w.document.title = f.name; w.document.body.innerHTML = '<p style="font:14px sans-serif;color:#666;padding:20px">파일을 여는 중…</p>'; } catch (e) {} }
+  _plMtgStorage().then(st => st.ref(f.path).getDownloadURL()).then(url => {
+    if (w) { w.opener = null; w.location.href = url; } else location.href = url;
+  }).catch(e => {
+    if (w) w.close();
+    console.error('[회의록] 첨부파일 열기 실패', f.path, e);
+    toast(e?.code === 'storage/object-not-found' ? '파일이 지워져서 열 수 없어요' : '파일을 열지 못했어요. 다시 눌러 주세요.', 'err', 7000);
+  });
+}
+function _plMtgFilesViewHtml(l) {
+  const files = l.meeting?.files || [], esc = _escHtml;
+  if (!files.length) return '';
+  return `<div class="pl-mv-files">${files.map((f, i) => `<button type="button" class="pl-mv-file" onclick="event.stopPropagation();plMtgFileOpen('${esc(l.id)}',${i})" title="${esc(f.name)} 열기">${_plMtgFileIcon(f.name)} <span class="pl-mv-fname">${esc(f.name)}</span><span class="pl-mv-fsize">${_plMtgFileSize(f.size)}</span></button>`).join('')}</div>`;
 }
 function _plMtgActHint() {
   const el = document.getElementById('pl-m-act-hint');
@@ -10464,6 +10577,13 @@ function _plMtgFormHtml() {
     <label class="pl-m-k" for="pl-m-t-0">액션 아이템</label>
     <div class="pl-m-wide"><textarea class="form-input pl-m-act" id="pl-m-act" placeholder="할 일 / 담당자 / 기한 — 한 줄에 하나씩&#10;예) 단가표 전달 / 김철수 / 12.12&#10;담당자를 안 쓰면 내가 담당, 기한은 필수가 아니에요" oninput="_plMtgSet('actText',this.value);_plMtgActHint()">${esc(d.actText || '')}</textarea>
       <div id="pl-m-act-hint" class="pl-m-acthint"></div></div>
+
+    <label class="pl-m-k" for="pl-m-file">첨부파일</label>
+    <div class="pl-m-wide"><div class="pl-m-drop" onclick="document.getElementById('pl-m-file').click()"
+        ondragover="event.preventDefault();this.classList.add('over')" ondragleave="this.classList.remove('over')" ondrop="_plMtgFileDrop(event)">
+        📎 파일을 끌어다 놓거나 눌러서 고르기 <span class="form-hint">한 파일 10MB까지 · 여러 개 가능</span></div>
+      <input type="file" id="pl-m-file" multiple style="display:none;" onchange="_plMtgFilePick(this)">
+      <div id="pl-m-files" class="pl-m-files">${_plMtgFilesEditHtml()}</div></div>
   </div>`;
 }
 // 태그 칸 키: 목록 이동·선택은 콤보 그대로, 빈 칸에서 Backspace면 마지막 태그 빼기
@@ -10591,6 +10711,7 @@ function _plMtgBuildFields(d, base) {
     raw: d.raw || '',
     actions: todos.map(t => t.text).join('\n'), // 예전 형식(글 한 칸) 읽는 곳 대비
     todos,
+    files: (d.files || []).map(f => ({ name: f.name || '', path: f.path, size: +f.size || 0, type: f.type || '', by: f.by || '', at: f.at || '' })).filter(f => f.path),
     // 지금 창엔 없는 예전 칸 — 값이 있으면 그대로(1단계 첫 판에서 쓴 회의록 대비)
     summary: om.summary || '', terms: om.terms || [], mentions: om.mentions || [],
     aiOrig: om.aiOrig || null, // 2단계(AI 칸 나누기)에서 채움
@@ -10635,6 +10756,7 @@ async function plMtgSave() {
   if (_plTui) { try { d.raw = _plTui.getMarkdown(); } catch (e) { console.warn('[회의록] 편집기 값 읽기 실패', e); } }
   const err = _plMtgValidate(d);
   if (err) { alert(err); return; }
+  if (Object.values(_plMtgUploads).some(u => u.d === d)) { alert('파일을 올리는 중이에요. 다 올라간 뒤 저장해 주세요.'); return; }
   const actWarns = _plMtgParseActions(d.actText, d).warns;
   if (actWarns.length && !confirm('액션 아이템에서 못 알아본 부분이 있어요.\n\n' + actWarns.map(w => '· ' + w).join('\n') + '\n\n이대로 저장할까요?')) return;
   const btn = document.getElementById('pl-m-save');
@@ -10686,6 +10808,10 @@ async function plMtgSave() {
       if (!same(om.raw, nm.raw)) changed.push({ field: 'meeting.raw', label: '내용', before: '', after: '' });
       const todoSig = arr => (arr || []).map(t => [t.text, t.ownerId || old.writerId || '', t.due || '']); // 담당자 없던 예전 할 일 = 작성자
       if (!same(todoSig(om.todos), todoSig(nm.todos))) changed.push({ field: 'meeting.todos', label: '액션 아이템', before: '', after: '' });
+      const filePaths = arr => (arr || []).map(f => f.path);
+      if (!same(filePaths(om.files), filePaths(nm.files))) changed.push({ field: 'meeting.files', label: '첨부파일', before: (om.files || []).map(f => f.name).join(', '), after: nm.files.map(f => f.name).join(', ') });
+      const keepPaths = new Set(filePaths(nm.files));
+      _plMtgFileDelPaths(filePaths(om.files).filter(p => !keepPaths.has(p))); // 수정 창에서 뺀 예전 파일
       if (changed.length) {
         _plDb('projectLogHistory').add({ logId: d.id, changedBy: currentUser?.name || '', changedAt: now, changes: changed })
           .catch(e => console.error('[회의록] 이력 저장 실패', e));
@@ -10731,6 +10857,7 @@ function _plMtgDetailExtraHtml(log) {
     ? `<details class="pl-m-rawbox" onclick="event.stopPropagation();"><summary>회의 내용 보기</summary><div class="pl-m-body pl-md">${_plMdHtml(m.raw)}</div></details>` : '';
   return `<div class="pl-m-detail" onclick="event.stopPropagation();">
       <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;"><span class="form-hint" style="font-weight:700;">상대 회사</span>${parties || '<span class="td-dim">—</span>'}</div>
+      ${(m.files || []).length ? `<div style="margin-top:6px;">${_plMtgFilesViewHtml(log)}</div>` : ''}
       ${mentions}${raw}
     </div>`;
 }
@@ -11126,7 +11253,7 @@ function _plRenderMeetingRows() {
         <span class="pl-ml-top"><span>${_escHtml(wd)}</span><span>${_escHtml(l.writer || '')}</span></span>
         <span class="pl-ml-title">${_plHighlight(l.summary || '(제목 없음)', q)}<span id="pl-cmt-badge-${_escHtml(l.id)}">${_plCommentBadgeHtml(l.id)}</span></span>
         <span class="pl-ml-party">${parties || '—'}</span>
-        <span class="pl-ml-todo">${todoTxt}</span>
+        <span class="pl-ml-todo">${todoTxt}${(m.files || []).length ? ` · 📎${m.files.length}` : ''}</span>
       </button>`;
   });
   if (list.length > shown.length) html += `<button type="button" class="btn btn-outline btn-sm pl-ml-more" onclick="_plMtgShowN+=PL_MTG_SHOW_STEP;_plRenderMeetingRows()">더 보기 (${list.length - shown.length}건 더)</button>`;
@@ -11185,6 +11312,7 @@ function _plMtgViewHtml(l, q) {
       <div class="pl-mv-row"><span class="pl-mv-lbl">외부 참석</span><span class="pl-mv-val">${esc((m.external || []).join(', ')) || '<span class="td-dim">—</span>'}</span></div>
       <div class="pl-mv-row"><span class="pl-mv-lbl">우리 쪽</span><span class="pl-mv-val">${esc(ours)}</span></div>
     </div>
+    ${(m.files || []).length ? `<div class="pl-mv-sec"><div class="pl-mv-sh">첨부파일 <span class="form-hint">${m.files.length}개</span></div>${_plMtgFilesViewHtml(l)}</div>` : ''}
     ${todos.length ? `<div class="pl-mv-sec">
       <div class="pl-mv-sh">액션 아이템 <span class="form-hint">${st.done}/${st.n} 완료</span><span class="pl-mv-bar"><span style="width:${Math.round(st.done / st.n * 100)}%"></span></span></div>
       ${todoRows}</div>` : ''}
@@ -11229,6 +11357,7 @@ li .box{width:14px;height:14px;border:1.5px solid #9da3bc;border-radius:3px;flex
 li .tt{flex:1}li .tr{font-size:12px;color:#5c6380;white-space:nowrap}
 li.done .tt{text-decoration:line-through;color:#9da3bc}
 b.over{color:#c92a2a}
+.files{display:flex;flex-wrap:wrap;gap:6px}.files a{font-size:13px;border:1px solid #e3e6f0;border-radius:6px;padding:5px 10px;color:#1a1d2e;text-decoration:none;cursor:pointer}.files a:hover{border-color:#4c6ef5}.files small{color:#9da3bc;margin-left:4px}
 .body{font-size:14px;line-height:1.85}${PL_MD_CSS}
 @media print{body{background:#fff}.tools{display:none}.page{border:none;margin:0;max-width:none;padding:0}}
 </style></head><body>
@@ -11237,10 +11366,12 @@ b.over{color:#c92a2a}
 <div class="meta">회의록</div>
 <h1>${esc(l.summary || '')}</h1>
 <div class="info"><b>일시</b><span>${esc(_plMtgFmtWhen(m.date || l.logDate || '', m.time)) || '—'}</span>${m.place ? `<b>장소</b><span>${esc(m.place)}</span>` : ''}<b>상대 회사</b><span>${parties || '—'}</span><b>외부 참석</b><span>${esc((m.external || []).join(', ')) || '—'}</span><b>우리 쪽</b><span>${esc(ours)}</span></div>
+${(m.files || []).length ? `<h2>첨부파일</h2><div class="files">${m.files.map((f, i) => `<a id="f${i}" target="_blank" rel="noopener">${_plMtgFileIcon(f.name)} ${esc(f.name)} <small>${_plMtgFileSize(f.size)}</small></a>`).join('')}</div>` : ''}
 ${todos ? `<h2>액션 아이템</h2><ul>${todos}</ul>` : ''}
 <h2>회의 내용</h2><div class="body">${_plMdHtml(m.raw || '') || '<span style="color:#9da3bc">내용 없음</span>'}</div>
 </div></body></html>`);
   w.document.close();
+  if ((m.files || []).length) _plMtgStorage().then(st => m.files.forEach((f, i) => st.ref(f.path).getDownloadURL().then(url => { const a = w.document.getElementById('f' + i); if (a) a.href = url; }).catch(() => {}))).catch(() => {});
 }
 
 (function _plMtgInjectStyles() {
@@ -11284,6 +11415,22 @@ ${todos ? `<h2>액션 아이템</h2><ul>${todos}</ul>` : ''}
 .pl-todo-given summary{cursor:pointer;font-size:12.5px;padding:4px 0}
 .pl-m-act{width:100%;box-sizing:border-box;min-height:110px;resize:vertical;font-size:13px;line-height:1.7;}
 .pl-m-acthint{margin-top:4px;font-size:12px}
+.pl-m-drop{border:1.5px dashed var(--border2);border-radius:8px;padding:12px;text-align:center;font-size:13px;color:var(--text2);cursor:pointer;background:var(--surface)}
+.pl-m-drop:hover,.pl-m-drop.over{border-color:var(--accent);background:var(--accent-light);color:var(--text)}
+.pl-m-files{display:flex;flex-direction:column;gap:4px;margin-top:6px}
+.pl-m-files:empty{display:none}
+.pl-m-file{display:flex;align-items:center;gap:8px;font-size:12.5px;padding:5px 8px;border:1px solid var(--border);border-radius:6px;background:var(--surface);position:relative;overflow:hidden}
+.pl-m-fname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pl-m-fsize{color:var(--text3);font-size:11.5px;white-space:nowrap}
+.pl-m-fdel{border:none;background:none;color:var(--text3);cursor:pointer;font-size:12px;padding:0 2px}
+.pl-m-fdel:hover{color:var(--red)}
+.pl-m-fbar{position:absolute;left:0;bottom:0;height:2px;width:100%}
+.pl-m-fbar>span{display:block;height:100%;background:var(--accent)}
+.pl-mv-files{display:flex;flex-wrap:wrap;gap:6px}
+.pl-mv-file{display:inline-flex;align-items:center;gap:6px;font:inherit;font-size:12.5px;max-width:100%;padding:6px 10px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);cursor:pointer}
+.pl-mv-file:hover{border-color:var(--accent);background:var(--accent-light)}
+.pl-mv-fname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:320px}
+.pl-mv-fsize{color:var(--text3);font-size:11.5px}
 .pl-m-actrow{display:flex;gap:6px;line-height:1.6}
 .pl-m-actt{min-width:0}
 .pl-m-acto{color:var(--text2);white-space:nowrap}
