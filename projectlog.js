@@ -781,7 +781,6 @@ function _plRenderShell() {
           <button class="view-tab" id="pl-vt-mine" onclick="plSwitchTab('mine')">나의 일지</button>
         </div>
         <button class="btn btn-outline btn-sm" style="margin-left:auto;" onclick="_plOpenOnboarding()">❓도움말</button>
-        <button class="btn btn-outline btn-sm" onclick="_plOpenProgressGuide()">📊 진척률 기준 확인</button>
         <a class="btn btn-outline btn-sm" style="text-decoration:none;" href="help.html#log" target="_blank" rel="noopener">📖 기능 안내</a>
         <button class="btn btn-outline btn-sm" id="pl-btn-xlsx" style="display:none;" onclick="plOpenXlsxImport()">📥 엑셀 업로드</button>
         <!-- 빠른 작성(베타) 버튼 — 11/23 숨겼다가 2026-11-24 다시 표시(서버 정상 동작 확인) -->
@@ -2081,6 +2080,7 @@ function _plBuildProgressGuideModalShell() {
   const overlay = document.createElement('div');
   overlay.className = 'modal-overlay';
   overlay.id = 'pl-modal-progress';
+  overlay.style.zIndex = '210'; // 일지 작성·수정 창(100) 위에 뜨게 — 창 안 '📊 진척률 기준' 버튼에서 열림(12-11)
   overlay.innerHTML = `
     <div class="modal" style="width:640px;max-width:96vw;">
       <div class="modal-head">
@@ -4360,6 +4360,7 @@ function _plBuildWriteModalShell() {
           <span class="form-hint" id="pl-w-who"></span>
           <input type="date" max="9999-12-31" class="form-input f-mono" id="pl-w-date" style="width:150px;font-weight:700;" onmousedown="event.preventDefault();this.focus();try{this.showPicker&&this.showPicker()}catch(e){console.error('[projectlog] showPicker 실패',e);}">
         </div>
+        <button type="button" class="btn btn-outline btn-sm" style="margin-left:auto;margin-right:8px;" onclick="_plOpenProgressGuide()">📊 진척률 기준</button>
         <button class="modal-close" onclick="plCloseWrite()">✕</button>
       </div>
       <div style="display:flex;min-height:0;">
@@ -6900,6 +6901,7 @@ function _plBuildEditModalShell() {
           <div class="modal-title" style="display:flex;align-items:center;gap:8px;"><span id="pl-e-title">✎ 일지 수정</span></div>
           <div id="pl-e-badges" style="display:flex;gap:5px;margin-top:8px;flex-wrap:wrap;align-items:center;"></div>
         </div>
+        <button type="button" class="btn btn-outline btn-sm" style="margin-left:auto;margin-right:8px;" onclick="_plOpenProgressGuide()">📊 진척률 기준</button>
         <button class="modal-close" onclick="closeModal('pl-modal-edit')">✕</button>
       </div>
       <div class="modal-body" style="background:var(--bg);max-height:70vh;overflow-y:auto;">
