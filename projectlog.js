@@ -10404,7 +10404,7 @@ function _plTuiLoad() {
   }
   _plTuiP = window._libLoad('tui').then(() => new Promise(res => {
     const s = document.createElement('script'); // 한국어(도구 줄 안내) — 없어도 편집기는 됨
-    s.src = 'https://uicdn.toast.com/editor/3.2.3/i18n/ko-kr.min.js'; s.crossOrigin = 'anonymous';
+    s.src = 'https://uicdn.toast.com/editor/3.2.3/i18n/ko-kr.min.js'; // crossOrigin 붙이면 막힘(uicdn은 CORS 머리 없음)
     s.onload = s.onerror = () => res();
     document.head.appendChild(s);
   })).catch(e => { _plTuiP = null; throw e; });

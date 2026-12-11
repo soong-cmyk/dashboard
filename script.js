@@ -7987,7 +7987,7 @@ const _LIB_SRC = {
   exceljs: { g: 'ExcelJS',   src: 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js',               label: '엑셀' },
   pptx:    { g: 'PptxGenJS', src: 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.min.js',      label: 'PPT' },
   // 회의록 내용 편집기(노션처럼 바로 꾸며져 보이는 칸, 2026-12-11) — Toast UI Editor(NHN, MIT). 스타일·한국어는 projectlog.js _plTuiLoad가 같이 받음
-  tui:     { g: 'toastui',   src: 'https://uicdn.toast.com/editor/3.2.3/toastui-editor-all.min.js',               label: '편집기' },
+  tui:     { g: 'toastui',   src: 'https://uicdn.toast.com/editor/3.2.3/toastui-editor-all.min.js',               label: '편집기', noCors: true }, // uicdn은 CORS 머리(Access-Control-Allow-Origin)를 안 줘서 crossOrigin을 붙이면 받기가 막힘
 };
 // ── 진행 막대: 엑셀·PPT·AI 리포트처럼 몇 초 걸리는 일 (2026-12-02, 사용자 요청 — 일지 빠른작성 막대 모양) ──
 // const bz = _busyStart('엑셀 파일을 만드는 중…', 예상ms, 보이기까지ms); … bz.done();
@@ -8046,7 +8046,7 @@ function _libLoad(name) {
   const bz = _busyStart(L.label + ' 도구를 불러오는 중…', 1500, 200);
   _libPromises[name] = new Promise((resolve, reject) => {
     const s = document.createElement('script');
-    s.src = L.src; s.crossOrigin = 'anonymous';
+    s.src = L.src; if (!L.noCors) s.crossOrigin = 'anonymous';
     s.onload = () => { bz.done(); typeof window[L.g] !== 'undefined' ? resolve() : reject(new Error(name + ' 로드 후 전역 없음')); };
     s.onerror = () => { bz.done(); delete _libPromises[name]; s.remove(); reject(new Error(name + ' 라이브러리 받기 실패')); };
     document.head.appendChild(s);
