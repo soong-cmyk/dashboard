@@ -143,6 +143,20 @@ let _plWatchStarted = false;
 let _plExpanded = new Set();
 let _plPage = 1;
 const PL_PAGE_SIZE = 30;
+// 회의록(맨 끝 '회의록' 절) 상태 — 파일 위쪽에 둠: 파일을 읽는 도중 화면이 그려지면(plRenderActiveTab → 내 할 일 건수)
+// 아래쪽 let/const는 아직 초기화 전이라 오류가 나고 파일 나머지가 통째로 멈췄음(2026-12-11)
+const PL_MTG_GEN_LABELS = new Set(['일시·장소', '참석', '요약', '조건', '할 일']);
+const PL_MTG_TMP_TTL = 7 * 864e5;
+let _plMtg = null;          // 작성·수정 중인 회의록
+let _plMtgPartyCache = [];  // 상대 회사 검색 결과
+let _plMtgUserCache = [];   // 우리 쪽 참석자 검색 결과
+let _plMtgTmpT = null;
+let _plMtgOfferItems = [];
+let _plMtgLinkCtx = null, _plMtgLinkCache = [];
+let _plTodoOpen = false, _plTodoShowDone = false;
+let _plMtgWatchStarted = false;
+let _plMtgSel = null, _plMtgViewKey = '', _plMtgShowN = 60, _plMtgMobileView = false;
+const PL_MTG_SHOW_STEP = 60;
 
 // toISOString()은 UTC로 변환한 뒤 자르기 때문에 한국(UTC+9)에서는 자정~오전9시 사이거나
 // 날짜 연산(하루 이동 등) 뒤에 호출하면 로컬 날짜가 하루 밀리거나 당겨질 수 있다.
@@ -815,7 +829,8 @@ function plRenderActiveTab() {
   // old 일지 탭 삭제(2026-09-21) 이후의 안전망 — 과거 세션의 history.state.plTab이 'log'로
   // 남아있다가 뒤로가기 등으로 복원돼도 지금 쓰는 탭으로 대체한다.
   else plRenderLogNewTab();
-  if (typeof _plMtgTodoRefresh === 'function') _plMtgTodoRefresh(); // '내 할 일' 건수·열린 목록(일지가 바뀌면 여기로 옴)
+  // '내 할 일' 건수·열린 목록(일지가 바뀌면 여기로 옴). 여기서 오류가 나도 탭 화면은 그대로 그려지게
+  try { if (typeof _plMtgTodoRefresh === 'function') _plMtgTodoRefresh(); } catch (e) { console.error('[회의록] 내 할 일 갱신 실패', e); }
   // 표가 좁은 화면/확대 배율에서 컬럼이 잘려 보이는 대신, 정산·KPI 화면과 같은 방식(플로팅
   // 가로스크롤바)으로 화면 하단에 스크롤바를 띄운다 — 탭이 뭐든 렌더 직후 한 번씩 동기화
   // (2026-09-10, 사용자 요청).
@@ -9904,12 +9919,6 @@ if (window._fbWhenDataStart) window._fbWhenDataStart(() => setTimeout(() => { _p
 // · 기존 화면(일지·광고주·매체 탭·챗봇)에서도 읽히도록 summary(제목)·detail(일시·장소·참석·할 일 줄)을 같이 만든다.
 //   detail 중 회의록이 만든 줄(PL_MTG_GEN_LABELS)은 수정 때 다시 만들고, 'ㄴ 추가'로 붙인 줄은 그대로 둔다.
 // · progress는 비움(null) — 액션 아이템을 '나의 미완료 일지'에 올리는 건 3단계.
-const PL_MTG_GEN_LABELS = new Set(['일시·장소', '참석', '요약', '조건', '할 일']);
-const PL_MTG_TMP_TTL = 7 * 864e5;
-let _plMtg = null;          // 작성·수정 중인 회의록
-let _plMtgPartyCache = [];  // 상대 회사 검색 결과
-let _plMtgUserCache = [];   // 우리 쪽 참석자 검색 결과
-let _plMtgTmpT = null;
 
 function _plIsMeeting(log) { return !!log && log.kind === 'meeting'; }
 function _plMtgEmpty() {
@@ -10579,7 +10588,6 @@ function _plMtgUnregMatches(kind, company) {
   });
   return out;
 }
-let _plMtgOfferItems = [];
 function _plMtgOfferLink(kind, company) {
   if (!company || !currentUser) return;
   _plMtgEnsureLoaded();
@@ -10669,7 +10677,6 @@ async function _plMtgLinkParties(items) {
   return n;
 }
 // 상세 펼침의 [연결] — 검색해서 직접 고르기
-let _plMtgLinkCtx = null, _plMtgLinkCache = [];
 function plMtgLinkOpen(logId, idx) {
   const log = PL_LOGS.find(l => l.id === logId);
   const p = log?.meeting?.parties?.[idx];
@@ -10721,7 +10728,6 @@ async function _plMtgLinkPick(i) {
 // · 목록 = 회의록 액션 아이템 중 담당자가 나인 것(완료 안 한 것). '완료한 것도 보기'·'내가 맡긴 할 일'(내가 쓴 회의록에서 남이 담당)도.
 // · 정렬: 기한 지난 것 → 기한 가까운 순 → 기한 없음(회의일 최근 순).
 // · 완료 체크는 담당자·회의록 작성자·관리자만. 체크하면 meeting.todos[].done/doneAt/doneBy + 일지 'ㄴ 할 일' 줄도 다시 만들고 이력 남김.
-let _plTodoOpen = false, _plTodoShowDone = false;
 function _plMtgTodoOwnerId(log, t) { return t.ownerId || log.writerId || ''; }
 function _plMtgCanCheck(log, t) {
   const me = currentUser?.id;
@@ -10841,7 +10847,6 @@ function plMtgGoTo(logId) {
 }
 
 // ── 회의록 탭 ──
-let _plMtgWatchStarted = false;
 function _plMtgEnsureLoaded() {
   // 회의록은 기간과 상관없이 전부 — 회의록만 따로 구독(최근 2개월 구독 밖의 옛 회의록도 보이게)
   if (_plMtgWatchStarted || _plFullyWatching || !window._db) return;
@@ -10902,8 +10907,6 @@ function _plMtgFiltered() {
 // · 고른 회의록이 필터에서 빠지면 목록 첫 번째로. 휴대폰(≤768px)은 목록만 보이다가 고르면 읽기 창, '← 목록'으로 돌아감.
 // · 일지가 바뀔 때마다 다시 그리지만, 읽기 창은 그 회의록이 실제로 바뀌었을 때만 다시 그림(쓰던 댓글이 날아가지 않게). 목록 스크롤 위치는 유지.
 // · '새 창'은 읽기 전용 한 장을 새 창에 그림(대시보드를 또 띄우지 않음 — 데이터 다시 받는 비용 없음). 인쇄 버튼 포함.
-let _plMtgSel = null, _plMtgViewKey = '', _plMtgShowN = 60, _plMtgMobileView = false;
-const PL_MTG_SHOW_STEP = 60;
 function _plMtgTodoStat(l) {
   const todos = (l.meeting?.todos || []);
   const today = _plTodayStr();
