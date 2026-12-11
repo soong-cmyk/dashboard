@@ -7986,6 +7986,8 @@ const _LIB_SRC = {
   xlsx:    { g: 'XLSX',      src: 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js',            label: '엑셀' },
   exceljs: { g: 'ExcelJS',   src: 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js',               label: '엑셀' },
   pptx:    { g: 'PptxGenJS', src: 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.min.js',      label: 'PPT' },
+  // 회의록 내용 편집기(노션처럼 바로 꾸며져 보이는 칸, 2026-12-11) — Toast UI Editor(NHN, MIT). 스타일·한국어는 projectlog.js _plTuiLoad가 같이 받음
+  tui:     { g: 'toastui',   src: 'https://uicdn.toast.com/editor/3.2.3/toastui-editor-all.min.js',               label: '편집기' },
 };
 // ── 진행 막대: 엑셀·PPT·AI 리포트처럼 몇 초 걸리는 일 (2026-12-02, 사용자 요청 — 일지 빠른작성 막대 모양) ──
 // const bz = _busyStart('엑셀 파일을 만드는 중…', 예상ms, 보이기까지ms); … bz.done();

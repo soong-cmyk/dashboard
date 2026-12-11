@@ -157,9 +157,10 @@ let _plTodoOpenByTab = { mine: true, meeting: false }, _plTodoShowDone = false; 
 let _plMtgWatchStarted = false;
 let _plMtgSel = null, _plMtgViewKey = '', _plMtgShowN = 60, _plMtgMobileView = false;
 const PL_MTG_SHOW_STEP = 60;
+let _plTui = null, _plTuiP = null, _plTuiSeq = 0; // 회의록 내용 편집기(Toast UI) 인스턴스·불러오기 약속·마운트 순번
 const PL_MD_BULLET = /^(\s*)([-*•·]|ㄴ)\s+/;
 const PL_MD_NUM = /^(\s*)(\d+)[.)]\s+/;
-const PL_MD_CSS = `.md-gap{height:.7em}.md-hr{border:none;border-top:1px solid #e3e6f0;margin:10px 0}.md-h{font-weight:700;margin:10px 0 4px}.md-h1{font-size:1.25em}.md-h2{font-size:1.12em}.md-h3{font-size:1.02em}.md-li{display:flex;gap:7px}.md-mk{flex-shrink:0;color:#5c6380;min-width:.8em}.md-num{min-width:1.4em;text-align:right}.md-p,.md-li>span:last-child{white-space:pre-wrap;overflow-wrap:anywhere}`;
+const PL_MD_CSS = `.md-gap{height:.7em}.md-hr{border:none;border-top:1px solid #e3e6f0;margin:10px 0}.md-h{font-weight:700;margin:10px 0 4px}.md-h1{font-size:1.25em}.md-h2{font-size:1.12em}.md-h3{font-size:1.02em}.md-li{display:flex;gap:7px}.md-mk{flex-shrink:0;color:#5c6380;min-width:.8em}.md-num{min-width:1.4em;text-align:right}.md-p,.md-li>span:last-child{white-space:pre-wrap;overflow-wrap:anywhere}.md-q{border-left:3px solid #cdd1e0;padding:2px 10px;color:#5c6380;margin:2px 0}.md-done>span:last-child{text-decoration:line-through;color:#9da3bc}.md-task.on{color:#2f9e44}`;
 
 // toISOString()은 UTC로 변환한 뒤 자르기 때문에 한국(UTC+9)에서는 자정~오전9시 사이거나
 // 날짜 연산(하루 이동 등) 뒤에 호출하면 로컬 날짜가 하루 밀리거나 당겨질 수 있다.
@@ -10101,6 +10102,7 @@ function _plMtgBuildShell() {
   new MutationObserver(() => {
     if (ov.classList.contains('open')) return;
     if (_plMtg && !_plMtg.id) _plMtgTmpSaveNow();
+    _plTuiDestroy();
     _plMtg = null;
   }).observe(ov, { attributes: true, attributeFilter: ['class'] });
 }
@@ -10143,9 +10145,11 @@ function plWriteToMeeting() {
 // 칸 전체를 다시 그리는 건 상대 회사·참석자 칩이 바뀔 때만 — 글자 칸은 입력 중 다시 그리지 않음(커서 유지)
 function _plMtgRender() {
   if (!_plMtg) return;
+  _plTuiDestroy(); // 칸을 다시 그리면 편집기도 새로
   const el = document.getElementById('pl-m-form');
   if (el) el.innerHTML = _plMtgFormHtml();
   _plMtgWhenHint();
+  _plTuiMount();
 }
 function _plMtgRenderChips() {
   const p = document.getElementById('pl-m-parties'); if (p) p.innerHTML = _plMtgPartyChipsHtml();
@@ -10341,27 +10345,98 @@ function _plMdTogglePreview() {
   document.querySelectorAll('.pl-md-bar button:not(.pl-md-prev)').forEach(b => { b.disabled = on; });
   if (!on) ta.focus();
 }
-// 글자 → 보여줄 HTML(읽기 창·새 창·상세 펼침 공용). 한 줄 = 한 블록, 목록은 들여쓰기 단계만큼 안으로.
+// 글자 → 보여줄 HTML(읽기 창·새 창·상세 펼침 공용). 한 줄 = 한 블록.
+// 글자 칸(서식 도구)과 편집기(Toast UI)가 쓰는 기호를 둘 다 읽음: 제목 #~######, **굵게**, *기울임*, ~~취소선~~, [글](주소), 맨 주소,
+// 목록(- * • · ㄴ / 1. 1)), 할 일 목록([ ] [x]), 인용(>), 구분선(--- *** ___), 편집기가 넣는 <br>, 역슬래시 이스케이프(\*).
+// 목록 들여쓰기는 칸 수가 아니라 '앞 항목보다 더 들어갔는지'로 단계를 셈(글자 칸 2칸·편집기 3~4칸 둘 다 맞게).
 function _plMdHtml(text, q) {
-  const inline = s => {
+  const inline = raw => {
+    const keep = []; // 이스케이프된 기호는 꾸밈에 안 쓰이게 잠시 빼 둠
+    let s = String(raw).replace(/<br\s*\/?>/gi, '\n').replace(/\\([\\`*_{}\[\]()#+\-.!|~<>])/g, (m, c) => { keep.push(c); return `\u0001${keep.length - 1}\u0001`; });
     let h = q ? _plHighlight(s, q) : _escHtml(s);
-    h = h.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
-    if (!q) h = h.replace(/(https?:\/\/[^\s<]+[^\s<.,)\]])/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>');
-    return h;
+    h = h.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/(^|[^*\w])\*(?!\s)([^*]+?)\*(?!\w)/g, '$1<i>$2</i>').replace(/~~(.+?)~~/g, '<s>$1</s>');
+    if (!q) {
+      const links = [];
+      h = h.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (m, t, u) => { links.push(`<a href="${u}" target="_blank" rel="noopener noreferrer">${t}</a>`); return `\u0002${links.length - 1}\u0002`; });
+      h = h.replace(/(https?:\/\/[^\s<\u0002]+[^\s<.,)\]\u0002])/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>');
+      h = h.replace(/\u0002(\d+)\u0002/g, (m, i) => links[+i]);
+    }
+    return h.replace(/\u0001(\d+)\u0001/g, (m, i) => _escHtml(keep[+i]));
   };
-  const lv = sp => Math.min(6, Math.floor(sp.replace(/\t/g, '  ').length / 2));
+  const stack = []; // 목록 들여쓰기 칸 수
+  const levelOf = n => { while (stack.length && stack[stack.length - 1] >= n) stack.pop(); const lv = stack.length; stack.push(n); return Math.min(lv, 6); };
+  const width = sp => sp.replace(/\t/g, '    ').length;
   return String(text || '').replace(/\r\n?/g, '\n').split('\n').map(line => {
-    if (!line.trim()) return '<div class="md-gap"></div>';
+    if (!line.trim() || /^\s*<br\s*\/?>\s*$/i.test(line)) return '<div class="md-gap"></div>';
     let m;
-    if (/^\s*(-{3,}|_{3,}|={3,})\s*$/.test(line)) return '<hr class="md-hr">';
-    if ((m = line.match(/^\s*(#{1,3})\s+(.*)$/))) return `<div class="md-h md-h${m[1].length}">${inline(m[2])}</div>`;
-    if ((m = line.match(PL_MD_BULLET))) return `<div class="md-li" style="margin-left:${lv(m[1]) * 18}px"><span class="md-mk">${m[2] === 'ㄴ' ? 'ㄴ' : '•'}</span><span>${inline(line.slice(m[0].length))}</span></div>`;
-    if ((m = line.match(PL_MD_NUM))) return `<div class="md-li" style="margin-left:${lv(m[1]) * 18}px"><span class="md-mk md-num">${m[2]}.</span><span>${inline(line.slice(m[0].length))}</span></div>`;
+    if (/^\s*([-*_=])(\s*\1){2,}\s*$/.test(line)) { stack.length = 0; return '<hr class="md-hr">'; }
+    if ((m = line.match(/^\s*(#{1,6})\s+(.*)$/))) { stack.length = 0; return `<div class="md-h md-h${Math.min(3, m[1].length)}">${inline(m[2])}</div>`; }
+    if ((m = line.match(/^\s*>\s?(.*)$/))) { stack.length = 0; return `<div class="md-q">${inline(m[1])}</div>`; }
+    const li = line.match(PL_MD_BULLET), ol = !li && line.match(PL_MD_NUM);
+    if (li || ol) {
+      const mm = li || ol;
+      const lv = levelOf(width(mm[1]));
+      let body = line.slice(mm[0].length), mk = li ? (mm[2] === 'ㄴ' ? 'ㄴ' : '•') : `${mm[2]}.`, cls = li ? 'md-mk' : 'md-mk md-num';
+      const task = body.match(/^\[([ xX])\]\s+/);
+      if (task) { const on = task[1] !== ' '; mk = on ? '☑' : '☐'; cls = 'md-mk md-task' + (on ? ' on' : ''); body = body.slice(task[0].length); }
+      return `<div class="md-li${task && task[1] !== ' ' ? ' md-done' : ''}" style="margin-left:${lv * 18}px"><span class="${cls}">${mk}</span><span>${inline(body)}</span></div>`;
+    }
     const sp = line.match(/^\s*/)[0];
-    return `<div class="md-p"${sp ? ` style="margin-left:${lv(sp) * 18}px"` : ''}>${inline(line.trim())}</div>`;
+    if (!sp) stack.length = 0;
+    const lv = sp && stack.length ? Math.min(stack.length, 6) : 0; // 목록 아래 들여쓴 줄 = 그 항목에 딸린 글
+    return `<div class="md-p"${lv ? ` style="margin-left:${lv * 18}px"` : ''}>${inline(line.trim())}</div>`;
   }).join('');
 }
 // 새 창(따로 뜨는 문서)에 넣는 서식 스타일 — 읽기 창 .pl-md 와 같게
+
+// ── 내용 칸 = 노션처럼 바로 꾸며져 보이는 편집기(2026-12-11, 사용자 확정) ──
+// · Toast UI Editor 3.2.3(NHN, MIT, 한글 입력 안정) 위지윅 모드. 회의록 작성 창을 처음 열 때만 받음(본체 534KB+스타일 165KB, 첫 화면 영향 없음).
+// · 저장은 그대로 글자(마크다운) — getMarkdown()을 meeting.raw에. 검색·챗봇·알림·읽기 창(_plMdHtml) 그대로.
+// · 받는 동안·받기 실패 시엔 아래 글자 칸+서식 도구(위 '내용 칸 서식')로 씀 — 실패해도 회의록은 쓸 수 있음.
+// · usageStatistics:false — 편집기 회사로 사용 통계를 보내지 않게.
+function _plTuiLoad() {
+  if (window.toastui?.Editor) return Promise.resolve();
+  if (_plTuiP) return _plTuiP;
+  if (!document.getElementById('pl-tui-css')) {
+    const l = document.createElement('link');
+    l.id = 'pl-tui-css'; l.rel = 'stylesheet'; l.href = 'https://uicdn.toast.com/editor/3.2.3/toastui-editor.min.css';
+    document.head.appendChild(l);
+  }
+  _plTuiP = window._libLoad('tui').then(() => new Promise(res => {
+    const s = document.createElement('script'); // 한국어(도구 줄 안내) — 없어도 편집기는 됨
+    s.src = 'https://uicdn.toast.com/editor/3.2.3/i18n/ko-kr.min.js'; s.crossOrigin = 'anonymous';
+    s.onload = s.onerror = () => res();
+    document.head.appendChild(s);
+  })).catch(e => { _plTuiP = null; throw e; });
+  return _plTuiP;
+}
+function _plTuiDestroy() {
+  _plTuiSeq++;
+  if (_plTui) { try { _plTui.destroy(); } catch (e) { /* 무시 */ } _plTui = null; }
+}
+function _plTuiMount() {
+  if (!window._libLoad) return;
+  const seq = ++_plTuiSeq;
+  _plTuiLoad().then(() => {
+    if (seq !== _plTuiSeq || !_plMtg) return; // 그사이 창을 닫았거나 다시 그림
+    const host = document.getElementById('pl-tui'), fallback = document.getElementById('pl-md-ed'), ta = document.getElementById('pl-m-raw');
+    if (!host || !fallback) return;
+    if (ta && document.activeElement === ta && ta.value !== (_plMtg.raw || '')) _plMtg.raw = ta.value;
+    const ed = new window.toastui.Editor({
+      el: host, height: '420px', minHeight: '260px',
+      initialEditType: 'wysiwyg', hideModeSwitch: true, previewStyle: 'tab',
+      initialValue: _plMtg.raw || '', placeholder: '회의 내용',
+      language: 'ko-KR', usageStatistics: false, autofocus: false,
+      toolbarItems: [['heading', 'bold', 'strike'], ['ul', 'ol', 'task', 'indent', 'outdent'], ['hr', 'quote', 'link']],
+      events: { change: () => { if (_plTui === ed && _plMtg) _plMtgSet('raw', ed.getMarkdown()); } },
+    });
+    _plTui = ed;
+    host.style.display = '';
+    fallback.style.display = 'none';
+  }).catch(e => {
+    console.warn('[회의록] 편집기를 못 불러와 글자 칸으로 씀', e);
+  });
+}
 
 // 상대 회사·우리 쪽 참석자는 메일 받는 사람 칸처럼 — 고른 이름이 입력칸 안에 네모 태그로 붙고, 그 뒤에 이어서 검색(12-10 사용자 피드백: 동그란 라벨 X)
 function _plMtgPartyChipsHtml() {
@@ -10409,7 +10484,7 @@ function _plMtgFormHtml() {
       <div class="combo-list" id="pl-m-user-list" style="display:none;"></div></div>
 
     <label class="pl-m-k" for="pl-m-raw">내용</label>
-    <div class="pl-m-wide"><div class="pl-md-ed">
+    <div class="pl-m-wide"><div id="pl-tui" class="pl-tui" style="display:none;"></div><div class="pl-md-ed" id="pl-md-ed">
       <div class="pl-md-bar" role="toolbar" aria-label="서식">
         <button type="button" onmousedown="event.preventDefault()" onclick="_plMdApply('h')" title="소제목 (줄 앞에 ##)"><b>제목</b></button>
         <button type="button" onmousedown="event.preventDefault()" onclick="_plMdApply('b')" title="굵게 (Ctrl+B)"><b>B</b></button>
@@ -10596,6 +10671,7 @@ function _plMtgNotifyTodos(logId, title, prevTodos, todos) {
 async function plMtgSave() {
   const d = _plMtg;
   if (!d) return;
+  if (_plTui) { try { d.raw = _plTui.getMarkdown(); } catch (e) { console.warn('[회의록] 편집기 값 읽기 실패', e); } }
   const err = _plMtgValidate(d);
   if (err) { alert(err); return; }
   const btn = document.getElementById('pl-m-save');
@@ -11303,6 +11379,12 @@ ${todos ? `<h2>액션 아이템</h2><ul>${todos}</ul>` : ''}
 .pl-md .md-num{min-width:1.4em;text-align:right}
 .pl-md .md-p,.pl-md .md-li>span:last-child{white-space:pre-wrap;overflow-wrap:anywhere}
 .pl-md>:first-child.md-h{margin-top:0}
+.pl-md .md-q{border-left:3px solid var(--border2);padding:2px 10px;color:var(--text2);margin:2px 0}
+.pl-md .md-done>span:last-child{text-decoration:line-through;color:var(--text3)}
+.pl-md .md-task.on{color:var(--green)}
+.pl-tui .toastui-editor-defaultUI{border-color:var(--border2);border-radius:var(--radius-sm,6px)}
+.pl-tui .toastui-editor-contents{font-family:inherit;font-size:13.5px}
+.pl-tui .toastui-editor-contents p{margin:2px 0}
 .pl-mtg-split{display:grid;grid-template-columns:340px minmax(0,1fr);height:calc(100vh - 200px);min-height:460px;background:var(--surface);border:1px solid var(--border);border-radius:10px;overflow:hidden}
 .pl-mtg-list{border-right:1px solid var(--border);overflow-y:auto;min-height:0;padding-bottom:10px}
 .pl-mtg-view{overflow-y:auto;min-height:0;padding:22px 30px 30px}
