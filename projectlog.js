@@ -2896,6 +2896,8 @@ async function plJumpToLog(logId) {
     // 서브탭 하나만 렌더되므로, 로그가 로딩된 뒤에는 그게 속한 쪽(작성/관련·멘션)으로 미리 전환해둬야
     // 엉뚱한 탭을 보고 있다가 못 찾는 일이 없다.
     const log = PL_LOGS.find(l => l.id === logId);
+    // 회의록(할 일 담당자는 작성자·참석자가 아닐 수 있어 '나의 일지'에 없음)은 회의록 탭에서 펼쳐 보여줌(2026-12-11)
+    if (log && _plIsMeeting(log)) { plMtgGoTo(logId); return; }
     if (log) {
       _plMineSubTab = (log.writerId === currentUser?.id) ? 'written' : 'involved';
       document.getElementById('pl-mine-vt-written')?.classList.toggle('active', _plMineSubTab === 'written');
@@ -10426,6 +10428,23 @@ function _plMtgBuildFields(d, base) {
     meeting,
   };
 }
+// 할 일 담당자 지정 알림(2026-12-11, 사용자 확정): 새로 맡게 된 사람에게만(새 할 일이거나 담당자가 바뀐 할 일), 사람당 1건으로 묶음.
+// 내가 나에게 맡긴 건 알림 없음. 🔔과 슬랙 DM(notifyToSlack)이 같은 문서를 씀 — 슬랙 [바로가기] 링크는 functions PL_NOTIF_TYPES에 'pl_todo'가 있어야 붙음.
+function _plMtgNotifyTodos(logId, title, prevTodos, todos) {
+  const prevOwner = new Map((prevTodos || []).filter(t => t.id).map(t => [t.id, t.ownerId || '']));
+  const prevByText = new Map((prevTodos || []).map(t => [t.text, t.ownerId || ''])); // id 없던 12-10 할 일 대비
+  const byOwner = new Map();
+  (todos || []).forEach(t => {
+    if (!t.ownerId || t.ownerId === currentUser?.id || t.done) return;
+    if (prevOwner.has(t.id) ? prevOwner.get(t.id) === t.ownerId : prevByText.has(t.text)) return;
+    if (!byOwner.has(t.ownerId)) byOwner.set(t.ownerId, []);
+    byOwner.get(t.ownerId).push(t);
+  });
+  byOwner.forEach((list, uid) => {
+    const items = list.map(t => `${t.text}${t.due ? ` (~${_plMtgFmtWhen(t.due, '')})` : ''}`).join(' / ');
+    _fbSaveNotification(uid, 'pl_todo', `${currentUser?.name || ''}님이 회의록 "${title}"의 할 일 ${list.length}건을 회원님께 맡겼습니다: ${items}`, { logId, actorName: currentUser?.name });
+  });
+}
 async function plMtgSave() {
   const d = _plMtg;
   if (!d) return;
@@ -10458,6 +10477,7 @@ async function plMtgSave() {
         if (!c.id || c.id === currentUser?.id) return;
         _fbSaveNotification(c.id, 'pl_collab', `${currentUser?.name || ''}님이 회의록 "${doc.summary}"의 참석자(공동작업자)로 회원님을 넣었습니다.`, { logId: doc.id, actorName: currentUser?.name });
       });
+      _plMtgNotifyTodos(doc.id, doc.summary, [], doc.meeting.todos);
       _plMtgTmpClear();
       _plMtg = null;
       closeModal('pl-modal-meeting');
@@ -10487,6 +10507,7 @@ async function plMtgSave() {
         if (prevCollab.has(c.id) || c.id === currentUser?.id) return;
         _fbSaveNotification(c.id, 'pl_collab', `${currentUser?.name || ''}님이 회의록 "${upd.summary}"의 참석자(공동작업자)로 회원님을 넣었습니다.`, { logId: d.id, actorName: currentUser?.name });
       });
+      _plMtgNotifyTodos(d.id, upd.summary, om.todos, nm.todos);
       _plMtg = null;
       closeModal('pl-modal-meeting');
       toast(changed.length ? '✓ 회의록을 수정했습니다' : '바뀐 내용이 없어요', changed.length ? 'ok' : 'warn');
@@ -10809,7 +10830,13 @@ function plMtgGoTo(logId) {
   const idx = _plMtgFiltered().findIndex(l => l.id === logId);
   _plMtgPage = idx < 0 ? 1 : Math.floor(idx / PL_MTG_PAGE_SIZE) + 1;
   _plRenderMeetingRows();
-  setTimeout(() => document.getElementById('pl-mtg-row-' + logId)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 50);
+  setTimeout(() => {
+    const row = document.getElementById('pl-mtg-row-' + logId);
+    if (!row) return;
+    row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    row.classList.add('pl-jump-flash');
+    setTimeout(() => row.classList.remove('pl-jump-flash'), 1500);
+  }, 50);
 }
 
 // ── 회의록 탭 ──
