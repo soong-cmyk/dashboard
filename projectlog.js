@@ -10728,7 +10728,7 @@ async function _plMtgLinkPick(i) {
 // · 정렬: 기한 지난 것 → 기한 가까운 순 → 기한 없음(회의일 최근 순).
 // · 완료 체크는 담당자·회의록 작성자·관리자만. 체크하면 meeting.todos[].done/doneAt/doneBy + 일지 'ㄴ 할 일' 줄도 다시 만들고 이력 남김.
 // 할 일 구분값: 아이디(12-11~). 12-10에 만든 할 일은 아이디가 없어 순서('#0')로 — 체크하면 그때 아이디가 붙음
-function _plMtgTodoKey(t, i) { return t.id || ('#' + i); }
+function _plMtgTodoKeyOf(t, i) { return t.id || ('#' + i); }
 function _plMtgTodoOwnerId(log, t) { return t.ownerId || log.writerId || ''; }
 function _plMtgCanCheck(log, t) {
   const me = currentUser?.id;
@@ -10738,7 +10738,7 @@ function _plMtgTodoItems(filterFn) {
   const out = [];
   PL_LOGS.forEach(l => {
     if (!_plIsMeeting(l)) return;
-    (l.meeting?.todos || []).forEach((t, i) => { if (filterFn(l, t)) out.push({ log: l, t, key: _plMtgTodoKey(t, i) }); });
+    (l.meeting?.todos || []).forEach((t, i) => { if (filterFn(l, t)) out.push({ log: l, t, key: _plMtgTodoKeyOf(t, i) }); });
   });
   const today = _plTodayStr();
   const rank = x => x.t.done ? 3 : (x.t.due && x.t.due < today) ? 0 : x.t.due ? 1 : 2;
@@ -10809,7 +10809,7 @@ async function plMtgTodoToggle(logId, todoId, done, el) {
   const log = PL_LOGS.find(l => l.id === logId);
   const meeting = Object.assign({}, log?.meeting || {});
   const todos = (meeting.todos || []).map(t => ({ ...t }));
-  const t = todos.find((x, i) => _plMtgTodoKey(x, i) === todoId);
+  const t = todos.find((x, i) => _plMtgTodoKeyOf(x, i) === todoId);
   todos.forEach(x => { if (!x.id) x.id = _plMtgTodoId(); }); // 12-10에 만든(아이디 없는) 할 일은 처음 체크할 때 아이디를 붙여 저장
   if (!log || !t) { toast('할 일을 찾을 수 없어요. 새로고침 후 다시 해 주세요.', 'err'); if (el) el.checked = !done; return; }
   if (!_plMtgCanCheck(log, t)) { toast('담당자·회의록 작성자만 체크할 수 있어요', 'warn'); if (el) el.checked = !done; return; }
@@ -10986,7 +10986,7 @@ function _plMtgViewHtml(l, q) {
     const can = _plMtgCanCheck(l, t);
     const right = t.done ? `${esc(t.ownerName || l.writer || '')} · ${t.doneAt ? esc(_plFmtDateTimeLocal(t.doneAt).slice(3, 8).replace('-', '.')) + ' 완료' : '완료'}`
       : `${esc(t.ownerName || l.writer || '')}${t.due ? ` · <b class="${over ? 'pl-mv-over' : ''}">~${esc(_plMtgFmtWhen(t.due, ''))}${over ? ' 지남' : ''}</b>` : ''}`;
-    return `<label class="pl-mv-todo${t.done ? ' done' : ''}"><input type="checkbox" ${t.done ? 'checked' : ''} ${can ? '' : 'disabled title="담당자·회의록 작성자만 체크할 수 있어요"'} onchange="plMtgTodoToggle('${esc(l.id)}','${esc(_plMtgTodoKey(t, ti))}',this.checked,this)"><span class="pl-mv-tt">${esc(t.text)}</span><span class="pl-mv-tr">${right}</span></label>`;
+    return `<label class="pl-mv-todo${t.done ? ' done' : ''}"><input type="checkbox" ${t.done ? 'checked' : ''} ${can ? '' : 'disabled title="담당자·회의록 작성자만 체크할 수 있어요"'} onchange="plMtgTodoToggle('${esc(l.id)}','${esc(_plMtgTodoKeyOf(t, ti))}',this.checked,this)"><span class="pl-mv-tt">${esc(t.text)}</span><span class="pl-mv-tr">${right}</span></label>`;
   }).join('');
   const kept = (l.detail || []).filter(x => !PL_MTG_GEN_LABELS.has(x.label)); // 'ㄴ 추가'로 붙인 줄
   const mentions = (m.mentions || []).length ? `<div class="form-hint" style="margin-top:6px;">언급된 이름(연결 안 함): ${(m.mentions || []).map(esc).join(', ')}</div>` : '';
