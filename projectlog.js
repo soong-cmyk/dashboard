@@ -10237,7 +10237,7 @@ function _plMtgFilesEditHtml() {
   const d = _plMtg, esc = _escHtml;
   if (!d) return '';
   const done = (d.files || []).map((f, i) => `<div class="pl-m-file"><span>${_plMtgFileIcon(f.name)}</span><span class="pl-m-fname" title="${esc(f.name)}">${esc(f.name)}</span><span class="pl-m-fsize">${_plMtgFileSize(f.size)}</span><button type="button" class="pl-m-fdel" onclick="_plMtgFileRemove(${i})" title="빼기">✕</button></div>`).join('');
-  const up = Object.values(_plMtgUploads).filter(u => u.d === d).map(u => `<div class="pl-m-file up"><span>⏳</span><span class="pl-m-fname">${esc(u.name)}</span><span class="pl-m-fsize">${u.pct}%</span><span class="pl-m-fbar"><span style="width:${u.pct}%"></span></span></div>`).join('');
+  const up = Object.values(_plMtgUploads).filter(u => u.d === d).map(u => `<div class="pl-m-file up"><span>⏳</span><span class="pl-m-fname">${esc(u.name)}</span><span class="pl-m-fup">업로드 중…</span><span class="pl-m-fbar"><span style="width:${u.pct}%"></span></span><span class="pl-m-fpct">${u.pct}%</span></div>`).join('');
   return done + up;
 }
 function _plMtgFilesRefresh() { const el = document.getElementById('pl-m-files'); if (el) el.innerHTML = _plMtgFilesEditHtml(); }
@@ -11424,8 +11424,10 @@ ${todos ? `<h2>액션 아이템</h2><ul>${todos}</ul>` : ''}
 .pl-m-fsize{color:var(--text3);font-size:11.5px;white-space:nowrap}
 .pl-m-fdel{border:none;background:none;color:var(--text3);cursor:pointer;font-size:12px;padding:0 2px}
 .pl-m-fdel:hover{color:var(--red)}
-.pl-m-fbar{position:absolute;left:0;bottom:0;height:2px;width:100%}
-.pl-m-fbar>span{display:block;height:100%;background:var(--accent)}
+.pl-m-fup{color:var(--accent);font-size:11.5px;font-weight:600;white-space:nowrap}
+.pl-m-fbar{flex:0 0 120px;height:6px;border-radius:3px;background:var(--surface2);overflow:hidden}
+.pl-m-fpct{width:34px;text-align:right;font-size:11.5px;color:var(--text2);font-variant-numeric:tabular-nums}
+.pl-m-fbar>span{display:block;height:100%;background:var(--accent);border-radius:3px;transition:width .2s}
 .pl-mv-files{display:flex;flex-wrap:wrap;gap:6px}
 .pl-mv-file{display:inline-flex;align-items:center;gap:6px;font:inherit;font-size:12.5px;max-width:100%;padding:6px 10px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);cursor:pointer}
 .pl-mv-file:hover{border-color:var(--accent);background:var(--accent-light)}
