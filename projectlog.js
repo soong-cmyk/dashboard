@@ -9893,8 +9893,8 @@ if (window._fbWhenDataStart) window._fbWhenDataStart(() => setTimeout(() => { _p
 //   예전 칸(summary·terms·mentions)은 지금 창엔 없지만 값이 있으면 수정 때 그대로 둔다.
 // · 전 직원 공개(일지와 같음, 사용자 결정). 작성·수정 권한도 일지와 같음(삭제는 _plCanDeleteLog).
 // · 상대 회사(parties): 등록된 광고주·브랜드·매체 중 첫 번째로 scope/seller/content/media를 채워 기존 광고주·매체 상세에 모이게 함.
-//   대시보드에 없는 회사는 이름만(registered:false) — 전부 미등록이면 scope:'meeting'. 같은 이름이 등록되면 '연결할까요?'는 3단계.
-//   두 번째 이후 매체는 refMediaNames(매체 상세에도 보임). 두 번째 이후 광고주는 parties에만 — 3단계에서 연결.
+//   대시보드에 없는 회사는 이름만(registered:false) — 전부 미등록이면 scope:'meeting'. 나중에 등록되면 '연결할까요?'(아래 '미등록 회사 연결').
+//   두 번째 이후 매체는 refMediaNames(매체 상세에도 보임). 두 번째 이후 광고주는 parties에만(연결 안 함 — 12-11 사용자 결정).
 // · 기존 화면(일지·광고주·매체 탭·챗봇)에서도 읽히도록 summary(제목)·detail(일시·장소·참석·할 일 줄)을 같이 만든다.
 //   detail 중 회의록이 만든 줄(PL_MTG_GEN_LABELS)은 수정 때 다시 만들고, 'ㄴ 추가'로 붙인 줄은 그대로 둔다.
 // · progress는 비움(null) — 액션 아이템을 '나의 미완료 일지'에 올리는 건 3단계.
@@ -10264,7 +10264,7 @@ function _plMtgGenDetail(m) {
   return out;
 }
 function _plMtgBuildFields(d, base) {
-  const parties = d.parties.map(p => ({ name: p.name || '', type: p.type || '', seller: p.seller || null, content: p.content || null, media: p.media || null, registered: !!p.registered, kind: p.kind || '' }));
+  const parties = d.parties.map(p => Object.assign({ name: p.name || '', type: p.type || '', seller: p.seller || null, content: p.content || null, media: p.media || null, registered: !!p.registered, kind: p.kind || '' }, p.origName ? { origName: p.origName } : {}));
   const reg = parties.filter(p => p.registered);
   const first = reg[0] || null;
   const scope = first ? first.type : 'meeting';
@@ -10398,7 +10398,7 @@ async function plMtgDelete() {
 // ── 상세 펼침(어느 탭이든)에 붙는 회의록 칸: 상대 회사(미등록 표시)·내용 ──
 function _plMtgDetailExtraHtml(log) {
   const m = log.meeting || {};
-  const parties = (m.parties || []).map(p => `<span class="pl-m-chip${p.registered ? '' : ' unreg'}">${_escHtml(_plMtgPartyLabel(p))} <span class="pl-m-chipk">${_escHtml(_plMtgPartyKindLabel(p))}</span></span>`).join(' ');
+  const parties = (m.parties || []).map((p, i) => `<span class="pl-m-chip${p.registered ? '' : ' unreg'}">${_escHtml(_plMtgPartyLabel(p))} <span class="pl-m-chipk">${_escHtml(_plMtgPartyKindLabel(p))}</span>${p.registered || !_plCanEditLog(log) ? '' : `<button type="button" class="pl-m-linkbtn" onclick="event.stopPropagation();plMtgLinkOpen('${_escHtml(log.id)}',${i})" title="대시보드에 등록된 광고주·브랜드·매체와 연결">연결</button>`}</span>`).join(' ');
   const mentions = (m.mentions || []).length ? `<div class="form-hint" style="margin-top:4px;">언급된 이름(연결 안 함): ${(m.mentions || []).map(_escHtml).join(', ')}</div>` : '';
   const raw = (m.raw || '').trim()
     ? `<details class="pl-m-rawbox" onclick="event.stopPropagation();"><summary>회의 내용 보기</summary><pre>${_escHtml(m.raw)}</pre></details>` : '';
@@ -10406,6 +10406,175 @@ function _plMtgDetailExtraHtml(log) {
       <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;"><span class="form-hint" style="font-weight:700;">상대 회사</span>${parties || '<span class="td-dim">—</span>'}</div>
       ${mentions}${raw}
     </div>`;
+}
+
+// ── 미등록 회사 연결(2026-12-11, 사용자 확정) ──
+// · 매출처·매체를 저장하면(saveSeller/saveMedia 끝) 회의록에 '미등록'으로 적힌 같은 이름을 찾아 "연결할까요?" 띠를 띄운다.
+//   이름 비교는 띄어쓰기·(주)·㈜·주식회사·대소문자 무시. 매출처는 회사명 또는 그 브랜드명과 같으면 후보(브랜드면 브랜드로 연결).
+// · 이름이 달라 못 찾는 경우를 위해 상세 펼침의 미등록 회사 옆 [연결] 버튼으로 직접 골라 연결.
+// · 연결하면 그 상대 회사만 registered:true로 바뀐다. 원래 적은 이름은 origName에 남김.
+//   회의록이 아직 어디에도 안 붙어 있으면(scope:'meeting') 이 회사로 scope/seller/content/media를 채워 그 광고주·매체 일지에 보이게 하고,
+//   이미 다른 회사에 붙어 있으면 매체는 refMediaNames에 더하고 광고주는 parties에만(두 번째 광고주 연결은 안 함 — 사용자 결정, 보통 한 곳과 미팅).
+function _plMtgNormName(s) { return String(s || '').replace(/\(주\)|㈜|주식회사|\s+/g, '').toLowerCase(); }
+function _plMtgTargetFromSearch(r) {
+  return { type: r.type, seller: r.seller || null, content: r.content || null, media: r.media || null };
+}
+// kind: 'seller' | 'media', company: 저장된 이름 → [{logId, idx, name, target}]
+function _plMtgUnregMatches(kind, company) {
+  const names = new Map(); // 정규화 이름 → target
+  if (kind === 'media') names.set(_plMtgNormName(company), { type: 'media', seller: null, content: null, media: company });
+  else {
+    const s = SELLER_DATA.find(x => x.company === company);
+    (s?.brands || []).forEach(b => { if (b.name) names.set(_plMtgNormName(b.name), { type: 'project', seller: company, content: b.name, media: null }); });
+    names.set(_plMtgNormName(company), { type: 'advertiser', seller: company, content: null, media: null }); // 회사명이 브랜드명과 같으면 광고주로
+  }
+  const out = [];
+  PL_LOGS.forEach(l => {
+    if (!_plIsMeeting(l)) return;
+    (l.meeting?.parties || []).forEach((p, idx) => {
+      if (p.registered) return;
+      const t = names.get(_plMtgNormName(p.name));
+      if (t) out.push({ logId: l.id, idx, name: p.name, target: t });
+    });
+  });
+  return out;
+}
+let _plMtgOfferItems = [];
+function _plMtgOfferLink(kind, company) {
+  if (!company || !currentUser) return;
+  _plMtgEnsureLoaded();
+  const items = _plMtgUnregMatches(kind, company);
+  if (!items.length) return;
+  _plMtgOfferItems = items;
+  let bar = document.getElementById('pl-mtg-offer');
+  if (!bar) { bar = document.createElement('div'); bar.id = 'pl-mtg-offer'; document.body.appendChild(bar); }
+  const logs = [...new Set(items.map(x => x.logId))];
+  const titles = logs.slice(0, 3).map(id => {
+    const l = PL_LOGS.find(x => x.id === id);
+    return `<li>${_escHtml(_plMtgFmtWhen(l?.meeting?.date || l?.logDate || '', ''))} ${_escHtml(l?.summary || id)}</li>`;
+  }).join('') + (logs.length > 3 ? `<li>외 ${logs.length - 3}건</li>` : '');
+  const names = [...new Set(items.map(x => x.name))].map(n => `'${_escHtml(n)}'`).join(', ');
+  bar.innerHTML = `<div class="pl-mtg-offer">
+      <div style="font-weight:700;margin-bottom:4px;">📝 ${names}(으)로 적힌 회의록 ${logs.length}건이 있어요</div>
+      <div class="form-hint">방금 저장한 <b>${_escHtml(company)}</b>에 연결할까요? 연결하면 이 ${kind === 'media' ? '매체' : '광고주'}의 일지에도 보여요.</div>
+      <ul>${titles}</ul>
+      <div style="display:flex;gap:6px;justify-content:flex-end;">
+        <button class="btn btn-outline btn-sm" onclick="_plMtgOfferClose()">나중에</button>
+        <button class="btn btn-primary btn-sm" id="pl-mtg-offer-ok" onclick="_plMtgOfferAccept()">연결</button>
+      </div></div>`;
+  bar.style.display = '';
+}
+function _plMtgOfferClose() { const b = document.getElementById('pl-mtg-offer'); if (b) b.style.display = 'none'; _plMtgOfferItems = []; }
+async function _plMtgOfferAccept() {
+  const items = _plMtgOfferItems;
+  if (!items.length) { _plMtgOfferClose(); return; }
+  const btn = document.getElementById('pl-mtg-offer-ok');
+  if (btn) { btn.disabled = true; btn.textContent = '연결 중…'; }
+  const n = await _plMtgLinkParties(items);
+  _plMtgOfferClose();
+  if (n) toast(`✓ 회의록 ${n}건을 연결했어요`, 'ok');
+}
+// items: [{logId, idx, target}] → 연결한 회의록 수
+async function _plMtgLinkParties(items) {
+  const byLog = new Map();
+  items.forEach(x => { if (!byLog.has(x.logId)) byLog.set(x.logId, []); byLog.get(x.logId).push(x); });
+  let n = 0;
+  for (const [logId, list] of byLog) {
+    const log = PL_LOGS.find(l => l.id === logId);
+    if (!log || !_plIsMeeting(log)) continue;
+    const meeting = Object.assign({}, log.meeting || {});
+    const parties = (meeting.parties || []).map(p => ({ ...p }));
+    const changes = [];
+    list.forEach(({ idx, target }) => {
+      const p = parties[idx];
+      if (!p || p.registered) return; // 그사이 다른 사람이 바꿨으면 건너뜀
+      const before = p.name || '';
+      Object.assign(p, {
+        origName: p.origName || p.name || '',
+        name: target.type === 'media' ? target.media : target.seller,
+        type: target.type, seller: target.seller, content: target.content, media: target.media,
+        registered: true, kind: target.type === 'media' ? 'media' : 'advertiser',
+      });
+      changes.push({ field: 'meeting.parties', label: '상대 회사 연결', before: `${before}(미등록)`, after: _plMtgPartyLabel(p) });
+    });
+    if (!changes.length) continue;
+    meeting.parties = parties;
+    const upd = { meeting, updatedAt: new Date().toISOString() };
+    const reg = parties.filter(p => p.registered);
+    if (!log.scope || log.scope === 'meeting') {
+      const first = reg[0];
+      Object.assign(upd, {
+        scope: first.type,
+        seller: first.type !== 'media' ? first.seller : null,
+        content: first.type === 'project' ? first.content : null,
+        media: first.type === 'media' ? first.media : null,
+      });
+      const extra = reg.filter(p => p !== first && p.type === 'media').map(p => p.media);
+      upd.refMediaNames = [...new Set([...(log.refMediaNames || []), ...extra].filter(Boolean))];
+    } else {
+      const extra = reg.filter(p => p.type === 'media' && p.media !== log.media).map(p => p.media);
+      upd.refMediaNames = [...new Set([...(log.refMediaNames || []), ...extra].filter(Boolean))];
+    }
+    try {
+      await (typeof _fbWithTimeout === 'function' ? _fbWithTimeout(_plDb('projectLogs').doc(logId).update(upd), 12000, '회의록 연결') : _plDb('projectLogs').doc(logId).update(upd));
+      _plDb('projectLogHistory').add({ logId, changedBy: currentUser?.name || '', changedAt: upd.updatedAt, changes })
+        .catch(e => console.error('[회의록] 연결 이력 저장 실패', e));
+      n++;
+    } catch (e) {
+      console.error('[회의록] 연결 실패', logId, e);
+      toast(`회의록 ${logId} 연결 중 오류가 났어요. 새로고침 후 다시 해 주세요.`, 'err', 8000);
+    }
+  }
+  if (n && typeof plRenderActiveTab === 'function' && document.getElementById('pl-tab-content')) plRenderActiveTab();
+  return n;
+}
+// 상세 펼침의 [연결] — 검색해서 직접 고르기
+let _plMtgLinkCtx = null, _plMtgLinkCache = [];
+function plMtgLinkOpen(logId, idx) {
+  const log = PL_LOGS.find(l => l.id === logId);
+  const p = log?.meeting?.parties?.[idx];
+  if (!p || p.registered) return;
+  _plMtgLinkCtx = { logId, idx };
+  let ov = document.getElementById('pl-modal-mtglink');
+  if (!ov) {
+    ov = document.createElement('div');
+    ov.className = 'modal-overlay';
+    ov.id = 'pl-modal-mtglink';
+    ov.innerHTML = `<div class="modal" style="width:440px;max-width:94vw;">
+        <div class="modal-head"><span class="modal-title">상대 회사 연결</span><button class="modal-close" onclick="closeModal('pl-modal-mtglink')">✕</button></div>
+        <div class="modal-body">
+          <div class="form-hint" id="pl-mlk-desc" style="margin-bottom:8px;"></div>
+          <input type="text" class="form-input" id="pl-mlk-q" autocomplete="off" placeholder="광고주·브랜드·매체 검색" style="width:100%;box-sizing:border-box;"
+            oninput="_plMtgLinkSearch()" onkeydown="if(_plComboKeyNav(event,'pl-mlk-list'))return;">
+          <div class="combo-list" id="pl-mlk-list" style="display:none;position:static;max-height:260px;margin-top:4px;"></div>
+          <div class="form-hint" style="margin-top:8px;">목록에 없으면 매출처 관리·매체사 관리에서 먼저 등록하세요. 등록하면 같은 이름의 회의록을 연결할지 물어봐요.</div>
+        </div></div>`;
+    document.body.appendChild(ov);
+  }
+  document.getElementById('pl-mlk-desc').innerHTML = `회의록 <b>${_escHtml(log.summary || logId)}</b>의 <b>'${_escHtml(p.name || '')}'</b>(미등록)을 어느 회사와 연결할까요?`;
+  const q = document.getElementById('pl-mlk-q');
+  q.value = p.name || '';
+  openModal('pl-modal-mtglink');
+  _plMtgLinkSearch();
+  setTimeout(() => { q.focus(); q.select(); }, 0);
+}
+function _plMtgLinkSearch() {
+  const list = document.getElementById('pl-mlk-list');
+  const q = (document.getElementById('pl-mlk-q')?.value || '').trim();
+  if (!list) return;
+  _plComboNavIndex['pl-mlk-list'] = -1;
+  _plMtgLinkCache = q ? _plBlockSearchResults(q).filter(r => r.type === 'advertiser' || r.type === 'project' || r.type === 'media').slice(0, 20) : [];
+  list.innerHTML = _plMtgLinkCache.map((r, i) => `<div class="combo-item" onmousedown="_plMtgLinkPick(${i})">${_escHtml(r.label)} <span class="pl-ctype">${_escHtml(r.type === 'media' ? '매체' : r.type === 'project' ? '브랜드' : '광고주')}</span></div>`).join('')
+    || (q ? '<div class="form-hint" style="padding:8px 10px;">찾는 회사가 없어요</div>' : '');
+  list.style.display = list.innerHTML ? 'block' : 'none';
+}
+async function _plMtgLinkPick(i) {
+  const r = _plMtgLinkCache[i], ctx = _plMtgLinkCtx;
+  if (!r || !ctx) return;
+  const n = await _plMtgLinkParties([{ logId: ctx.logId, idx: ctx.idx, target: _plMtgTargetFromSearch(r) }]);
+  _plMtgLinkCtx = null;
+  closeModal('pl-modal-mtglink');
+  if (n) toast(`✓ ${r.label}에 연결했어요`, 'ok');
 }
 
 // ── 회의록 탭 ──
@@ -10565,6 +10734,11 @@ function _plMtgRowHtml(l, q) {
 .pl-m-unreg{font-size:10.5px;font-weight:700;color:#8a5a00;background:#fff3bf;border-radius:4px;padding:0 5px}
 .pl-m-sum{font-size:12px;color:var(--text2);margin-top:2px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .pl-m-full{padding:10px 12px 4px}
+.pl-m-linkbtn{font:inherit;font-size:10.5px;font-weight:700;border:1px solid var(--accent-mid);background:var(--surface);color:var(--accent);border-radius:4px;padding:1px 6px;cursor:pointer}
+.pl-m-linkbtn:hover{background:var(--accent-light)}
+#pl-mtg-offer{position:fixed;right:20px;bottom:20px;z-index:10050;width:360px;max-width:calc(100vw - 40px)}
+.pl-mtg-offer{background:var(--surface);border:1px solid var(--accent-mid);border-left:4px solid var(--accent);border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.18);padding:12px 14px;font-size:13px}
+.pl-mtg-offer ul{margin:6px 0 10px;padding-left:18px;font-size:12px;color:var(--text2);line-height:1.6}
 @media(max-width:700px){.pl-m-form{grid-template-columns:1fr}.pl-m-form>.pl-m-wide{grid-column:auto}.pl-m-form>.pl-m-k{padding:10px 12px 4px;border-bottom:none}.pl-m-raw{min-height:220px}}
 `;
   document.head.appendChild(st);

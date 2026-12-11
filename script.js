@@ -9925,6 +9925,7 @@ async function saveMedia() {
     comboSelect(pendingCombo, obj.company);
   }
   if (typeof _plHandlePendingNewTarget === 'function') _plHandlePendingNewTarget('media', obj.company);
+  if (typeof _plMtgOfferLink === 'function') _plMtgOfferLink('media', obj.company); // 회의록에 미등록으로 적힌 같은 이름 → 연결할까요?(2026-12-11)
 }
 
 async function deleteMedia() {
@@ -10423,6 +10424,7 @@ async function saveSeller() {
   _populateAdvFilter();
   if (pendingCombo) comboSelect(pendingCombo, obj.company);
   if (typeof _plHandlePendingNewTarget === 'function') _plHandlePendingNewTarget('seller', obj.company);
+  if (typeof _plMtgOfferLink === 'function') _plMtgOfferLink('seller', obj.company); // 회의록에 미등록으로 적힌 같은 이름(회사·브랜드) → 연결할까요?(2026-12-11)
 }
 
 // 매출처명을 참조하는 데이터 집계 — 참조가 남아 있으면 삭제를 막는다.
