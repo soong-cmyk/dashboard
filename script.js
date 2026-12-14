@@ -20215,7 +20215,7 @@ function _pfTh(cols, sort, fn) {
   return cols.map(c => {
     const on = sort.key === c.key;
     // 정렬 중인 칸은 ▼/▲, 나머지는 흐린 ↕로 '눌러서 정렬 가능'을 표시
-    return `<th class="${c.l ? 'l ' : ''}${on ? 'on' : ''}" onclick="${fn}('${c.key}')" title="눌러서 정렬">${c.label}<span class="pf-sort">${on ? (sort.dir < 0 ? '▼' : '▲') : '↕'}</span></th>`;
+    return `<th class="${c.l ? 'l ' : ''}${on ? 'on' : ''}" onclick="${fn}('${c.key}')" title="${c.tip ? _escHtml(c.tip).replace(/\n/g, '&#10;') + '&#10;(눌러서 정렬)' : '눌러서 정렬'}">${c.label}<span class="pf-sort">${on ? (sort.dir < 0 ? '▼' : '▲') : '↕'}</span></th>`;
   }).join('');
 }
 // 매트릭스 요약 카드 — cells: [{label, avg, count}] (평균 CTR = 지금 매트릭스와 같은 단순 평균)
@@ -20413,7 +20413,7 @@ function renderPerfMediaProfit() {
     { key: 'prf',    label: '매출이익' },
     { key: 'rate',   label: '이익율' },
     { key: 'sent',   label: '실발송(문자)' },
-    { key: 'ctr',    label: 'CTR(문자)' },
+    { key: 'ctr',    label: 'CTR(문자)', tip: 'CTR = 클릭 합 ÷ 실발송 합 × 100 (발송 기준, 가중 평균)\n문자 상품만, 클릭·실발송이 둘 다 입력된 캠페인끼리' },
     { key: 'per10k', label: '1만건당 이익' },
   ];
   const body = rows.map((r, i) => `<tr class="pf-row" onclick="perfMPToggle(${i})">
@@ -20628,8 +20628,8 @@ function renderPerfMediaRank() {
   const COLS = [
     { key: 'media', label: '매체', l: true }, { key: 'n', label: '캠페인수' },
     { key: 'gross', label: '취급고' }, { key: 'reach', label: grp.reach },
-    { key: 'clicks', label: '클릭' }, { key: 'ctr', label: 'CTR' },
-    { key: 'conv', label: 'DB·전환' }, { key: 'cvr', label: '전환율' },
+    { key: 'clicks', label: '클릭' }, { key: 'ctr', label: 'CTR', tip: `CTR = 클릭 합 ÷ ${grp.reach} 합 × 100 (${grp.reach} 기준, 가중 평균)\n클릭·${grp.reach}이 둘 다 입력된 캠페인끼리` },
+    { key: 'conv', label: 'DB·전환' }, { key: 'cvr', label: '전환율', tip: `전환율 = DB·전환 합 ÷ ${grp.reach} 합 × 100 (${grp.reach} 기준, 가중 평균)\n클릭 기준이 아니에요. DB·전환·${grp.reach}이 둘 다 입력된 캠페인끼리` },
     { key: 'cpa', label: 'CPA' },
   ];
   _perfMRRowsShown = rows;
@@ -20725,7 +20725,7 @@ function _perfMRDetail(media) {
   }).join('');
   return `<table style="width:100%;border-collapse:collapse;font-size:11.5px;margin-top:6px;"><thead><tr style="color:var(--text3);text-align:left;">
     <th style="padding:4px 8px;">발송일</th><th style="padding:4px 8px;">브랜드</th><th style="padding:4px 8px;">광고주</th><th style="padding:4px 8px;">카테고리</th><th style="padding:4px 8px;">상품</th>
-    <th style="padding:4px 8px;text-align:right;">${reachLbl}</th><th style="padding:4px 8px;text-align:right;">클릭</th><th style="padding:4px 8px;text-align:right;">CTR</th><th style="padding:4px 8px;text-align:right;">DB·전환</th>
+    <th style="padding:4px 8px;text-align:right;">${reachLbl}</th><th style="padding:4px 8px;text-align:right;">클릭</th><th style="padding:4px 8px;text-align:right;" title="캠페인별 CTR = 클릭 ÷ 발송(문자) · 노출(DA·IPTV·CPA) × 100">CTR</th><th style="padding:4px 8px;text-align:right;">DB·전환</th>
   </tr></thead><tbody>${rows}</tbody></table>`;
 }
 
@@ -21042,7 +21042,7 @@ function perfSelectCell(td) {
   listEl.innerHTML = `<table style="width:100%;border-collapse:collapse;">
     <thead><tr>
       <th style="${thL}">집행일</th><th style="${thL}">브랜드</th><th style="${thL}">상품</th>
-      <th style="${thL}text-align:right;">CTR</th><th style="${thL}text-align:right;">클릭</th>
+      <th style="${thL}text-align:right;" title="캠페인별 CTR = 클릭 ÷ 실발송 × 100 (성과 입력 때 저장된 값)&#10;위 '평균 CTR'은 이 캠페인들 CTR의 단순 평균(발송량 무게 없음)">CTR</th><th style="${thL}text-align:right;">클릭</th>
     </tr></thead><tbody>${rows}</tbody></table>`;
 
   document.getElementById('perf-cell-panel').style.display = '';
@@ -21237,7 +21237,7 @@ function perfSelectTimeCell(td) {
   document.getElementById('perf-time-list').innerHTML = `<table style="width:100%;border-collapse:collapse;">
     <thead><tr>
       <th style="${thL}">발송일</th><th style="${thL}">브랜드</th><th style="${thL}">매체</th><th style="${thL}">상품</th>
-      <th style="${thL}text-align:right;">CTR</th><th style="${thL}text-align:right;">클릭</th>
+      <th style="${thL}text-align:right;" title="캠페인별 CTR = 클릭 ÷ 실발송 × 100 (성과 입력 때 저장된 값)&#10;위 '평균 CTR'은 이 캠페인들 CTR의 단순 평균(발송량 무게 없음)">CTR</th><th style="${thL}text-align:right;">클릭</th>
     </tr></thead><tbody>${rows}</tbody></table>`;
 
   document.getElementById('perf-time-panel').style.display = '';
@@ -21426,7 +21426,7 @@ function perfSelectMonthCell(el) {
   document.getElementById('perf-month-list').innerHTML = `<table style="width:100%;border-collapse:collapse;">
     <thead><tr>
       <th style="${thL}">집행일</th><th style="${thL}">브랜드</th><th style="${thL}">매체</th><th style="${thL}">상품</th>
-      <th style="${thL}text-align:right;">CTR</th><th style="${thL}text-align:right;">클릭</th>
+      <th style="${thL}text-align:right;" title="캠페인별 CTR = 클릭 ÷ 실발송 × 100 (성과 입력 때 저장된 값)&#10;위 '평균 CTR'은 이 캠페인들 CTR의 단순 평균(발송량 무게 없음)">CTR</th><th style="${thL}text-align:right;">클릭</th>
     </tr></thead><tbody>${rows}</tbody></table>`;
 
   document.getElementById('perf-month-panel').style.display = '';
@@ -21601,7 +21601,7 @@ function _insRankHtml(groups, base, secId, lens, vis) {
         <span class="ins-bar"><span class="tp"><span>DB/만</span><b>${dbTxt}</b></span><span class="ins-bk"><i style="width:${w}%;background:${barC}"></i></span></span>
         <span class="ins-sg ${cls}">${sg}</span>
       </button>
-      <div class="ins-dt"><table><thead><tr><th>집행일시</th><th>캠페인ID</th><th>매체</th><th>연령</th><th class="r">발송</th><th class="r">CTR</th><th class="r">DB</th><th class="r">DB/만</th></tr></thead><tbody>${rws}</tbody></table></div>
+      <div class="ins-dt"><table><thead><tr><th>집행일시</th><th>캠페인ID</th><th>매체</th><th>연령</th><th class="r">발송</th><th class="r" title="클릭 ÷ 발송 × 100">CTR</th><th class="r">DB</th><th class="r">DB/만</th></tr></thead><tbody>${rws}</tbody></table></div>
     </div>`;
   }).join('');
   return `<div class="ins-pane" data-sec="${secId}" data-lens="${lens}" data-view="bar" style="display:${vis ? 'block' : 'none'}">${body}</div>`;
@@ -22038,9 +22038,9 @@ function _perfHistBuildGroup(camps, filtering, gi) {
         <th style="${thH}">상품</th>
         <th style="${thH}text-align:right;" title="문자=발송 / DA·IPTV=노출">발송·노출</th>
         <th style="${thH}text-align:right;">클릭수</th>
-        <th style="${thH}text-align:right;">CTR</th>
+        <th style="${thH}text-align:right;" title="캠페인 줄: 클릭 ÷ 발송(문자) · 노출(DA·IPTV·CPA) × 100&#10;소계 줄: 클릭 합 ÷ 발송·노출 합 × 100 (가중 평균)">CTR</th>
         <th style="${thH}text-align:right;" title="문자=DB등록 / DA·IPTV=전환 / CPA=DB등록">DB·전환</th>
-        <th style="${thH}text-align:right;">전환율</th>
+        <th style="${thH}text-align:right;" title="캠페인 줄: DB·전환 ÷ 클릭 × 100 (클릭 기준)&#10;소계 줄: DB·전환 합 ÷ 발송·노출 합 × 100 (발송 기준 — 클릭 미입력 캠페인이 섞여도 틀어지지 않게)">전환율</th>
         <th style="${thH}text-align:right;" title="취급고(광고비) ÷ DB·전환">DB단가</th>
       </tr></thead>
       <tbody>${bodyRows}</tbody>
