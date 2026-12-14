@@ -4531,10 +4531,45 @@ function _koMatch(text, raw) {
     if (at >= 0) return at === 0 ? 1 : 2;
   }
   const qj = _koQueryJamo(q);
-  if (!qj || !/[ㄱ-ㅎ]/.test(qj[0])) return -1;
   let best = -1;
-  for (const s of tj.starts) if (tj.seq.startsWith(qj, s)) { if (s === 0) return 1; best = 2; }
+  if (qj && /[ㄱ-ㅎ]/.test(qj[0])) {
+    for (const s of tj.starts) if (tj.seq.startsWith(qj, s)) { if (s === 0) return 1; best = 2; }
+  }
+  if (best < 0 && _searchAliasHit(t, q)) best = 2;
   return best;
+}
+
+// 검색 별칭(2026-12-14, 사용자 결정) — 같은 회사를 다르게 부르는 이름. 한 줄 = 서로 같은 이름들(양방향).
+// 검색어 안에 이 이름이 들어 있으면 같은 줄의 다른 이름으로 바꿔서도 찾는다(예: '비씨카드 메리츠' → 'BC카드 메리츠').
+// 근거: 사용현황 검색 0건 기록(11/30~12/14) + 매체·매출처·브랜드 이름 중 영문/한글 표기가 갈리는 것.
+// '국민카드'와 'KB페이'는 서로 다른 매체라 묶지 않는다.
+const SEARCH_ALIASES = [
+  ['BC카드', '비씨카드', '비씨'],
+  ['밀크T', '밀크티'],
+  ['KB', '케이비'],
+  ['SKT', '에스케이티', 'SK텔레콤'],
+  ['KT', '케이티'],
+  ['LG', '엘지'],
+  ['T멤버십', '티멤버십'],
+  ['Tmap', '티맵'],
+  ['SSG', '쓱'],
+  ['CJONE', 'CJ ONE', '씨제이원'],
+  ['H.POINT', 'HPOINT', '에이치포인트'],
+  ['NH농협', '농협'],
+  ['DB손해보험', 'DB손보', '디비손해보험', '디비손보'],
+  ['AIA', '에이아이에이'],
+  ['헬로100', '헬로백'],
+];
+const _SEARCH_ALIAS_LC = SEARCH_ALIASES.map(g => g.map(n => n.toLowerCase()));
+function _searchAliasHit(text, q) {
+  const ql = q.toLowerCase(), tl = text.toLowerCase();
+  for (const g of _SEARCH_ALIAS_LC) {
+    for (const a of g) {
+      if (!ql.includes(a)) continue;
+      for (const b of g) if (b !== a && tl.includes(ql.split(a).join(b))) return true;
+    }
+  }
+  return false;
 }
 
 // 목록 필터 — 일반 검색으로 걸린 항목 → 변환 매칭(이름 맨 앞부터) → 변환 매칭(중간)·추가 조건 순으로 둔다.
@@ -13376,11 +13411,12 @@ function renderTaxList() {
     if (manager && rep.createdBy !== manager) return false;
     if (company) {
       // 공통 검색(2026-11-30): T번호·업체명·법인명·캠페인ID + 연결된 캠페인의 공통 검색 범위. 초성·여러 단어 지원
+      // 12-14: 담당자·등록자·품목·받는 사람(이름/이메일)도 — 0건 검색어에 사람 이름·'대행수수료'·이메일이 있었음
       const toks = _searchTokens(company);
       const label = _taxGroupLabel(gid);
       return items.some(t => {
         const lc = t.campaignId ? _campById.get(t.campaignId) : null;
-        return _hayMatch([label, t.company, t.bizName, t.campaignId, lc ? _campSearchHay(lc) : ''].filter(Boolean).join(' '), toks);
+        return _hayMatch([label, t.company, t.bizName, t.campaignId, t.manager, t.createdBy, t.content, t.contactEmail, lc ? _campSearchHay(lc) : ''].filter(Boolean).join(' '), toks);
       });
     }
     return true;
