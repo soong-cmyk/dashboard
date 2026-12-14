@@ -153,7 +153,7 @@ let _plMtgUserCache = [];   // 우리 쪽 참석자 검색 결과
 let _plMtgTmpT = null;
 let _plMtgOfferItems = [];
 let _plMtgLinkCtx = null, _plMtgLinkCache = [];
-let _plTodoOpenByTab = { mine: true, meeting: false }, _plTodoShowDone = false; // '내 할 일' 펼침 — 나의 일지는 처음부터 켜짐, 회의록 탭은 꺼짐(12-11 사용자 요청)
+let _plTodoOpenByTab = { mine: false /* 회의록 진입점 숨김(12-14) 동안 꺼 둠 — 원래 true */, meeting: false }, _plTodoShowDone = false; // '내 할 일' 펼침 — 나의 일지는 처음부터 켜짐, 회의록 탭은 꺼짐(12-11 사용자 요청)
 let _plMtgWatchStarted = false;
 let _plMtgSel = null, _plMtgViewKey = '', _plMtgShowN = 60, _plMtgMobileView = false;
 const PL_MTG_SHOW_STEP = 60;
@@ -775,7 +775,8 @@ function _plRenderShell() {
           <button class="view-tab" id="pl-vt-media" onclick="plSwitchTab('media')">매체</button>
           <button class="view-tab" id="pl-vt-campaign" onclick="plSwitchTab('campaign')" style="display:none;">캠페인</button>
           <button class="view-tab" id="pl-vt-internal" onclick="plSwitchTab('internal')">내부업무</button>
-          <button class="view-tab" id="pl-vt-meeting" onclick="plSwitchTab('meeting')">회의록</button>
+          <!-- 회의록 진입점 숨김(2026-12-14 사용자 요청) — 다시 열 때 이 줄과 아래 '회의록 진입점' 주석 4곳을 같이 되살릴 것
+          <button class="view-tab" id="pl-vt-meeting" onclick="plSwitchTab('meeting')">회의록</button> -->
         </div>
         <div class="view-tabs">
           <button class="view-tab" id="pl-vt-mine" onclick="plSwitchTab('mine')">나의 일지</button>
@@ -948,7 +949,8 @@ function _plBuildMineTabSkeleton(content) {
     </div>
     <div id="pl-todo-panel" style="display:none;"></div>
     <div class="table-card">
-      <div class="table-header"><span class="card-title" id="pl-mine-title">내가 작성한 일지</span><span class="table-count" id="pl-mine-count"></span><button class="btn btn-outline btn-sm pl-progress-btn${_plMineOpenOnly ? ' pl-toggle-on' : ''}" id="pl-mine-progress-toggle" onclick="_plMineToggleOpenOnly()" style="display:${_plMineSubTab === 'written' ? '' : 'none'};" onmouseenter="_plShowFixedTip(this,'이어쓰기로 이미 이어진 옛 기록은 제외하고, 진짜 미완료(=진행중)인 것만 보여줍니다')" onmouseleave="_plHideFixedTip()">🔴 진행중 <b id="pl-mine-open-cnt">—</b>건</button><button class="btn btn-outline btn-sm${_plMineInclCollab ? ' pl-toggle-on' : ''}" id="pl-mine-collab-toggle" onclick="_plMineToggleInclCollab()" style="display:${_plMineSubTab === 'written' ? '' : 'none'};" onmouseenter="_plShowFixedTip(this,'내가 작성한 일지에 더해, 내가 공동작업자로 지정된 일지도 함께 보여줍니다')" onmouseleave="_plHideFixedTip()">👥 공동작업자 포함</button><button class="btn btn-outline btn-sm${_plMineCommentedOnly ? ' pl-toggle-on' : ''}" id="pl-mine-commented-toggle" onclick="_plMineToggleCommentedOnly()" style="display:${_plMineSubTab === 'written' ? '' : 'none'};">💬 댓글 있는 것만</button><button class="btn btn-outline btn-sm${_plTodoOpenByTab.mine ? ' pl-toggle-on' : ''}" id="pl-todo-btn" onclick="plToggleMyTodos()" title="회의록 액션 아이템 중 내가 담당인 것 — 위에 펼쳐 보기">✅ 내 할 일 <span id="pl-todo-cnt"></span></button></div>
+      <div class="table-header"><span class="card-title" id="pl-mine-title">내가 작성한 일지</span><span class="table-count" id="pl-mine-count"></span><button class="btn btn-outline btn-sm pl-progress-btn${_plMineOpenOnly ? ' pl-toggle-on' : ''}" id="pl-mine-progress-toggle" onclick="_plMineToggleOpenOnly()" style="display:${_plMineSubTab === 'written' ? '' : 'none'};" onmouseenter="_plShowFixedTip(this,'이어쓰기로 이미 이어진 옛 기록은 제외하고, 진짜 미완료(=진행중)인 것만 보여줍니다')" onmouseleave="_plHideFixedTip()">🔴 진행중 <b id="pl-mine-open-cnt">—</b>건</button><button class="btn btn-outline btn-sm${_plMineInclCollab ? ' pl-toggle-on' : ''}" id="pl-mine-collab-toggle" onclick="_plMineToggleInclCollab()" style="display:${_plMineSubTab === 'written' ? '' : 'none'};" onmouseenter="_plShowFixedTip(this,'내가 작성한 일지에 더해, 내가 공동작업자로 지정된 일지도 함께 보여줍니다')" onmouseleave="_plHideFixedTip()">👥 공동작업자 포함</button><button class="btn btn-outline btn-sm${_plMineCommentedOnly ? ' pl-toggle-on' : ''}" id="pl-mine-commented-toggle" onclick="_plMineToggleCommentedOnly()" style="display:${_plMineSubTab === 'written' ? '' : 'none'};">💬 댓글 있는 것만</button><!-- 회의록 진입점 숨김(2026-12-14): 나의 일지 '✅ 내 할 일' 버튼 — 되살릴 때 _plTodoOpenByTab.mine도 true로
+<button class="btn btn-outline btn-sm" id="pl-todo-btn" onclick="plToggleMyTodos()" title="회의록 액션 아이템 중 내가 담당인 것 — 위에 펼쳐 보기">✅ 내 할 일 <span id="pl-todo-cnt"></span></button> --></div>
       <div class="table-wrap"><table class="pl-lgt pl-lgt-new" style="width:100%;">
         <thead>${_PL_MINE_THEAD}</thead>
         <tbody id="pl-mine-tbody"></tbody>
@@ -4356,7 +4358,8 @@ function _plBuildWriteModalShell() {
       <div class="modal-head">
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
           <span class="modal-title">✎ 일지 작성</span>
-          <div class="pl-kind-tog"><button type="button" class="on">진행 기록</button><button type="button" onclick="plWriteToMeeting()">회의록</button></div>
+          <!-- 회의록 진입점 숨김(2026-12-14): 일지 작성 창의 '진행 기록 | 회의록' 전환
+          <div class="pl-kind-tog"><button type="button" class="on">진행 기록</button><button type="button" onclick="plWriteToMeeting()">회의록</button></div> -->
           <span class="form-hint" id="pl-w-who"></span>
           <input type="date" max="9999-12-31" class="form-input f-mono" id="pl-w-date" style="width:150px;font-weight:700;" onmousedown="event.preventDefault();this.focus();try{this.showPicker&&this.showPicker()}catch(e){console.error('[projectlog] showPicker 실패',e);}">
         </div>
@@ -10857,7 +10860,9 @@ function _plMtgDetailExtraHtml(log) {
   const mentions = (m.mentions || []).length ? `<div class="form-hint" style="margin-top:4px;">언급된 이름(연결 안 함): ${(m.mentions || []).map(_escHtml).join(', ')}</div>` : '';
   const raw = (m.raw || '').trim()
     ? `<details class="pl-m-rawbox" onclick="event.stopPropagation();"><summary>회의 내용 보기</summary><div class="pl-m-body pl-md">${_plMdHtml(m.raw)}</div></details>` : '';
-  const go = PL_STATE.tab === 'meeting' ? '' : `<span style="margin-left:auto;display:inline-flex;gap:6px;"><button type="button" class="btn btn-outline btn-sm" onclick="event.stopPropagation();plMtgGoTo('${_escHtml(log.id)}')" title="회의록 탭에서 이 회의록 열기">📝 회의록에서 보기</button><button type="button" class="btn btn-outline btn-sm" onclick="event.stopPropagation();plMtgOpenWindow('${_escHtml(log.id)}')" title="이 회의록만 새 창으로">↗ 새 창</button></span>`;
+  // 회의록 진입점 숨김(2026-12-14): 일지 목록에서 회의록 펼쳤을 때 '📝 회의록에서 보기'·'↗ 새 창' 바로가기
+  const go = '';
+  // const go = PL_STATE.tab === 'meeting' ? '' : `<span style="margin-left:auto;display:inline-flex;gap:6px;"><button type="button" class="btn btn-outline btn-sm" onclick="event.stopPropagation();plMtgGoTo('${_escHtml(log.id)}')" title="회의록 탭에서 이 회의록 열기">📝 회의록에서 보기</button><button type="button" class="btn btn-outline btn-sm" onclick="event.stopPropagation();plMtgOpenWindow('${_escHtml(log.id)}')" title="이 회의록만 새 창으로">↗ 새 창</button></span>`;
   return `<div class="pl-m-detail" onclick="event.stopPropagation();">
       <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;"><span class="form-hint" style="font-weight:700;">상대 회사</span>${parties || '<span class="td-dim">—</span>'}${go}</div>
       ${(m.files || []).length ? `<div style="margin-top:6px;">${_plMtgFilesViewHtml(log)}</div>` : ''}
