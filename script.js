@@ -16463,7 +16463,7 @@ function _campApplySnapshot(snap) {
     _stlRestoreScroll();
   }
   if (sid === 'screen-monthly')   renderMonthly();
-  if (sid === 'screen-perf')      initPerfScreen();
+  if (sid === 'screen-perf')      _perfRefreshKeepView();
   if (sid === 'screen-kpi')       { renderKpi(); renderBepMonthlyTable(); }
   if (sid === 'screen-adreport' && typeof _rptPopulateSeller === 'function') _rptPopulateSeller();
 }
@@ -19430,6 +19430,23 @@ function _perfCaptureView() {
     rows, histOpen,
     scroll: document.querySelector('.content')?.scrollTop || 0,
   };
+}
+// 캠페인 실시간 갱신(다른 사람이 저장 등) 때 성과분석 다시 그리기(12-14) — 예전엔 initPerfScreen()만 불러서 검색어·필터·탭이
+// 기본값으로 리셋됐음. 선택지(카테고리·매체·광고주 목록)는 새 데이터로 다시 채우되, 보던 화면을 저장했다가 그대로 되살린다.
+// 입력칸에 치던 중이면 포커스·커서도 제자리로.
+function _perfRefreshKeepView() {
+  let v = null;
+  try { v = _perfCaptureView(); } catch (e) { console.error('[성과분석] 화면 저장 실패:', e); }
+  const ae = document.activeElement;
+  const typing = ae && ae.id && ae.closest && ae.closest('#screen-perf') && /^(INPUT|TEXTAREA)$/.test(ae.tagName) && ae.type !== 'checkbox';
+  let s0 = null, s1 = null;
+  if (typing) { try { s0 = ae.selectionStart; s1 = ae.selectionEnd; } catch (e) {} }
+  _perfPendingView = v;
+  initPerfScreen();
+  if (typing && document.getElementById(ae.id) === ae) {
+    if (document.activeElement !== ae) ae.focus({ preventScroll: true });
+    if (s0 != null) { try { ae.setSelectionRange(s0, s1); } catch (e) {} }
+  }
 }
 function _perfRestoreOpen(v) {
   try {
