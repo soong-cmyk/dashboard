@@ -3770,7 +3770,8 @@ function openDetail(idx, skipPush) {
       { val: c.clicks, fmt: v => Number(v).toLocaleString() + '건', auto: false },
       { val: c.ctr,    fmt: v => parseFloat(v).toFixed(2) + '%',    auto: true  },
       { val: c.db,     fmt: v => Number(v).toLocaleString() + '건', auto: false },
-      { val: c.dbr,    fmt: v => parseFloat(v).toFixed(2) + '%',    auto: true  },
+      // DB등록률은 저장값 대신 DB÷클릭으로 바로(12-14 — 예전 저장값엔 ÷실발송으로 저장된 것이 섞여 있음)
+      { val: (parseFloat(c.clicks) > 0 && c.db != null && c.db !== '') ? parseFloat(c.db) / parseFloat(c.clicks) * 100 : c.dbr, fmt: v => parseFloat(v).toFixed(2) + '%', auto: true },
     ];
     perfItems.forEach((el, i) => {
       const dot = el.querySelector('.s-dot');
@@ -5545,9 +5546,10 @@ function calcCTR() {
   const a=+document.getElementById('p_actual').value||0, cl=+document.getElementById('p_click').value||0;
   document.getElementById('p_ctr').value = (a&&cl)?(cl/a*100).toFixed(2)+'%':'';
 }
+// DB등록률 = DB등록수 ÷ 클릭수 × 100(2026-12-14 수정) — 이 창만 ÷실발송이라 수정 화면·엑셀(÷클릭)과 저장값이 섞였음
 function calcDBR() {
-  const a=+document.getElementById('p_actual').value||0, db=+document.getElementById('p_db').value||0;
-  document.getElementById('p_dbr').value = (a&&db)?(db/a*100).toFixed(2)+'%':'';
+  const cl=+document.getElementById('p_click').value||0, db=+document.getElementById('p_db').value||0;
+  document.getElementById('p_dbr').value = (cl&&document.getElementById('p_db').value!=='')?(db/cl*100).toFixed(2)+'%':'';
 }
 // ── DA·IPTV·CPA 집행기간 ──
 // 시작 연/월/일을 바꾸면 종료를 시작 월의 말일로 맞춘다 — 예전엔 종료가 상품 선택 시점의 "이번 달 말일"로 한 번
@@ -19284,7 +19286,7 @@ async function perfHistoryExcel() {
     Object.keys(byMonth).sort().reverse().forEach(mm => {
       const list = byMonth[mm];
       if (includeSub) {
-      // 월별 소계: 발송·클릭·DB=합계, CTR=Σ클릭/Σ발송, 전환율=ΣDB/Σ발송(발송 기준), DB단가=Σ취급고/ΣDB
+      // 월별 소계: 발송·클릭·DB=합계, CTR·전환율=_perfGroupRates(전환율=클릭 대비, 문자·DA 섞이면 문자만), DB단가=Σ취급고/ΣDB
       let sR = 0, sC = 0, sV = 0, sTv = 0, hR = false, hC = false, hV = false;
       list.forEach(c => {
         const m = _perfMetrics(c);
@@ -19293,8 +19295,7 @@ async function perfHistoryExcel() {
         if (m.conv   != null) { sV += m.conv;   hV = true; }
         sTv += _campTurnover(c);
       });
-      const subCtr = (hC && sR > 0) ? sC / sR * 100 : null;
-      const subCvr = (hV && sR > 0) ? sV / sR * 100 : null;
+      const { ctr: subCtr, cvr: subCvr } = _perfGroupRates(list);   // 화면 소계와 같은 계산(12-14)
       const subDb  = (sTv > 0 && sV > 0) ? Math.round(sTv / sV) : null;
       const subRow = ws.addRow([adv, mm, `월 소계·${list.length}건`, '', '',
         hR ? Math.round(sR) : null, hC ? Math.round(sC) : null, r2(subCtr),
@@ -19762,12 +19763,28 @@ function _perfMetrics(c) {
       conv, convRate: (clk && conv != null) ? +(conv / clk * 100).toFixed(2) : null,
     };
   }
+  // 전환율 = DB ÷ 클릭(클릭 대비)로 통일(2026-12-14, 사용자 결정). 예전엔 저장된 c.dbr을 먼저 썼는데 입력 창마다 식이 달라
+  // (상세 '성과 입력' 창 = DB÷발송, 수정 화면·엑셀 = DB÷클릭) 같은 칸에 두 기준이 섞였음(저장값 430건 중 143건이 ÷발송) → 바로 계산.
+  // CTR도 실발송·클릭이 있으면 바로 계산(저장값은 둘 중 하나가 없을 때만)
   const sent = num(c.actual), clk = num(c.clicks), conv = num(c.db);
   return {
     reach: sent, clicks: clk,
-    ctr: num(c.ctr) != null ? num(c.ctr) : (sent && clk != null ? +(clk / sent * 100).toFixed(2) : null),
-    conv, convRate: num(c.dbr) != null ? num(c.dbr) : (clk && conv != null ? +(conv / clk * 100).toFixed(2) : null),
+    ctr: (sent && clk != null) ? +(clk / sent * 100).toFixed(2) : num(c.ctr),
+    conv, convRate: (clk && conv != null) ? +(conv / clk * 100).toFixed(2) : null,
   };
+}
+// 소계·합계 비율(2026-12-14) — 문자(발송)와 DA·IPTV·CPA(노출)가 섞인 묶음은 문자만으로 계산(노출을 발송에 더하면 CTR이 무너짐).
+// 비율마다 분자·분모가 둘 다 입력된 캠페인끼리(미입력을 0으로 섞지 않음). CTR = Σ클릭÷Σ발송, 전환율 = ΣDB·전환÷Σ클릭(클릭 대비)
+function _perfGroupRates(list) {
+  const txt = list.filter(c => _mlyIsSend(c));
+  const base = txt.length && txt.length < list.length ? txt : list;
+  let cR = 0, cC = 0, vC = 0, vV = 0;
+  base.forEach(c => {
+    const m = _perfMetrics(c);
+    if (m.reach  > 0 && m.clicks != null) { cR += m.reach;  cC += m.clicks; }
+    if (m.clicks > 0 && m.conv   != null) { vC += m.clicks; vV += m.conv; }
+  });
+  return { ctr: cR > 0 ? cC / cR * 100 : null, cvr: vC > 0 ? vV / vC * 100 : null };
 }
 
 const _PERF_CAT_PALETTE = ['#6366f1','#f59e0b','#10b981','#ef4444','#3b82f6','#ec4899','#8b5cf6','#14b8a6','#f97316','#06b6d4'];
@@ -20629,7 +20646,7 @@ function renderPerfMediaRank() {
     { key: 'media', label: '매체', l: true }, { key: 'n', label: '캠페인수' },
     { key: 'gross', label: '취급고' }, { key: 'reach', label: grp.reach },
     { key: 'clicks', label: '클릭' }, { key: 'ctr', label: 'CTR', tip: `CTR = 클릭 합 ÷ ${grp.reach} 합 × 100 (${grp.reach} 기준, 가중 평균)\n클릭·${grp.reach}이 둘 다 입력된 캠페인끼리` },
-    { key: 'conv', label: 'DB·전환' }, { key: 'cvr', label: '전환율', tip: `전환율 = DB·전환 합 ÷ ${grp.reach} 합 × 100 (${grp.reach} 기준, 가중 평균)\n클릭 기준이 아니에요. DB·전환·${grp.reach}이 둘 다 입력된 캠페인끼리` },
+    { key: 'conv', label: 'DB·전환' }, { key: 'cvr', label: `DB율(${grp.reach} 대비)`, tip: `DB율 = DB·전환 합 ÷ ${grp.reach} 합 × 100 (가중 평균)\n다른 화면의 '전환율'(클릭 대비)과 다른 지표예요 — ${grp.reach} 한 건당 DB가 얼마나 나오나. DB·전환·${grp.reach}이 둘 다 입력된 캠페인끼리` },
     { key: 'cpa', label: 'CPA' },
   ];
   _perfMRRowsShown = rows;
@@ -20658,7 +20675,7 @@ function renderPerfMediaRank() {
   const times = (v, a) => a > 0 ? `평균 ${a.toFixed(2)}%의 ${(v / a).toFixed(1)}배` : '';
   const cards = `<div class="pf-bests">
     ${card('CTR 최고', bCtr, bCtr ? `<b>${rowOf(bCtr).ctr.toFixed(2)}%</b>` : '', bCtr && avgCtr ? times(rowOf(bCtr).ctr, avgCtr) : '')}
-    ${card('전환율 최고', bCvr, bCvr ? `<b>${rowOf(bCvr).cvr.toFixed(2)}%</b>` : '', bCvr && avgCvr ? times(rowOf(bCvr).cvr, avgCvr) : '')}
+    ${card('DB율 최고', bCvr, bCvr ? `<b>${rowOf(bCvr).cvr.toFixed(2)}%</b>` : '', bCvr && avgCvr ? times(rowOf(bCvr).cvr, avgCvr) : '')}
     ${card('CPA 최저', bCpa, bCpa ? `<b>${Math.round(rowOf(bCpa).cpa).toLocaleString()}원</b>` : '', bCpa && avgCpa ? `평균 ${Math.round(avgCpa).toLocaleString()}원보다 ${Math.max(0, Math.round((1 - rowOf(bCpa).cpa / avgCpa) * 100))}% 저렴` : '')}
   </div>`;
 
@@ -20671,7 +20688,7 @@ function renderPerfMediaRank() {
     ${cards}
     <div class="pf-tblwrap"><table class="pf-tbl"><thead><tr>${_pfTh(COLS, s, 'perfMRSort')}</tr></thead><tbody>${body}</tbody></table></div>
     <div class="pf-note" style="margin-top:10px;">
-      CTR = 클릭÷${grp.reach} · 전환율 = DB·전환÷${grp.reach} · CPA = 취급고÷DB·전환 — 각 비율은 두 값이 모두 입력된 캠페인끼리만 계산(가중). 1위 표시는 선택한 상품군·카테고리 안에서만 비교. 헤더 클릭으로 정렬, 행을 누르면 캠페인 목록이 펼쳐집니다.
+      CTR = 클릭÷${grp.reach} · DB율 = DB·전환÷${grp.reach}(클릭 대비 '전환율'과 다름) · CPA = 취급고÷DB·전환 — 각 비율은 두 값이 모두 입력된 캠페인끼리만 계산(가중). 1위 표시는 선택한 상품군·카테고리 안에서만 비교. 헤더 클릭으로 정렬, 행을 누르면 캠페인 목록이 펼쳐집니다.
     </div>`;
 }
 
@@ -21984,7 +22001,7 @@ function _perfHistBuildGroup(camps, filtering, gi) {
       <td style="${tdS}text-align:right;color:var(--text2);">${dbCost}</td>
     </tr>`;
   };
-  // 월별 소계 — 발송·클릭·DB=합계, CTR·전환율=가중평균(Σ클릭/Σ발송 등), DB단가=Σ취급고/ΣDB
+  // 월별 소계 — 발송·클릭·DB=합계, CTR·전환율=_perfGroupRates(가중, 전환율=클릭 대비, 문자·DA 섞이면 문자만), DB단가=Σ취급고/ΣDB
   const subFor = (mm, list, kind = '월') => {
     let sR = 0, sC = 0, sV = 0, sTv = 0, hR = false, hC = false, hV = false;
     list.forEach(c => {
@@ -21994,8 +22011,7 @@ function _perfHistBuildGroup(camps, filtering, gi) {
       if (m.conv   != null) { sV += m.conv;   hV = true; }
       sTv += _campTurnover(c);
     });
-    const ctr = (hC && sR > 0) ? sC / sR * 100 : null;
-    const cvr = (hV && sR > 0) ? sV / sR * 100 : null;   // 전환율=ΣDB÷Σ발송(발송 기준) — 클릭 미입력 캠페인 때문에 DB÷클릭이 왜곡되던 문제 회피
+    const { ctr, cvr } = _perfGroupRates(list);   // 12-14: 문자·DA 섞인 달은 문자만, 둘 다 입력된 캠페인끼리, 전환율=클릭 대비
     const dbCost = (sTv > 0 && sV > 0) ? Math.round(sTv / sV) : null;
     const sb = 'padding:7px 8px;border-top:2px solid var(--border);border-bottom:1px solid var(--border);background:var(--accent-light);font-weight:700;';
     const tag = t => `<span style="font-size:9px;color:var(--text3);font-weight:500;margin-right:3px;">${t}</span>`;
@@ -22009,7 +22025,7 @@ function _perfHistBuildGroup(camps, filtering, gi) {
       ${cell(hC, Math.round(sC).toLocaleString(), '합계')}
       ${cell(ctr != null, ctr != null ? ctr.toFixed(2) + '%' : '', '평균')}
       ${cell(hV, Math.round(sV).toLocaleString(), '합계')}
-      ${cell(cvr != null, cvr != null ? cvr.toFixed(2) + '%' : '', '발송대비')}
+      ${cell(cvr != null, cvr != null ? cvr.toFixed(2) + '%' : '', '클릭대비')}
       <td style="${sb}text-align:right;">${dbCost != null ? dbCost.toLocaleString() + '원' : '—'}</td>
     </tr>`;
   };
@@ -22038,9 +22054,9 @@ function _perfHistBuildGroup(camps, filtering, gi) {
         <th style="${thH}">상품</th>
         <th style="${thH}text-align:right;" title="문자=발송 / DA·IPTV=노출">발송·노출</th>
         <th style="${thH}text-align:right;">클릭수</th>
-        <th style="${thH}text-align:right;" title="캠페인 줄: 클릭 ÷ 발송(문자) · 노출(DA·IPTV·CPA) × 100&#10;소계 줄: 클릭 합 ÷ 발송·노출 합 × 100 (가중 평균)">CTR</th>
+        <th style="${thH}text-align:right;" title="CTR = 클릭 ÷ 발송(문자) · 노출(DA·IPTV·CPA) × 100&#10;소계 줄: 클릭 합 ÷ 발송·노출 합 × 100 (가중, 둘 다 입력된 캠페인끼리), 문자와 DA·CPA가 섞인 달은 문자만">CTR</th>
         <th style="${thH}text-align:right;" title="문자=DB등록 / DA·IPTV=전환 / CPA=DB등록">DB·전환</th>
-        <th style="${thH}text-align:right;" title="캠페인 줄: DB·전환 ÷ 클릭 × 100 (클릭 기준)&#10;소계 줄: DB·전환 합 ÷ 발송·노출 합 × 100 (발송 기준 — 클릭 미입력 캠페인이 섞여도 틀어지지 않게)">전환율</th>
+        <th style="${thH}text-align:right;" title="전환율 = DB·전환 ÷ 클릭 × 100 (클릭 대비)&#10;소계 줄: DB·전환 합 ÷ 클릭 합 × 100 (가중, 둘 다 입력된 캠페인끼리), 문자와 DA·CPA가 섞인 달은 문자만">전환율</th>
         <th style="${thH}text-align:right;" title="취급고(광고비) ÷ DB·전환">DB단가</th>
       </tr></thead>
       <tbody>${bodyRows}</tbody>

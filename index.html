@@ -3535,9 +3535,9 @@
         <!-- 일반 캠페인 -->
         <div id="perf-normal" class="form-grid" style="grid-template-columns:1fr 1fr;">
           <div class="fg full"><label class="form-label" id="p_actualLbl">실발송수량</label><input type="number" class="form-input"
-              id="p_actual" oninput="calcCTR(); calcDBR()"></div>
+              id="p_actual" oninput="calcCTR()"></div>
           <div class="fg"><label class="form-label">클릭수</label><input type="number" class="form-input" id="p_click"
-              oninput="calcCTR()"></div>
+              oninput="calcCTR(); calcDBR()"></div>
           <div class="fg"><label class="form-label">클릭률 (자동계산)</label><input class="form-input auto" id="p_ctr" readonly
               placeholder="자동계산"></div>
           <div class="fg"><label class="form-label">DB등록수</label><input type="number" class="form-input" id="p_db"
