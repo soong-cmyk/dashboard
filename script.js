@@ -148,6 +148,7 @@ let _perfPendingBrandView = null; // 뒤로가기로 히스토리 복원 시 적
 // 성과분석 → 캠페인 상세 → 뒤로(2026-12-14): 상세 들어갈 때 보던 화면 통째(_perfCaptureView) — '←' 버튼·브라우저 뒤로 둘 다 되살림
 let _perfDetailReturn = null;   // 마지막으로 성과분석에서 상세로 들어갈 때의 화면('←' 버튼용)
 let _perfPendingView = null;    // initPerfScreen이 되살릴 화면
+let _perfHistInputT = null;     // 히스토리 광고주·브랜드 입력칸 대기 타이머(12-14) — 새로고침 #perf 때 그리기가 먼저 돌아서 파일 위쪽에 둠
 
 let KPI_DATA       = {};
 let _kpiYear       = String(new Date().getFullYear());
@@ -19192,6 +19193,7 @@ function _perfHistSnapshot() {
 function _perfHistSaveState() {
   try { history.replaceState({ screen: 'perf', perfTab: 'history', perfFilter: _perfHistSnapshot() }, '', '#perf'); } catch (e) {}
 }
+function perfHistoryInputDebounced() { clearTimeout(_perfHistInputT); _perfHistInputT = setTimeout(perfHistoryInputChange, 250); }
 function perfHistoryInputChange() {
   // 자유 검색은 셀렉트와 독립 — 검색어를 쓰면 광고주/브랜드 셀렉트는 비운다
   const sel = document.getElementById('perf-h-adv-sel');
@@ -21720,6 +21722,9 @@ function _perfHistSpark(arr, monthKeys, curIdx) {
 }
 
 function renderPerfHistory() {
+  // 입력칸은 타이핑이 멈추고 0.25초 뒤에 그린다(12-14, index.html perf-h-search). 그 사이 목록에서 고르기·지우기 등으로
+  // 먼저 그리면 기다리던 그리기는 버린다 — 안 그러면 고른 광고주가 늦게 온 '검색어로 그리기'에 덮인다
+  clearTimeout(_perfHistInputT);
   const container = document.getElementById('perf-history-list');
   if (!container) return;
   const fAdv   = (document.getElementById('perf-h-adv-sel')?.value || '').trim();

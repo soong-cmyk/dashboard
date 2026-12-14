@@ -2722,7 +2722,7 @@
             </select>
             <div class="combo-wrap" style="width:200px;order:-1;">
               <input type="text" class="form-input" id="perf-h-search" autocomplete="off"
-                placeholder="광고주·브랜드 (고르거나 치기)" oninput="perfHistoryInputChange();fcRender('perfHAdv')"
+                placeholder="광고주·브랜드 (고르거나 치기)" oninput="perfHistoryInputDebounced();fcRender('perfHAdv')"
                 onfocus="fcOpen('perfHAdv')" onblur="fcClose('perfHAdv')" onkeydown="_comboKeyNav(event,'combo-perfHAdv-list')"
                 style="width:200px;">
               <input type="hidden" id="perf-h-advq">
