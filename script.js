@@ -2138,6 +2138,23 @@ const USAGE_FILTER_KIND = {
   '기간': '날짜 달력', '월': '드롭다운', '연도': '드롭다운',
 };
 const USAGE_FILTER_SCREEN_ORDER = ['campaigns', 'calendar', 'settlement', 'tax', 'perf', 'kpi', 'monthly', 'projectlog', 'media', 'seller'];
+// 기록 중인 칸 전체(2026-12-14) — 한 번도 안 쓴 칸도 표에 '0'으로 보이게. 기록 지도(USAGE_FILTER_MAP·USAGE_FC_MAP)에서 만든다.
+// 타이핑해서 고르는 칸(fAdv 등)은 숨은 칸이라 USAGE_FILTER_MAP 쪽 이름('매출처')으로는 기록이 안 쌓이므로 USAGE_FC_MAP 이름만 쓴다.
+// 지도 밖에서 직접 기록하는 칸: 캠페인·일지 '기간'(날짜 달력), 성과분석 '월'.
+function _usageFilterExpected() {
+  const exp = {};
+  const add = (screen, key, search) => {
+    const e = exp[screen] || (exp[screen] = { searches: new Set(), fields: new Set() });
+    (search ? e.searches : e.fields).add(key);
+  };
+  Object.entries(USAGE_FILTER_MAP).forEach(([id, c]) => {
+    if (USAGE_FC_MAP[id]) return;
+    if (c.isSearch) add(c.screen, c.label || '검색창', true); else add(c.screen, c.field, false);
+  });
+  Object.values(USAGE_FC_MAP).forEach(c => add(c.screen, c.field, false));
+  add('campaigns', '기간', false); add('projectlog', '기간', false); add('perf', '월', false);
+  return exp;
+}
 let _usageFilterDays = 30;
 function usageSetFilterDays(n) { _usageFilterDays = n; renderUsageFilterStats(); }
 async function renderUsageFilterStats() {
@@ -2171,6 +2188,13 @@ async function renderUsageFilterStats() {
         Object.entries(src.zeroTerms || {}).forEach(([k, c]) => { a.zeroTerms[k] = (a.zeroTerms[k] || 0) + (c || 0); });
       });
     });
+    const hasRecords = Object.keys(agg).length > 0;
+    // 기록 중인데 이 기간에 한 번도 안 쓴 칸은 0으로 채운다
+    Object.entries(_usageFilterExpected()).forEach(([screen, e]) => {
+      const a = agg[screen] || (agg[screen] = { fields: {}, searches: {}, users: {}, zero: {}, zeroTerms: {} });
+      e.searches.forEach(k => { if (!(k in a.searches)) a.searches[k] = 0; });
+      e.fields.forEach(k => { if (!(k in a.fields)) a.fields[k] = {}; });
+    });
     const screens = Object.keys(agg).sort((x, y) => {
       const ix = USAGE_FILTER_SCREEN_ORDER.indexOf(x), iy = USAGE_FILTER_SCREEN_ORDER.indexOf(y);
       return (ix < 0 ? 99 : ix) - (iy < 0 ? 99 : iy);
@@ -2178,7 +2202,7 @@ async function renderUsageFilterStats() {
     const periodBtns = `<div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;flex-wrap:wrap;">
       <div class="view-tabs" style="margin:0;">${[[7, '최근 7일'], [30, '최근 30일'], [0, '전체']].map(([n, t]) => `<button class="view-tab${n === days ? ' active' : ''}" onclick="usageSetFilterDays(${n})">${t}</button>`).join('')}</div>
       <span style="font-size:11px;color:var(--text3);">캠페인 목록·정산·세금계산서는 7/10부터, 나머지 화면·기간 칸·사람 수·검색 0건은 11/30부터 기록 · 관리자 계정 제외</span></div>`;
-    if (!screens.length) { container.innerHTML = periodBtns + '<div class="table-card"><div style="padding:40px;text-align:center;color:var(--text3);font-size:13px;">이 기간 기록이 없어요.</div></div>'; return; }
+    if (!hasRecords) { container.innerHTML = periodBtns + '<div class="table-card"><div style="padding:40px;text-align:center;color:var(--text3);font-size:13px;">이 기간 기록이 없어요.</div></div>'; return; }
     const sum = o => Object.values(o).reduce((s, c) => s + c, 0);
     container.innerHTML = periodBtns + screens.map(screen => {
       const s = agg[screen];
@@ -2191,6 +2215,11 @@ async function renderUsageFilterStats() {
         const z = r.search ? (s.zero[r.k] || 0) : null;
         const top = r.vals ? Object.entries(r.vals).sort((a, b) => b[1] - a[1]).slice(0, 4)
           .map(([v, c]) => `<span style="font-size:11px;background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:2px 8px;white-space:nowrap;">${_escHtml(v)} <b>${c}</b></span>`).join(' ') : '';
+        if (!r.n) return `<tr style="color:var(--text3);">
+          <td>${_escHtml(r.k)}</td>
+          <td style="white-space:nowrap;">${_escHtml(r.kind)}</td>
+          <td style="text-align:right;">0</td><td style="text-align:right;">—</td><td></td><td style="font-size:11px;">이 기간에 안 씀</td>
+        </tr>`;
         return `<tr>
           <td><b>${_escHtml(r.k)}</b></td>
           <td style="color:var(--text2);white-space:nowrap;">${_escHtml(r.kind)}</td>
@@ -2209,7 +2238,8 @@ async function renderUsageFilterStats() {
         ${terms.length ? `<div style="padding:10px 16px 14px;font-size:12px;"><span style="color:var(--text3);">결과 0건이었던 검색어:</span> ${terms.map(([t, c]) => `<span style="display:inline-block;font-size:11px;background:var(--red-bg);color:var(--red);border-radius:12px;padding:2px 8px;margin:2px 2px;">${_escHtml(t)} ${c > 1 ? '<b>' + c + '</b>' : ''}</span>`).join('')}</div>` : ''}
       </div>`;
     }).join('') + `<div style="font-size:11.5px;color:var(--text3);line-height:1.6;padding:0 4px 8px;">
-      검색 0건 = 다 치고 1.2초 동안 결과가 0건이었던 횟수(다른 필터 때문에 0건인 경우도 포함). '사용'은 검색창이면 검색한 횟수, 선택 칸이면 값을 바꾼 횟수예요. '(전체)'는 전체로 되돌린 횟수(11/30부터).</div>`;
+      검색 0건 = 다 치고 1.2초 동안 결과가 0건이었던 횟수(다른 필터 때문에 0건인 경우도 포함). '사용'은 검색창이면 검색한 횟수, 선택 칸이면 값을 바꾼 횟수예요. '(전체)'는 전체로 되돌린 횟수(11/30부터).
+      회색 '0' 줄은 기록은 하고 있는데 이 기간에 아무도 안 바꾼 칸이에요. 다만 연도·월처럼 처음부터 값이 정해져 있는 칸은 안 바꾸고 그대로 써도 0으로 나오니, 0이라고 다 안 쓰는 칸은 아니에요.</div>`;
   } catch (e) {
     container.innerHTML = '<div class="table-card"><div style="padding:40px;text-align:center;color:var(--red);font-size:13px;">불러오기 실패</div></div>';
     console.error('[사용현황] 필터 이용 로드 실패:', e);
@@ -4115,16 +4145,17 @@ function resetFilter() {
   ['fCat','fProd','fMedia','fMgr','fAdv','fOrg'].forEach(id => { const el = document.getElementById(id); if (el) el.value=''; });
   _fcClear('fAdv'); _fcClear('fMedia');
   document.getElementById('fQ').value='';
+  // 기본 기간: 지난 달 1일 ~ 다음 달 말일(2026-12-14, 사용자 결정). 예전엔 이번 달만이었는데 사용현황 기록상
+  // '지난 달'(63회)·'이번 연도'(61회)를 '이번 달'(13회)보다 훨씬 많이 골랐고, 검색 0건도 기간에 가려진 경우가 많았음.
+  // 캠페인은 접속 때 이미 다 받아 두므로 기간을 넓혀도 Firestore 읽기는 늘지 않는다.
   const now = new Date();
-  document.getElementById('fFrom').value = _dateKey(new Date(now.getFullYear(), now.getMonth(), 1));
-  document.getElementById('fTo').value   = _dateKey(new Date(now.getFullYear(), now.getMonth() + 1, 0));
+  const _defFrom = _dateKey(new Date(now.getFullYear(), now.getMonth() - 1, 1));
+  const _defTo   = _dateKey(new Date(now.getFullYear(), now.getMonth() + 2, 0));
+  document.getElementById('fFrom').value = _defFrom;
+  document.getElementById('fTo').value   = _defTo;
   // 날짜 피커 트리거 레이블 초기화
   const _drpLbl = document.getElementById('drp-label');
-  if (_drpLbl) {
-    const _m = String(now.getMonth()+1).padStart(2,'0');
-    const _lastDay = new Date(now.getFullYear(), now.getMonth()+1, 0).getDate();
-    _drpLbl.textContent = now.getFullYear()+'.'+_m+'.01. ~ '+now.getFullYear()+'.'+_m+'.'+String(_lastDay).padStart(2,'0')+'.';
-  }
+  if (_drpLbl) _drpLbl.textContent = _defFrom.replace(/-/g, '.') + '. ~ ' + _defTo.replace(/-/g, '.') + '.';
   activeStatus='all';
   document.querySelectorAll('#screen-campaigns .board').forEach(b => b.classList.remove('active-board'));
   document.getElementById('board-all').classList.add('active-board');
