@@ -145,6 +145,9 @@ let _perfPendingTab = null; // 뒤로가기(popstate)로 성과분석 복원 시
 let _perfPendingFilters = null; // 드릴다운 복귀·정산에서 진입 시 initPerfScreen이 적용할 필터 스냅샷
 let _perfCellDrillF = null;     // 매체×카테고리 셀 패널 → 캠페인목록 드릴다운 조건
 let _perfPendingBrandView = null; // 뒤로가기로 히스토리 복원 시 적용할 광고주/브랜드 필터
+// 성과분석 → 캠페인 상세 → 뒤로(2026-12-14): 상세 들어갈 때 보던 화면 통째(_perfCaptureView) — '←' 버튼·브라우저 뒤로 둘 다 되살림
+let _perfDetailReturn = null;   // 마지막으로 성과분석에서 상세로 들어갈 때의 화면('←' 버튼용)
+let _perfPendingView = null;    // initPerfScreen이 되살릴 화면
 
 let KPI_DATA       = {};
 let _kpiYear       = String(new Date().getFullYear());
@@ -3431,6 +3434,13 @@ function openDetail(idx, skipPush) {
       if (['campaigns', 'settlement', 'tax'].includes(_detailFromScreen)) {
         _saveFilterState(_detailFromScreen);
       }
+      // 성과분석: 탭·필터·펼친 칸/행·스크롤까지 저장 — '←' 버튼은 변수로, 브라우저 뒤로는 지금 #perf 기록 항목에 심어서
+      if (_detailFromScreen === 'perf') {
+        try {
+          _perfDetailReturn = _perfCaptureView();
+          if (history.state && history.state.screen === 'perf') history.replaceState({ ...history.state, perfView: _perfDetailReturn }, '', location.hash || '#perf');
+        } catch (e) { console.error('[성과분석] 화면 저장 실패:', e); _perfDetailReturn = null; }
+      }
     }
   }
   currentDetailIdx = idx;
@@ -6554,7 +6564,10 @@ function cancelEdit() {
   if (_cancelCampId) history.replaceState({ screen: 'detail', id: _cancelCampId }, '', '#detail/' + _cancelCampId);
   openDetail(currentDetailIdx, true);
 }
-function goDetailBack() { goScreen((_detailFromScreen && _detailFromScreen !== 'edit') ? _detailFromScreen : 'campaigns', true); }
+function goDetailBack() {
+  if (_detailFromScreen === 'perf' && _perfDetailReturn) _perfPendingView = _perfDetailReturn;   // 성과분석 보던 화면 그대로(12-14)
+  goScreen((_detailFromScreen && _detailFromScreen !== 'edit') ? _detailFromScreen : 'campaigns', true);
+}
 
 function open2ndModal() {
   const c = DATA[currentDetailIdx];
@@ -10869,6 +10882,7 @@ window.addEventListener('popstate', (e) => {
       _perfPendingTab = t;
       _perfPendingBrandView = filt;
       _perfPendingFilters = state.perfFilters || null;
+      _perfPendingView = state.perfView || null;   // 캠페인 상세에서 돌아옴 — 보던 화면 통째(12-14)
       goScreen('perf', true);
     }
   } else if (state.screen === 'projectlog-detail' || state.screen === 'projectlog') {
@@ -19065,6 +19079,19 @@ function initPerfScreen() {
     document.body.appendChild(tip);
   }
   _perfQABadge();
+  // 캠페인 상세에서 돌아옴(12-14) — 탭·위쪽 필터·히스토리 필터·하위 탭·범례 선택을 먼저 맞추고, 펼침·스크롤은 그린 뒤에
+  const _pv = _perfPendingView; _perfPendingView = null;
+  if (_pv) {
+    try {
+      _perfPendingTab = _pv.tab || _perfPendingTab;
+      _perfPendingFilters = _pv.filters || null;
+      _perfPendingBrandView = null;
+      _perfApplyHistoryState(_pv.hist || null);
+      if (_pv.matrixSub && _pv.matrixSub !== 'cat') perfMatrixSubSwitch(_pv.matrixSub, true);
+      if (_pv.timeSub && _pv.timeSub !== 'cat') perfTimeSubSwitch(_pv.timeSub, true);
+      _perfMatrixCatSel = Array.isArray(_pv.catSel) ? new Set(_pv.catSel) : null;
+    } catch (e) { console.error('[성과분석] 화면 되살리기 실패:', e); }
+  }
   const _startTab = _perfPendingTab || 'history';   // 기본은 광고주 히스토리(뒤로가기 복원 시 그 탭)
   _perfPendingTab = null;
   const _bv = _perfPendingBrandView; _perfPendingBrandView = null;
@@ -19081,6 +19108,7 @@ function initPerfScreen() {
       _pfWarn.push(`'${_pf.focus.name}'는 이 조건(성과입력 완료분·집행월 기준)에 해당하는 캠페인이 없어요`);
     if (_pfWarn.length) toast(_pfWarn.join(' · '), 'warn');
   }
+  if (_pv) _perfRestoreOpen(_pv);
 }
 
 // 광고주 선택 시 그 광고주의 브랜드만 브랜드 셀렉트에 채운다(2026-10-26, 광고주>브랜드 2단 필터)
@@ -19374,6 +19402,70 @@ function _perfSnapshotFilters(focus) {
     focus:  focus || null,   // { tab, name } — 돌아왔을 때 다시 펼칠 행
   };
 }
+// ── 캠페인 상세 갔다 와도 보던 화면 그대로(2026-12-14, 사용자 요청) ──
+// openDetail이 성과분석에서 들어갈 때 _perfCaptureView()로 저장 → initPerfScreen이 필터·탭을 맞춘 뒤 _perfRestoreOpen()으로
+// 펼친 칸(매트릭스·시간대·월별 셀 패널)·펼친 행(히스토리 광고주·수익성·매체 추천·데이터 점검)·스크롤을 되살린다.
+// 그 사이 데이터가 바뀌어 같은 칸/행이 없으면 그 부분만 건너뜀. Firestore 요청 없음.
+const _PERF_ROW_SEL = { dataqa: 'tr[data-qa-detail]', mprofit: 'tr[data-mp-detail]', mrank: 'tr[data-mr-detail]', profit: 'tr[data-profit-detail]' };
+const _PERF_ROW_ATTR = { dataqa: 'qaDetail', mprofit: 'mpDetail', mrank: 'mrDetail', profit: 'profitDetail' };
+const _PERF_ROW_TOGGLE = { dataqa: i => perfQAToggle(i), mprofit: i => perfMPToggle(i), mrank: i => perfMRToggle(i), profit: i => perfProfitToggle(i) };
+function _perfCaptureView() {
+  const tab = _perfTab;
+  const view = document.getElementById('perf-view-' + tab);
+  const rows = (_PERF_ROW_SEL[tab] && view)
+    ? [...view.querySelectorAll(_PERF_ROW_SEL[tab])].filter(tr => tr.style.display !== 'none').map(tr => tr.dataset[_PERF_ROW_ATTR[tab]])
+    : [];
+  const histOpen = tab === 'history' && view
+    ? [...view.querySelectorAll('[id^="perf-h-body-"]')].filter(b => b.style.display !== 'none').map(b => b.id.slice('perf-h-body-'.length))
+    : [];
+  return {
+    tab,
+    filters: _perfSnapshotFilters(null),
+    hist: _perfHistSnapshot(),
+    matrixSub: _perfMatrixSub, timeSub: _perfTimeSub,
+    catSel: _perfMatrixCatSel ? [..._perfMatrixCatSel] : null,
+    cellKey: ['matrix', 'time', 'month'].includes(tab) ? _perfSelectedKey : '',
+    rows, histOpen,
+    scroll: document.querySelector('.content')?.scrollTop || 0,
+  };
+}
+function _perfRestoreOpen(v) {
+  try {
+    const tab = _perfTab;
+    if (v.tab !== tab) return;
+    const view = document.getElementById('perf-view-' + tab);
+    if (!view) return;
+    // 셀 패널 — 각 표의 셀 클릭 함수가 만드는 키와 같은 방식으로 찾아서 다시 누름
+    if (v.cellKey) {
+      const spec = {
+        matrix: ['[onclick^="perfSelectCell"]', td => td.dataset.med + '||' + (td.dataset.adv || td.dataset.cat), perfSelectCell],
+        time:   ['[onclick^="perfSelectTimeCell"]', td => td.dataset.hour + '||' + (td.dataset.adv || td.dataset.cat), perfSelectTimeCell],
+        month:  ['[onclick^="perfSelectMonthCell"]', el => el.dataset.month + '||' + el.dataset.cat, perfSelectMonthCell],
+      }[tab];
+      const el = spec && [...view.querySelectorAll(spec[0])].find(x => spec[1](x) === v.cellKey);
+      if (el) { _perfSelectedKey = ''; spec[2](el); }
+    }
+    // 펼친 행
+    if (_PERF_ROW_TOGGLE[tab]) (v.rows || []).forEach(i => {
+      const tr = view.querySelector(`tr[data-${_PERF_ROW_SEL[tab].match(/data-([\w-]+)/)[1]}="${i}"]`);
+      if (tr && tr.style.display === 'none') _PERF_ROW_TOGGLE[tab](i);
+    });
+    // 히스토리 광고주 카드
+    // (검색·광고주로 거르면 처음부터 다 펼쳐져 그려지므로, 열림·닫힘을 양쪽으로 맞춤)
+    if (tab === 'history') {
+      const want = new Set((v.histOpen || []).map(String));
+      view.querySelectorAll('[id^="perf-h-body-"]').forEach(body => {
+        const i = body.id.slice('perf-h-body-'.length);
+        const isOpen = body.style.display !== 'none';
+        if (isOpen !== want.has(i) && body.previousElementSibling) perfHistToggle(body.previousElementSibling, +i);
+      });
+    }
+    // 스크롤 — 히스토리 카드는 60ms 뒤에 채워지므로 그 뒤에
+    const sc = v.scroll || 0;
+    if (sc) setTimeout(() => { const c = document.querySelector('.content'); if (c) c.scrollTop = sc; }, 150);
+  } catch (e) { console.error('[성과분석] 펼친 칸 되살리기 실패:', e); }
+}
+
 // 반환: 그대로 적용 못 한 조건 안내 문구 배열
 function _perfApplyFilters(pf) {
   const warn = [];
