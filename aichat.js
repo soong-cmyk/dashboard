@@ -89,8 +89,8 @@ function _aiToolQueryCampaigns(a) {
   // 성과(발송·클릭·전환)는 상품군별로 따로 집계 — 성과분석 '매체 추천' 탭과 같은 규칙(2026-11-19).
   //  · 상품마다 발송 칸 뜻이 달라(CPA는 c.actual=노출수, DA는 daImp) 섞어 더하면 CTR이 무의미해짐
   //  · 비율은 분자·분모가 둘 다 입력된 캠페인끼리만(미입력을 0으로 섞으면 CTR·전환율↓, CPA↑로 왜곡)
-  const blankPerf = () => ({ n: 0, sent: 0, clicks: 0, conversions: 0, ctrSent: 0, ctrClicks: 0, cvSent: 0, cvConv: 0, cpaTurn: 0, cpaConv: 0 });
-  const PERF_KEYS = ['n', 'sent', 'clicks', 'conversions', 'ctrSent', 'ctrClicks', 'cvSent', 'cvConv', 'cpaTurn', 'cpaConv'];
+  const blankPerf = () => ({ n: 0, sent: 0, clicks: 0, conversions: 0, ctrSent: 0, ctrClicks: 0, cvClicks: 0, cvConv: 0, cpaTurn: 0, cpaConv: 0 });
+  const PERF_KEYS = ['n', 'sent', 'clicks', 'conversions', 'ctrSent', 'ctrClicks', 'cvClicks', 'cvConv', 'cpaTurn', 'cpaConv'];
   const groups = {};
   const blank = g => ({ group: g, count: 0, turnover: 0, agencyFee: 0, netSales: 0, cost: 0, margin: 0, perf: {} });
   camps.forEach(c => {
@@ -114,13 +114,13 @@ function _aiToolQueryCampaigns(a) {
     if (pm.clicks != null) p.clicks      += pm.clicks;
     if (pm.conv   != null) p.conversions += pm.conv;
     if (pm.reach > 0 && pm.clicks != null) { p.ctrSent += pm.reach; p.ctrClicks += pm.clicks; }
-    if (pm.reach > 0 && pm.conv   != null) { p.cvSent  += pm.reach; p.cvConv    += pm.conv; }
+    if (pm.clicks > 0 && pm.conv  != null) { p.cvClicks += pm.clicks; p.cvConv    += pm.conv; }   // 전환율=클릭 대비(12-14 통일)
     if (pm.conv != null)                   { p.cpaTurn += turn;     p.cpaConv   += pm.conv; }
   });
   const finishPerf = p => ({
     sent: p.sent, clicks: p.clicks, conversions: p.conversions,
     ctr:      p.ctrSent > 0 ? +(p.ctrClicks / p.ctrSent * 100).toFixed(2) : null, // CTR=클릭÷발송
-    convRate: p.cvSent  > 0 ? +(p.cvConv / p.cvSent * 100).toFixed(2)     : null, // 전환율=전환÷발송
+    convRate: p.cvClicks > 0 ? +(p.cvConv / p.cvClicks * 100).toFixed(2)    : null, // 전환율=전환÷클릭(12-14, 성과분석과 같은 클릭 대비)
     cpa:      p.cpaConv > 0 ? Math.round(p.cpaTurn / p.cpaConv)             : null, // CPA=취급고÷전환
     성과입력건수: p.n,
   });
@@ -190,7 +190,7 @@ function _aiToolQueryCampaigns(a) {
     엑셀: '이 집계 결과는 답변 아래 [📥 엑셀로 받기] 버튼으로 사용자가 바로 받을 수 있다. 엑셀을 원하면 표를 길게 다시 쓰지 말고 핵심만 요약하고 버튼 안내.',
     참고: '취급고=실청구액(VAT별도), 매출=취급고−대행료, 마진=매출이익(대시보드 KPI 용어 "매출이익"으로 부를 것), 마진율=이익율. 금액 원. ' +
       '성과(발송·클릭·전환·CTR·전환율·CPA)는 상품군(문자/DA·IPTV/CPA)별로만 집계한다 — 상품군 하나면 그 행에 바로(성과기준=상품군), 여러 개가 섞이면 상품군별성과에 나눠 담았으니 서로 더하거나 평균내지 말 것. ' +
-      '발송=문자는 실발송, DA·IPTV·CPA는 노출. 전환=DB등록(문자·CPA)/전환(DA). CTR=클릭÷발송, 전환율=전환÷발송, CPA=취급고÷전환이며 각 비율은 두 값이 모두 입력된 캠페인끼리만 계산(미입력 제외). CPS·퍼미션콜은 성과지표 없음. 성과 미입력 건은 금액 0.',
+      '발송=문자는 실발송, DA·IPTV·CPA는 노출. 전환=DB등록(문자·CPA)/전환(DA). CTR=클릭÷발송, 전환율=전환÷클릭(클릭 대비), CPA=취급고÷전환이며 각 비율은 두 값이 모두 입력된 캠페인끼리만 계산(미입력 제외). CPS·퍼미션콜은 성과지표 없음. 성과 미입력 건은 금액 0.',
   };
 }
 // 성과 상품군 — 성과분석 매체 추천 탭과 같은 구분. CPS·퍼미션콜은 성과지표가 없어 null
