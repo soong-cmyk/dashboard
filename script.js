@@ -4707,6 +4707,21 @@ function _comboKeyNav(event, listId) {
   if (!['ArrowDown', 'ArrowUp', 'Enter', 'Tab', 'Escape'].includes(event.key)) return false;
   if (event.key === 'Escape') { list.style.display = 'none'; delete _comboNavIdx[listId]; event.preventDefault(); return true; }
   let idx = _comboNavIdx[listId] ?? -1;
+  // 필터 콤보(광고주/브랜드·매체사)에 글자를 쳐 두고 방향키 없이 Enter — 예전엔 목록 첫 줄 '전체'가 골라져 검색어가 지워졌음(12-14).
+  // 친 글자 검색 칸(freeText: 성과분석 히스토리)은 그 글자로 바로 검색, 나머지는 '전체' 다음 첫 결과를 고른다. 글자가 없으면 예전처럼 '전체'.
+  if (event.key === 'Enter' && idx < 0 && items[0].classList.contains('combo-all') && (event.target?.value || '').trim()) {
+    const fcName = (listId.match(/^combo-(.+)-list$/) || [])[1];
+    const cfg = fcName && FC_NAMES.includes(fcName) ? _fcConfig(fcName) : null;
+    event.preventDefault();
+    if (cfg?.freeText) {
+      list.style.display = 'none'; delete _comboNavIdx[listId];
+      if (cfg.onEnter) cfg.onEnter();
+      return true;
+    }
+    const first = items.find(el => el.classList.contains('combo-item') && !el.classList.contains('combo-all'));
+    if (first) first.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    return true;
+  }
   if (event.key === 'Enter' || event.key === 'Tab') {
     items[idx < 0 ? 0 : idx].dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
     event.preventDefault();
@@ -4820,7 +4835,8 @@ function _fcConfig(name) {
     // 광고주/대행사 + 브랜드를 한 목록에 담은 통합 콤보 — 둘 중 뭘 쳐도 리스트에서 찾아 고를 수 있음
     calFilterCBQ:     { textId:'calFilterCBQ_text',     hiddenId:'calFilterCBQ',     listId:'combo-calFilterCBQ-list',     getItems:_calCBItems, onSelect:() => renderCalendar(), adv:true },
     // 성과분석 광고주 히스토리 — 예전 '광고주 드롭다운 + 직접 검색' 두 칸을 이 칸 하나로. 고르지 않고 치기만 하면 지금처럼 글자 검색(freeText)
-    perfHAdv: { textId:'perf-h-search', hiddenId:'perf-h-advq', listId:'combo-perfHAdv-list', getItems:() => _advItems(DATA.filter(c => c.status !== '삭제'), false), onSelect:() => _perfHAdvPicked(), adv:true, freeText:true },
+    perfHAdv: { textId:'perf-h-search', hiddenId:'perf-h-advq', listId:'combo-perfHAdv-list', getItems:() => _advItems(DATA.filter(c => c.status !== '삭제'), false), onSelect:() => _perfHAdvPicked(), adv:true, freeText:true,
+      onEnter:() => { clearTimeout(_perfHistInputT); perfHistoryInputChange(); } },   // Enter = 친 글자로 바로 검색(12-14)
   }[name];
 }
 // 캘린더 통합 콤보 후보 — 광고주/대행사 회사명 + 브랜드명을 한 목록에
