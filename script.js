@@ -11649,6 +11649,7 @@ function _stlWideOn() {
     scope: document.getElementById('stl-fScope')?.value || 'settled',
     view:  stlView,
   };
+  _stlWide.label = _stlLoosenLabel(!!(_stlWide.year || _stlWide.month), _stlWide.scope !== 'all');
   _usageLogAction('stlZeroWide');
   ['stl-year', 'stl-month'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
   const sc = document.getElementById('stl-fScope'); if (sc) sc.value = 'all';
@@ -11688,7 +11689,7 @@ function _stlRenderWideBar() {
   const w = _stlWide;
   const back = (w.year && w.month ? `${+w.month}월` : w.year ? `${w.year}년` : '모든 달') + ' · ' + (w.scope === 'settled' ? '성과입력완료' : w.scope === 'unsettled' ? '성과미입력' : '전체 캠페인');
   bar.style.cssText = 'display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:var(--orange-bg);border:1px solid #ffd8a8;border-radius:10px;padding:10px 14px;margin-bottom:14px;font-size:13px;color:var(--text);';
-  bar.innerHTML = `<span style="flex:1;min-width:240px;"><b>'${_escHtml(q)}'</b>을(를) <b>모든 달${(document.getElementById('stl-fScope')?.value || '') === 'all' ? ' · 미입력 포함' : ''}</b>으로 찾고 있어요. 위 합계도 이 결과 기준이에요.</span>
+  bar.innerHTML = `<span style="flex:1;min-width:240px;"><b>${_escHtml(w.label || '기간·성과입력 상태')}</b>${(w.label || '') === '기간' ? '을' : '를'} 풀고 <b>'${_escHtml(q)}'</b> 검색어로 찾고 있어요 (${_stlGetFiltered().length}건). 위 합계도 이 결과 기준이에요.${(k => k ? `<span style="color:var(--text3);font-size:12px;"> · ${_escHtml(k)} 필터는 그대로</span>` : '')(_stlOtherFiltersTxt())}</span>
     <button type="button" class="btn btn-ghost btn-sm" style="color:var(--orange);border-color:var(--orange);" onclick="_stlWideOff(true)">원래대로 (${_escHtml(back)})</button>`;
 }
 function _stlRenderPeriodTitle() {
@@ -11711,28 +11712,44 @@ function _stlZeroHintHtml(scope) {
   if (!all.length) return '';
   const y = document.getElementById('stl-year')?.value || '';
   const m = document.getElementById('stl-month')?.value || '';
+  const periodOn = !!(y || m), scopeOn = scope !== 'all';
+  const label = _stlLoosenLabel(periodOn, scopeOn); // 실제로 푸는 것만: '기간·성과입력 상태' | '기간' | '성과입력 상태'
   const inPeriod = all.filter(c => { const ym = _stlYmOf(c); return (!y || ym.startsWith(y)) && (!m || ym.slice(5, 7) === m); });
-  const periodTxt = (y && m) ? `${+m}월` : y ? `${y}년` : m ? `${+m}월` : '이 기간';
-  const scopeTxt = scope === 'settled' ? '성과입력완료' : scope === 'unsettled' ? '성과미입력' : '전체 캠페인';
+  const periodTxt = (y && m) ? `${+m}월` : y ? `${y}년` : m ? `${+m}월` : '';
+  const scopeTxt = scope === 'settled' ? '성과입력완료' : scope === 'unsettled' ? '성과미입력' : '';
+  const condTxt = [periodTxt, scopeTxt].filter(Boolean).join(' · ');
   const byYm = {};
-  all.forEach(c => { if (inPeriod.includes(c)) return; const ym = _stlYmOf(c) || '날짜 없음'; byYm[ym] = (byYm[ym] || 0) + 1; });
+  all.forEach(c => { const ym = _stlYmOf(c) || '날짜 없음'; byYm[ym] = (byYm[ym] || 0) + 1; });
   const yms = Object.entries(byYm).sort((a, b) => b[0].localeCompare(a[0]));
-  const nowY = String(new Date().getFullYear());
-  const ymTxt = ym => { const [yy, mm] = ym.split('-'); return mm ? (yy === nowY ? `${+mm}월` : `${yy}년 ${+mm}월`) : ym; };
-  const other = all.length - inPeriod.length;
-  const parts = [];
-  if (inPeriod.length) parts.push(`${periodTxt}에 <b>${inPeriod.length}건</b> 있는데 ${scope === 'settled' ? '아직 성과 미입력이에요' : scope === 'unsettled' ? '성과 입력완료예요' : '다른 필터에 걸려 있어요'}`);
-  if (other) parts.push(`다른 달에 <b>${other}건</b> 있어요 <span style="color:var(--text2);">— ${yms.slice(0, 3).map(([k, n]) => ymTxt(k) + ' ' + n + '건').join(', ')}${yms.length > 3 ? ' 등' : ''}</span>`);
-  const btnIn = (inPeriod.length && scope !== 'all') ? `<button type="button" class="btn btn-ghost btn-sm" onclick="_stlZeroShowUnsettled()">${periodTxt} 전체 캠페인 보기</button>` : '';
-  return `<div style="display:flex;flex-direction:column;align-items:center;gap:12px;padding:36px 20px;">
-    <div style="font-size:14px;font-weight:600;color:var(--text);">${_escHtml(periodTxt)} · ${scopeTxt}에는 '${_escHtml(q)}' 캠페인이 없어요</div>
-    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:center;background:var(--orange-bg);border:1px solid #ffd8a8;border-radius:10px;padding:12px 16px;">
-      <span style="font-size:13px;color:var(--text);">${parts.join(' · ')}</span>
+  const unent = scope === 'settled' ? all.filter(c => !_stlPerfEntered(c)).length : 0;
+  const detail = (periodOn ? yms.slice(0, 3).map(([k, n]) => (k === '날짜 없음' ? k : _stlYmLabel(k)) + ' ' + n + '건').join(' · ') + (yms.length > 3 ? ' 등' : '') : '')
+    + (unent ? `${periodOn ? ' ' : ''}(성과 미입력 ${unent}건 포함)` : '');
+  const btnIn = (periodOn && scopeOn && inPeriod.length)
+    ? `<button type="button" class="btn btn-ghost btn-sm" onclick="_stlZeroShowUnsettled()">${_escHtml(periodTxt)} 성과입력 상태만 풀고 ${inPeriod.length}건 보기</button>` : '';
+  const kept = _stlOtherFiltersTxt();
+  return `<div style="display:flex;flex-direction:column;align-items:center;gap:10px;padding:32px 20px;">
+    <div style="font-size:12px;color:var(--text3);">${_escHtml(condTxt)} 기준으로는 '${_escHtml(q)}' 검색 결과가 없어요</div>
+    <div style="font-size:15px;font-weight:700;color:var(--text);">${label} 상관없이 찾으면 ${all.length}건 있어요</div>
+    ${detail ? `<div style="font-size:12px;color:var(--text2);">${_escHtml(detail)}</div>` : ''}
+    <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:4px;">
+      <button type="button" class="btn btn-primary btn-sm" onclick="_stlWideOn()">${label} 풀고 ${all.length}건 보기</button>
       ${btnIn}
-      <button type="button" class="btn btn-primary btn-sm" onclick="_stlWideOn()">전체에서 보기</button>
     </div>
-    <div style="font-size:11px;color:var(--text3);">상품·담당자·매체사 같은 다른 필터는 그대로 두고 찾았어요</div>
+    ${kept ? `<div style="font-size:11px;color:var(--text3);">${_escHtml(kept)} 필터는 그대로예요</div>` : ''}
   </div>`;
+}
+function _stlLoosenLabel(periodOn, scopeOn) { return periodOn && scopeOn ? '기간·성과입력 상태' : periodOn ? '기간' : '성과입력 상태'; }
+// 0건 안내·[풀고 보기] 때 그대로 두는 다른 필터 — 걸려 있는 것만 '담당자: 서동국 · 매체사: KT'
+function _stlOtherFiltersTxt() {
+  const v = id => document.getElementById(id)?.value || '';
+  const out = [];
+  if (v('stl-fCat'))   out.push('카테고리: ' + v('stl-fCat'));
+  if (v('stl-fProd'))  out.push('상품: ' + v('stl-fProd'));
+  if (v('stl-fOrg'))   out.push('본부/팀: ' + (document.getElementById('stl-fOrg')?.selectedOptions?.[0]?.textContent || v('stl-fOrg')));
+  if (v('stl-fOps'))   out.push('담당자: ' + v('stl-fOps'));
+  if (v('stl-fAdv'))   out.push('광고주·브랜드: ' + (v('stl-fAdv_text') || v('stl-fAdv')));
+  if (v('stl-fMedia')) out.push('매체사: ' + v('stl-fMedia'));
+  return out.join(' · ');
 }
 
 /** 보기 전환 */
