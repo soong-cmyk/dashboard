@@ -1197,3 +1197,6 @@ html:not([data-r-bulk]) .only-bulk { display: none !important; }
 .stl-def-opt{display:flex;align-items:center;gap:8px;width:100%;height:38px;border:0;border-radius:7px;background:transparent;color:var(--text);font-size:13px;padding:0 10px;text-align:left;cursor:pointer;font-family:inherit;}
 .stl-def-opt:hover{background:var(--surface2);}
 .stl-def-opt.on{background:var(--accent-light);}
+
+/* 월 기준 표시(KPI·정산 제목 옆) — 2026-12-16 */
+.month-basis-note{font-size:11px;font-weight:500;color:var(--text3,var(--text2));margin-left:8px;vertical-align:middle;cursor:help;}

@@ -3461,8 +3461,7 @@ function openDetail(idx, skipPush) {
   const btnTgt  = document.getElementById('btn-edit-target');
   if (btnEdit) btnEdit.style.display = canEdit(c) ? '' : 'none';
   if (btnCopy) btnCopy.style.display = hasPerm('ops') ? '' : 'none';
-  const _superDel = currentUser && ['wonjoon','sukjoo'].includes(currentUser.id);
-  const showDel = (_superDel || canEdit(c)) ? '' : 'none';
+  const showDel = canEdit(c) ? '' : 'none';
   if (btnDel)  btnDel.style.display  = showDel;
   if (btnTgt)  btnTgt.style.display  = canEdit(c) ? '' : 'none';
   _updateBtn2nd(c);
@@ -11687,7 +11686,9 @@ function _stlRenderPeriodTitle() {
   const prev = _stlDefYm('prev');
   const tag = (y && m) ? ((y + '-' + m) === curYm ? '이번 달' : (y === prev.y && m === prev.m) ? '지난달' : '') : '';
   const txt = _stlWide ? '검색 결과 · 전체 기간' : (y && m) ? `${y}년 ${+m}월 정산` : y ? `${y}년 정산` : m ? `${+m}월 정산(모든 연도)` : '전체 기간 정산';
-  el.innerHTML = _escHtml(txt) + (tag ? ` <span style="font-size:11px;font-weight:500;color:var(--text2);background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:2px 8px;vertical-align:middle;">${tag}</span>` : '');
+  el.innerHTML = _escHtml(txt) + (tag ? ` <span style="font-size:11px;font-weight:500;color:var(--text2);background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:2px 8px;vertical-align:middle;">${tag}</span>` : '')
+    // 월 기준 표시(2026-12-16 사용자 결정 — KPI는 CPA만 정산월이라 같은 달 숫자가 다를 수 있음, 기준은 그대로 두고 표시만)
+    + ` <span class="month-basis-note" title="같은 캠페인이라도 KPI/매출현황과 달이 다를 수 있어요(KPI는 CPA만 정산월)">월 기준: DA·IPTV·CPA·CPS는 정산월 · 그 외 집행월</span>`;
 }
 // 0건일 때 표 자리에 — 같은 검색어·다른 필터 그대로, 기간·구분만 풀고 다시 세어 본다
 function _stlZeroHintHtml(scope) {
