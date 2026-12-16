@@ -14847,9 +14847,9 @@ async function saveTaxReg() {
     if (taxType === 'media') lc.taxMediaReq = true;
     _fbSaveCampaign(lc);
   });
-  if (isNew && currentUser?.id !== 'wonjoon') {
+  if (isNew) {
     const body = _notifBody('tax_new', company, '', saved.length, groupId);
-    _fbSaveNotification('wonjoon', 'tax_new', body, { gid: groupId, actorName: currentUser?.name });
+    _taxReqNotify(body, { gid: groupId, actorName: currentUser?.name });
   }
   closeModal('modalTaxReg');
   const _taxM = document.getElementById('tax-month');
@@ -15947,12 +15947,12 @@ async function confirmTaxAutoGen() {
   }
 
   // 불러오기 완료 후 wonjoon에게 알림 1개 (본인이 wonjoon이 아닌 경우만)
-  if (_savedItems.length > 0 && currentUser?.id !== 'wonjoon') {
+  if (_savedItems.length > 0) {
     const companies = [...new Set(_savedItems.map(t => t.company).filter(Boolean))];
     const companyStr = companies.length === 1 ? companies[0] : (companies[0] || '');
     const firstGid = _savedItems[0]?.groupId;
     const body = _notifBody('tax_new', companyStr, '', _savedItems.length, firstGid);
-    if (body) _fbSaveNotification('wonjoon', 'tax_new', body, { gid: firstGid, actorName: currentUser?.name });
+    if (body) _taxReqNotify(body, { gid: firstGid, actorName: currentUser?.name });
   }
   _usageLogAction('taxAutoGenSaved');
   closeModal('modalTaxAutoGen');
@@ -15969,6 +15969,12 @@ async function confirmTaxAutoGen() {
 // 알림 (NOTIFICATIONS)
 // ══════════════════════════════════════════
 
+// 새 세금계산서 요청 알림 받는 사람(2026-12-16 이윤희 실장 추가, 사용자 결정) — 11/15 이후 정산 계산서 체크는
+// 이윤희 273건·최원준 0건인데 알림은 wonjoon에게만 갔다. 요청한 본인에게는 안 보냄.
+const TAX_REQ_NOTIFY_TO = ['wonjoon', 'yoonhee'];
+function _taxReqNotify(body, meta) {
+  TAX_REQ_NOTIFY_TO.filter(id => id !== currentUser?.id).forEach(id => _fbSaveNotification(id, 'tax_new', body, meta));
+}
 function _notifBody(type, company, content, count, gid) {
   const label = gid ? `[${_taxGroupLabel(gid)}] ` : '';
   const subject = content ? `${company} / ${content}` : company;
