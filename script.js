@@ -20485,17 +20485,33 @@ function _pfTh(cols, sort, fn) {
     return `<th class="${c.l ? 'l ' : ''}${on ? 'on' : ''}" onclick="${fn}('${c.key}')" title="${c.tip ? _escHtml(c.tip).replace(/\n/g, '&#10;') + '&#10;(눌러서 정렬)' : '눌러서 정렬'}">${c.label}<span class="pf-sort">${on ? (sort.dir < 0 ? '▼' : '▲') : '↕'}</span></th>`;
   }).join('');
 }
-// 매트릭스 요약 카드 — cells: [{label, avg, count}] (평균 CTR = 지금 매트릭스와 같은 단순 평균)
+// 매트릭스 CTR 평균(2026-12-16 사용자 결정): 캠페인 CTR 단순 평균 → 발송량 가중(Σ CTR×실발송 ÷ Σ실발송 = 클릭 합÷발송 합).
+// 적게 보낸 캠페인 하나가 칸 평균을 흔들어 다른 탭과 숫자가 달랐음. 실발송이 하나도 없는 칸만 예전 단순 평균으로.
+function _mxCtr(cell) {
+  if (!cell || !cell.count) return null;
+  return cell.wt > 0 ? cell.w / cell.wt : cell.ctrSum / cell.count;
+}
+function _mxCtrOf(cells) {
+  const m = { w: 0, wt: 0, ctrSum: 0, count: 0 };
+  cells.forEach(c => { if (c && c.count) { m.w += c.w || 0; m.wt += c.wt || 0; m.ctrSum += c.ctrSum; m.count += c.count; } });
+  return _mxCtr(m);
+}
+function _ctrWAvgCamps(camps) {
+  const m = { w: 0, wt: 0, ctrSum: 0, count: 0 };
+  camps.forEach(c => { const r = parseFloat(c.ctr) || 0, a = parseFloat(c.actual) || 0; m.w += r * a; m.wt += a; m.ctrSum += r; m.count++; });
+  return _mxCtr(m);
+}
+// 매트릭스 요약 카드 — cells: [{label, avg, count}] (평균 CTR = 매트릭스와 같은 발송량 가중 평균 — 2026-12-16 단순 평균에서 변경)
 // 'CTR 가장 높은 칸'은 1건짜리 우연을 피하려고 2건 이상인 칸 중에서 고름(없으면 전체에서)
 function _pfMatrixTiles(data, cells, cellName) {
-  const avg = data.length ? data.reduce((s, c) => s + (parseFloat(c.ctr) || 0), 0) / data.length : null;
+  const avg = _ctrWAvgCamps(data);
   const ok = cells.filter(x => x.count >= 2);
   const pool = ok.length ? ok : cells;
   const best = pool.length ? pool.reduce((a, b) => b.avg > a.avg ? b : a) : null;
   const most = cells.length ? cells.reduce((a, b) => b.count > a.count ? b : a) : null;
   return _pfTiles([
     { k: '캠페인', v: data.length.toLocaleString() + '건', d: 'CTR 입력된 건' },
-    { k: '평균 CTR', v: avg == null ? '—' : avg.toFixed(2) + '%', d: '캠페인 CTR 단순 평균' },
+    { k: '평균 CTR', v: avg == null ? '—' : avg.toFixed(2) + '%', d: '전체 클릭 ÷ 전체 발송' },
     { k: `CTR 가장 높은 ${cellName}`, v: best ? best.avg.toFixed(2) + '%' : '—', d: best ? `${_escHtml(best.label)} · ${best.count}건` : '', title: best ? best.label : '' },
     { k: `가장 많이 집행한 ${cellName}`, v: most ? most.count + '건' : '—', d: most ? `${_escHtml(most.label)} · CTR ${most.avg.toFixed(2)}%` : '', title: most ? most.label : '' },
   ]);
@@ -21103,14 +21119,15 @@ function renderPerfMatrix() {
     const col = isAdv ? (c.seller || c.adv) : _getCat(c);
     if (!med || !col) continue;
     const key = med + '||' + col;
-    if (!agg[key]) agg[key] = { ctrSum: 0, count: 0, clicks: 0, actual: 0 };
+    if (!agg[key]) agg[key] = { ctrSum: 0, count: 0, clicks: 0, actual: 0, w: 0, wt: 0 };
     agg[key].ctrSum  += parseFloat(c.ctr)    || 0;
+    { const _a = parseFloat(c.actual) || 0; agg[key].w += (parseFloat(c.ctr) || 0) * _a; agg[key].wt += _a; } // 발송량 가중(12-16)
     agg[key].count++;
     agg[key].clicks  += parseFloat(c.clicks) || 0;
     agg[key].actual  += parseFloat(c.actual) || 0;
   }
 
-  const maxCtr = Math.max(0.01, ...Object.values(agg).map(v => v.count ? v.ctrSum / v.count : 0));
+  const maxCtr = Math.max(0.01, ...Object.values(agg).map(v => v.count ? _mxCtr(v) : 0));
   const thS    = 'padding:9px 14px;font-size:12px;font-weight:600;color:var(--text2);background:var(--surface2);border:1px solid var(--border);white-space:nowrap;';
   const thCorner = thS + 'position:sticky;top:0;left:0;z-index:3;';
   const thHead   = thS + 'position:sticky;top:0;z-index:2;';
@@ -21120,9 +21137,7 @@ function renderPerfMatrix() {
   // 열별 가중 평균
   const colAvg = {};
   for (const col of cols) {
-    let s = 0, n = 0;
-    for (const med of medias) { const cell = agg[med + '||' + col]; if (cell?.count) { s += cell.ctrSum; n += cell.count; } }
-    colAvg[col] = n ? s / n : null;
+    colAvg[col] = _mxCtrOf(medias.map(med => agg[med + '||' + col]));
   }
 
   const catFilter = document.getElementById('perf-f-cat')?.value || '';
@@ -21144,7 +21159,7 @@ function renderPerfMatrix() {
       + `</div>`
     : '';
 
-  const _cells = Object.entries(agg).filter(([, v]) => v.count).map(([k, v]) => ({ label: k.replace('||', ' × '), avg: v.ctrSum / v.count, count: v.count }));
+  const _cells = Object.entries(agg).filter(([, v]) => v.count).map(([k, v]) => ({ label: k.replace('||', ' × '), avg: _mxCtr(v), count: v.count }));
   container.style.overflowX = '';
   let html = `${_pfMatrixTiles(data, _cells, '칸')}${legendHtml}<div style="display:flex;gap:16px;align-items:flex-start;">
     <div style="min-width:0;overflow:auto;max-height:70vh;">
@@ -21168,10 +21183,10 @@ function renderPerfMatrix() {
         </thead><tbody>`;
 
   // 매체 구분별 묶음(2026-11-25 요청 T4): 카드사·통신사·버티컬·멤버십(매체사 관리 '구분'), 묶음마다 평균 줄,
-  // 묶음 안에서는 그 매체 전체 평균 CTR 높은 순. 평균은 이 표의 다른 값과 같은 '캠페인 CTR 단순 평균'.
+  // 묶음 안에서는 그 매체 전체 평균 CTR 높은 순. 평균은 이 표의 다른 값과 같은 발송량 가중 평균.
   const _mcatOf = med => (MEDIA_DATA.find(m => m.company === med)?.category) || '미분류';
   const _GROUP_ORDER = ['카드사', '통신사', '버티컬', '멤버십'];
-  const _medAvg = med => { let s = 0, n = 0; for (const col of cols) { const c = agg[med + '||' + col]; if (c?.count) { s += c.ctrSum; n += c.count; } } return n ? s / n : -1; };
+  const _medAvg = med => { const v = _mxCtrOf(cols.map(col => agg[med + '||' + col])); return v == null ? -1 : v; };
   const _groups = {};
   medias.forEach(med => (_groups[_mcatOf(med)] = _groups[_mcatOf(med)] || []).push(med));
   const _gKeys = Object.keys(_groups).sort((x, y) => { const ix = _GROUP_ORDER.indexOf(x), iy = _GROUP_ORDER.indexOf(y); return (ix < 0 ? 99 : ix) - (iy < 0 ? 99 : iy) || x.localeCompare(y, 'ko'); });
@@ -21180,12 +21195,12 @@ function renderPerfMatrix() {
   for (const gk of _gKeys) {
     const gMeds = _groups[gk].sort((x, y) => _medAvg(y) - _medAvg(x) || x.localeCompare(y, 'ko'));
     const closed = _perfMatrixGrpClosed.has(gk);
-    // 묶음 평균 줄 — 열(카테고리/광고주)마다 묶음 안 매체들의 캠페인 CTR 단순 평균
+    // 묶음 평균 줄 — 열(카테고리/광고주)마다 묶음 안 매체들의 발송량 가중 평균
     html += `<tr class="pm-grp"><td style="${_thGrp}${_grpSep}" onclick="perfMatrixGrpToggle(${_jsAttr((gk))})" title="눌러서 접기/펼치기"><span style="color:var(--text3);font-size:10px;margin-right:5px;">${closed ? '▶' : '▼'}</span>${_escHtml(gk)} <span style="font-weight:500;color:var(--text3);">${gMeds.length}곳 · 평균</span></td>`;
     for (const col of cols) {
-      let gs = 0, gn = 0;
-      for (const med of gMeds) { const c = agg[med + '||' + col]; if (c?.count) { gs += c.ctrSum; gn += c.count; } }
-      html += `<td style="padding:7px 14px;text-align:center;border:1px solid var(--border);${_grpSep}background:var(--accent-light);font-size:11.5px;font-weight:700;color:var(--accent);" title="${_escHtml(gk)} 평균 · 캠페인 ${gn}건">${gn ? (gs / gn).toFixed(2) + '%' : '—'}</td>`;
+      const _gCells = gMeds.map(med => agg[med + '||' + col]);
+      const gn = _gCells.reduce((t, c) => t + (c?.count || 0), 0), gAvg = _mxCtrOf(_gCells);
+      html += `<td style="padding:7px 14px;text-align:center;border:1px solid var(--border);${_grpSep}background:var(--accent-light);font-size:11.5px;font-weight:700;color:var(--accent);" title="${_escHtml(gk)} 평균 · 캠페인 ${gn}건">${gAvg != null ? gAvg.toFixed(2) + '%' : '—'}</td>`;
     }
     html += '</tr>';
     if (closed) continue;
@@ -21197,7 +21212,7 @@ function renderPerfMatrix() {
       if (!cell || !cell.count) {
         html += `<td style="padding:9px 14px;text-align:center;border:1px solid var(--border);color:var(--text3);">—</td>`;
       } else {
-        const avg = cell.ctrSum / cell.count;
+        const avg = _mxCtr(cell);
         const heat = _pfHeat(avg, maxCtr);
         const dataAttr = isAdv
           ? `data-adv="${_escHtml(col)}" data-med="${_escHtml(med)}"`
@@ -21278,7 +21293,7 @@ function perfSelectCell(td) {
   });
   camps.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
 
-  const avgCtr     = camps.reduce((s, c) => s + (parseFloat(c.ctr)    || 0), 0) / camps.length;
+  const avgCtr     = _ctrWAvgCamps(camps) ?? 0;
   const totalClicks = camps.reduce((s, c) => s + (parseFloat(c.clicks) || 0), 0);
   const totalActual = camps.reduce((s, c) => s + (parseFloat(c.actual) || 0), 0);
 
@@ -21309,7 +21324,7 @@ function perfSelectCell(td) {
   listEl.innerHTML = `<table style="width:100%;border-collapse:collapse;">
     <thead><tr>
       <th style="${thL}">집행일</th><th style="${thL}">브랜드</th><th style="${thL}">상품</th>
-      <th style="${thL}text-align:right;" title="캠페인별 CTR = 클릭 ÷ 실발송 × 100 (성과 입력 때 저장된 값)&#10;위 '평균 CTR'은 이 캠페인들 CTR의 단순 평균(발송량 무게 없음)">CTR</th><th style="${thL}text-align:right;">클릭</th>
+      <th style="${thL}text-align:right;" title="캠페인별 CTR = 클릭 ÷ 실발송 × 100 (성과 입력 때 저장된 값)&#10;위 '평균 CTR'은 이 캠페인들 클릭 합 ÷ 발송 합(발송량 가중)">CTR</th><th style="${thL}text-align:right;">클릭</th>
     </tr></thead><tbody>${rows}</tbody></table>`;
 
   document.getElementById('perf-cell-panel').style.display = '';
@@ -21362,14 +21377,15 @@ function renderPerfTimeMatrix() {
     const col  = isAdv ? (c.seller || c.adv) : _getCat(c);
     if (!hour || !col) continue;
     const key = hour + '||' + col;
-    if (!agg[key]) agg[key] = { ctrSum: 0, count: 0, clicks: 0, actual: 0 };
+    if (!agg[key]) agg[key] = { ctrSum: 0, count: 0, clicks: 0, actual: 0, w: 0, wt: 0 };
     agg[key].ctrSum  += parseFloat(c.ctr)    || 0;
+    { const _a = parseFloat(c.actual) || 0; agg[key].w += (parseFloat(c.ctr) || 0) * _a; agg[key].wt += _a; } // 발송량 가중(12-16)
     agg[key].count++;
     agg[key].clicks  += parseFloat(c.clicks) || 0;
     agg[key].actual  += parseFloat(c.actual) || 0;
   }
 
-  const maxCtr   = Math.max(0.01, ...Object.values(agg).map(v => v.count ? v.ctrSum / v.count : 0));
+  const maxCtr   = Math.max(0.01, ...Object.values(agg).map(v => v.count ? _mxCtr(v) : 0));
   const thS      = 'padding:9px 14px;font-size:12px;font-weight:600;color:var(--text2);background:var(--surface2);border:1px solid var(--border);white-space:nowrap;';
   const thCorner = thS + 'position:sticky;top:0;left:0;z-index:3;';
   const thHead   = thS + 'position:sticky;top:0;z-index:2;';
@@ -21379,9 +21395,7 @@ function renderPerfTimeMatrix() {
   // 열별 가중 평균
   const colAvg = {};
   for (const col of cols) {
-    let s = 0, n = 0;
-    for (const hour of hours) { const cell = agg[hour + '||' + col]; if (cell?.count) { s += cell.ctrSum; n += cell.count; } }
-    colAvg[col] = n ? s / n : null;
+    colAvg[col] = _mxCtrOf(hours.map(hour => agg[hour + '||' + col]));
   }
 
   const catFilter = document.getElementById('perf-f-cat')?.value || '';
@@ -21400,7 +21414,7 @@ function renderPerfTimeMatrix() {
     : '';
 
   container.style.overflowX = '';
-  const _cells = Object.entries(agg).filter(([, v]) => v.count).map(([k, v]) => ({ label: k.replace('||', '시 × '), avg: v.ctrSum / v.count, count: v.count }));
+  const _cells = Object.entries(agg).filter(([, v]) => v.count).map(([k, v]) => ({ label: k.replace('||', '시 × '), avg: _mxCtr(v), count: v.count }));
   let html = `${_pfMatrixTiles(data, _cells, '칸')}${hint}${legendHtml}<div style="display:flex;gap:16px;align-items:flex-start;">
     <div style="min-width:0;overflow:auto;max-height:70vh;">
       <table style="border-collapse:collapse;font-size:12px;width:max-content;">
@@ -21429,7 +21443,7 @@ function renderPerfTimeMatrix() {
       if (!cell || !cell.count) {
         html += `<td style="padding:9px 14px;text-align:center;border:1px solid var(--border);color:var(--text3);">—</td>`;
       } else {
-        const avg = cell.ctrSum / cell.count;
+        const avg = _mxCtr(cell);
         const heat = _pfHeat(avg, maxCtr);
         const dataAttr = isAdv
           ? `data-hour="${hour}" data-adv="${_escHtml(col)}"`
@@ -21476,7 +21490,7 @@ function perfSelectTimeCell(td) {
   });
   camps.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
 
-  const avgCtr      = camps.reduce((s, c) => s + (parseFloat(c.ctr)    || 0), 0) / camps.length;
+  const avgCtr      = _ctrWAvgCamps(camps) ?? 0;
   const totalClicks = camps.reduce((s, c) => s + (parseFloat(c.clicks) || 0), 0);
   const totalActual = camps.reduce((s, c) => s + (parseFloat(c.actual) || 0), 0);
 
@@ -21504,7 +21518,7 @@ function perfSelectTimeCell(td) {
   document.getElementById('perf-time-list').innerHTML = `<table style="width:100%;border-collapse:collapse;">
     <thead><tr>
       <th style="${thL}">발송일</th><th style="${thL}">브랜드</th><th style="${thL}">매체</th><th style="${thL}">상품</th>
-      <th style="${thL}text-align:right;" title="캠페인별 CTR = 클릭 ÷ 실발송 × 100 (성과 입력 때 저장된 값)&#10;위 '평균 CTR'은 이 캠페인들 CTR의 단순 평균(발송량 무게 없음)">CTR</th><th style="${thL}text-align:right;">클릭</th>
+      <th style="${thL}text-align:right;" title="캠페인별 CTR = 클릭 ÷ 실발송 × 100 (성과 입력 때 저장된 값)&#10;위 '평균 CTR'은 이 캠페인들 클릭 합 ÷ 발송 합(발송량 가중)">CTR</th><th style="${thL}text-align:right;">클릭</th>
     </tr></thead><tbody>${rows}</tbody></table>`;
 
   document.getElementById('perf-time-panel').style.display = '';
@@ -21538,8 +21552,9 @@ function renderPerfMonthMatrix() {
     const month = (c.date || '').slice(5, 7);
     if (!cat || !month) continue;
     if (!agg[month]) agg[month] = {};
-    if (!agg[month][cat]) agg[month][cat] = { ctrSum: 0, count: 0, clicks: 0, actual: 0 };
+    if (!agg[month][cat]) agg[month][cat] = { ctrSum: 0, count: 0, clicks: 0, actual: 0, w: 0, wt: 0 };
     agg[month][cat].ctrSum  += parseFloat(c.ctr)    || 0;
+    { const _a = parseFloat(c.actual) || 0; agg[month][cat].w += (parseFloat(c.ctr) || 0) * _a; agg[month][cat].wt += _a; } // 발송량 가중(12-16)
     agg[month][cat].count++;
     agg[month][cat].clicks  += parseFloat(c.clicks) || 0;
     agg[month][cat].actual  += parseFloat(c.actual) || 0;
@@ -21548,7 +21563,7 @@ function renderPerfMonthMatrix() {
   let maxCtr = 0.01;
   for (const m of months) for (const cat of cats) {
     const cell = agg[m]?.[cat];
-    if (cell?.count) maxCtr = Math.max(maxCtr, cell.ctrSum / cell.count);
+    if (cell?.count) maxCtr = Math.max(maxCtr, _mxCtr(cell));
   }
   const yMax = Math.ceil(maxCtr * 1.1 / 0.5) * 0.5;
 
@@ -21589,7 +21604,7 @@ function renderPerfMonthMatrix() {
     const pts = months.map((m, i) => {
       const cell = agg[m]?.[cat];
       if (!cell?.count) return null;
-      const avg = cell.ctrSum / cell.count;
+      const avg = _mxCtr(cell);
       return { x: xPos(i), y: yPos(avg), m, avg, cell };
     });
 
@@ -21625,7 +21640,7 @@ function renderPerfMonthMatrix() {
     ).join('') + '</div>';
 
   const _cells = [];
-  for (const m of months) for (const cat of cats) { const cell = agg[m]?.[cat]; if (cell?.count) _cells.push({ label: `${+m}월 × ${cat}`, avg: cell.ctrSum / cell.count, count: cell.count }); }
+  for (const m of months) for (const cat of cats) { const cell = agg[m]?.[cat]; if (cell?.count) _cells.push({ label: `${+m}월 × ${cat}`, avg: _mxCtr(cell), count: cell.count }); }
   container.innerHTML = `${_pfMatrixTiles(data, _cells, '칸')}<div style="display:flex;flex-direction:column;gap:16px;">
     <div style="width:100%;">${svg}${legendHtml}</div>
     <div id="perf-month-panel" style="display:none;width:100%;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);padding:16px;box-shadow:var(--shadow);">
@@ -21665,7 +21680,7 @@ function perfSelectMonthCell(el) {
   );
   camps.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
 
-  const avgCtr      = camps.reduce((s, c) => s + (parseFloat(c.ctr)    || 0), 0) / camps.length;
+  const avgCtr      = _ctrWAvgCamps(camps) ?? 0;
   const totalClicks = camps.reduce((s, c) => s + (parseFloat(c.clicks) || 0), 0);
   const totalActual = camps.reduce((s, c) => s + (parseFloat(c.actual) || 0), 0);
 
@@ -21693,7 +21708,7 @@ function perfSelectMonthCell(el) {
   document.getElementById('perf-month-list').innerHTML = `<table style="width:100%;border-collapse:collapse;">
     <thead><tr>
       <th style="${thL}">집행일</th><th style="${thL}">브랜드</th><th style="${thL}">매체</th><th style="${thL}">상품</th>
-      <th style="${thL}text-align:right;" title="캠페인별 CTR = 클릭 ÷ 실발송 × 100 (성과 입력 때 저장된 값)&#10;위 '평균 CTR'은 이 캠페인들 CTR의 단순 평균(발송량 무게 없음)">CTR</th><th style="${thL}text-align:right;">클릭</th>
+      <th style="${thL}text-align:right;" title="캠페인별 CTR = 클릭 ÷ 실발송 × 100 (성과 입력 때 저장된 값)&#10;위 '평균 CTR'은 이 캠페인들 클릭 합 ÷ 발송 합(발송량 가중)">CTR</th><th style="${thL}text-align:right;">클릭</th>
     </tr></thead><tbody>${rows}</tbody></table>`;
 
   document.getElementById('perf-month-panel').style.display = '';
