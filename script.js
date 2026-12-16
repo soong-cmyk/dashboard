@@ -149,6 +149,12 @@ let _perfPendingBrandView = null; // 뒤로가기로 히스토리 복원 시 적
 let _perfDetailReturn = null;   // 마지막으로 성과분석에서 상세로 들어갈 때의 화면('←' 버튼용)
 let _perfPendingView = null;    // initPerfScreen이 되살릴 화면
 let _perfHistInputT = null;     // 히스토리 광고주·브랜드 입력칸 대기 타이머(12-14) — 새로고침 #perf 때 그리기가 먼저 돌아서 파일 위쪽에 둠
+// 정산(2026-12-16): 검색 0건 → [전체에서 보기]를 누른 동안 원래 보던 {year, month, scope, view}. null = 평소. 새로고침 #settlement 때 그리기가 먼저 돌아서 위쪽에 둠
+let _stlWide = null;
+let _stlDefAskedNow = false;    // 기본 달 묻기 모달을 이번 접속에 이미 띄웠는지
+// 개인 설정(2026-12-16) userPrefs/{아이디} — users 문서는 규칙상 본인이 lastLoginAt만 고칠 수 있어 따로 둠. { id, ...필드 }
+let _userPrefs = null;
+let _userPrefsSynced = false;   // 이번 접속에 서버에서 한 번 받았는지
 
 let KPI_DATA       = {};
 let _kpiYear       = String(new Date().getFullYear());
@@ -4095,6 +4101,8 @@ function _saveFilterState(screen) {
       fAdv:   document.getElementById('stl-fAdv')?.value    || '',
       fOps:   document.getElementById('stl-fOps')?.value    || '',
       fOrg:   document.getElementById('stl-fOrg')?.value    || '',
+      fQ:     document.getElementById('stl-fQ')?.value      || '', // 검색어·[전체에서 보기]도 상세 갔다 와도 그대로(2026-12-16)
+      wide:   _stlWide,
       stlView
     }));
   }
@@ -4143,6 +4151,8 @@ function _restoreFilterState(screen) {
     _set('stl-fOrg',    s.fOrg);
     _set('stl-fMedia_text', s.fMedia);
     _set('stl-fAdv_text',   _fcDisp('stl-fAdv', s.fAdv));
+    _set('stl-fQ',          s.fQ || '');
+    _stlWide = s.wide || null;
     stlView = s.stlView || 'media';
     ['campaign','adv','agency','media','pc','cps'].forEach(t => {
       const el = document.getElementById('stl-vt-' + t);
@@ -7541,6 +7551,7 @@ document.addEventListener('keydown', e => {
   // 내용이 사라지는데, ESC는 실수로 누르기 쉬워서 이 둘만 ESC로는 안 닫히게 예외 처리한다
   // (2026-09-10, 사용자 요청 — X버튼/저장으로만 닫도록).
   const _plEscExempt = ['pl-modal-write', 'pl-modal-edit'];
+  if (document.getElementById('modalStlDef')?.classList.contains('open')) stlDefAskLater(); // 정산 기본 달 묻기: ESC = [나중에]
   document.querySelectorAll('.modal-overlay.open').forEach(m => { if (!_plEscExempt.includes(m.id)) m.classList.remove('open'); });
   _updateBodyScrollLock();
 });
@@ -11485,11 +11496,12 @@ function _stlOrgOpsFilterChange() { _stlPopulateDynFilters(); renderSettlement()
 
 /** 정산 탭 필터 초기화 */
 function resetStlFilter() {
-  const now = new Date();
+  const def = _stlDefYm(_stlDefPref()); // 사람마다 고른 기본 달(이번 달/지난달, 2026-12-16) — 안 골랐으면 이번 달
   const yEl = document.getElementById('stl-year');
   const mEl = document.getElementById('stl-month');
-  if (yEl) yEl.value = String(now.getFullYear());
-  if (mEl) mEl.value = String(now.getMonth() + 1).padStart(2, '0');
+  if (yEl) yEl.value = def.y;
+  if (mEl) mEl.value = def.m;
+  _stlWide = null;
   const ids = ['stl-fScope', 'stl-fProd', 'stl-fCat', 'stl-fMedia', 'stl-fAdv', 'stl-fOps', 'stl-fOrg'];
   ids.forEach(id => {
     const el = document.getElementById(id);
@@ -11505,6 +11517,222 @@ function resetStlFilter() {
   });
   _stlPopulateDynFilters();
   renderSettlement();
+  _stlDefMaybeAsk();
+}
+
+// ── 정산 기본 달(2026-12-16, 사용자 결정) ──
+// 사람마다 '이번 달'/'지난달' 중 기본으로 열 달을 고른다 — userPrefs/{아이디}.stlDefMonth = 'cur'|'prev'. 안 고르면 지금처럼 이번 달.
+// 근거: 사용현황 정산 '월' 칸 선택(11/30~12/16) 지난달 160번·이번 달 17번. 기본값을 통째로 바꾸면 당황할 수 있어 각자 고르게 함.
+// 처음 정산 화면에 들어오면 한 번 묻는다(modalStlDef). [나중에]·ESC = userPrefs.stlDefAskSkip +1, 2번 넘기면 더 안 물음.
+// 고른 결과는 userPrefs 문서(users는 규칙상 본인이 lastLoginAt만 고칠 수 있음), 고르기·나중에 횟수는 actionStatsDaily(stlDefMonth_cur_ask 등)에 남는다.
+// 개인 설정 — 바로 쓰려고 이 브라우저에 사본(localStorage userPrefs_아이디), 서버(userPrefs/{아이디})는 접속당 한 번 읽기
+function _userPrefsGet() {
+  const id = currentUser?.id;
+  if (!id) return {};
+  if (_userPrefs?.id !== id) {
+    _userPrefsSynced = false;
+    try { _userPrefs = Object.assign({}, JSON.parse(localStorage.getItem('userPrefs_' + id) || '{}'), { id }); } catch (e) { _userPrefs = { id }; }
+  }
+  return _userPrefs;
+}
+function _userPrefsSync() {
+  const id = currentUser?.id;
+  if (!id || !window._db) return Promise.resolve(_userPrefsGet());
+  if (_userPrefsSynced && _userPrefs?.id === id) return Promise.resolve(_userPrefs);
+  // 로그인 확인(출입증)이 끝난 뒤에 읽음 — 새로고침 직후엔 아직이라 읽기가 거절됨. 못 읽으면 null(묻기도 안 함)
+  return new Promise(res => (window._fbWhenDataStart || (f => f()))(() => {
+    window._db.collection('userPrefs').doc(id).get().then(d => {
+      if (currentUser?.id !== id) return res(null);
+      _userPrefs = Object.assign({}, d.exists ? d.data() : {}, { id });
+      _userPrefsSynced = true;
+      try { localStorage.setItem('userPrefs_' + id, JSON.stringify(_userPrefs)); } catch (e) {}
+      res(_userPrefs);
+    }).catch(e => { console.error('[개인 설정] 읽기 실패:', e); res(null); });
+  }));
+}
+function _userPrefsSet(fields) {
+  const id = currentUser?.id;
+  if (!id) return;
+  Object.assign(_userPrefsGet(), fields);
+  try { localStorage.setItem('userPrefs_' + id, JSON.stringify(_userPrefs)); } catch (e) {}
+  if (window._db) window._db.collection('userPrefs').doc(id).set(Object.assign({ updatedAt: new Date().toISOString() }, fields), { merge: true })
+    .catch(e => console.error('[개인 설정] 저장 실패:', e));
+}
+function _stlDefPref() { return _userPrefsGet().stlDefMonth === 'prev' ? 'prev' : 'cur'; }
+function _stlDefYm(pref) {
+  const now = new Date();
+  const d = new Date(now.getFullYear(), now.getMonth() - (pref === 'prev' ? 1 : 0), 1);
+  return { y: String(d.getFullYear()), m: String(d.getMonth() + 1).padStart(2, '0'), label: (d.getMonth() + 1) + '월' };
+}
+function _stlDefRenderBtn() {
+  const btn = document.getElementById('stl-def-btn');
+  if (btn) btn.textContent = '기본: ' + (_stlDefPref() === 'prev' ? '지난달' : '이번 달') + ' ▾';
+}
+function stlDefMenuToggle(e) {
+  e?.stopPropagation();
+  const menu = document.getElementById('stl-def-menu');
+  if (!menu) return;
+  if (menu.style.display === 'block') { menu.style.display = 'none'; return; }
+  const cur = _stlDefPref();
+  const opt = (v, name) => `<button type="button" class="stl-def-opt${cur === v ? ' on' : ''}" onclick="stlDefSet('${v}')">
+      <span style="width:14px;color:var(--accent);font-weight:700;">${cur === v ? '✓' : ''}</span>${name}
+      <span style="color:var(--text3);font-size:12px;">(지금 기준 ${_stlDefYm(v).label})</span></button>`;
+  menu.innerHTML = `<div style="font-size:12px;color:var(--text2);padding:6px 10px;">정산 화면을 열 때 기본으로 볼 달</div>
+    ${opt('prev', '지난달')}${opt('cur', '이번 달')}
+    <div style="font-size:11px;color:var(--text3);padding:6px 10px;border-top:1px solid var(--border);margin-top:4px;">내 계정에 저장돼요 · 다른 PC에서도 똑같이 열려요</div>`;
+  menu.style.display = 'block';
+  setTimeout(() => document.addEventListener('click', function _c(ev) {
+    if (!menu.contains(ev.target)) { menu.style.display = 'none'; document.removeEventListener('click', _c); }
+  }), 0);
+}
+// 메뉴에서 고름 — 저장 + 지금 화면도 그 달로
+function stlDefSet(v, how) {
+  const menu = document.getElementById('stl-def-menu');
+  if (menu) menu.style.display = 'none';
+  _usageLogAction('stlDefMonth_' + v + '_' + (how || 'menu'));
+  _userPrefsSet({ stlDefMonth: v, stlDefMonthAt: new Date().toISOString() });
+  _stlDefRenderBtn();
+  const def = _stlDefYm(v);
+  const yEl = document.getElementById('stl-year'), mEl = document.getElementById('stl-month');
+  if (yEl) yEl.value = def.y;
+  if (mEl) mEl.value = def.m;
+  _stlWide = null;
+  renderSettlement();
+}
+// 정산 화면 처음 열 때(resetStlFilter) — 서버의 개인 설정을 받아 본 뒤: 다른 PC에서 고른 달이 이 브라우저 사본과 다르면
+// (그 사이 월을 직접 안 바꿨을 때만) 그 달로 다시 열고, 아직 안 골랐으면 한 번 묻는다
+function _stlDefMaybeAsk() {
+  _stlDefRenderBtn();
+  if (!currentUser) return;
+  const used = _stlDefYm(_stlDefPref());
+  _userPrefsSync().then(p => {
+    if (!p) return;
+    _stlDefRenderBtn();
+    if (!document.getElementById('screen-settlement')?.classList.contains('active')) return;
+    const want = _stlDefYm(_stlDefPref());
+    const yEl = document.getElementById('stl-year'), mEl = document.getElementById('stl-month');
+    if (!_stlWide && yEl?.value === used.y && mEl?.value === used.m && (want.y !== used.y || want.m !== used.m)) {
+      yEl.value = want.y; mEl.value = want.m; renderSettlement();
+    }
+    if (_stlDefAskedNow || p.stlDefMonth || (p.stlDefAskSkip || 0) >= 2) return;
+    _stlDefAsk();
+  });
+}
+function _stlDefAsk() {
+  _stlDefAskedNow = true;
+  const p = document.getElementById('stl-def-ask-prev'), c = document.getElementById('stl-def-ask-cur');
+  if (p) p.textContent = '지금 기준 ' + _stlDefYm('prev').label;
+  if (c) c.textContent = '지금 기준 ' + _stlDefYm('cur').label;
+  _usageLogAction('stlDefAskShown');
+  openModal('modalStlDef');
+}
+function stlDefAskPick(v) {
+  closeModal('modalStlDef');
+  stlDefSet(v, 'ask');
+}
+// [나중에]·ESC — 이번엔 이번 달 그대로, 다음 접속 때 한 번 더 묻고 그다음부턴 안 물음
+function stlDefAskLater() {
+  closeModal('modalStlDef');
+  const p = _userPrefsGet();
+  if (!currentUser || p.stlDefMonth) return;
+  _usageLogAction('stlDefAskLater');
+  _userPrefsSet({ stlDefAskSkip: (p.stlDefAskSkip || 0) + 1 });
+}
+
+// ── 정산 검색 0건 → 다른 달·미입력에서 찾아 알려 주기 / [전체에서 보기](2026-12-16, 사용자 결정) ──
+// 사용현황 정산 검색 0건(11/30~12/15)은 대부분 이름은 있는데 이번 달·성과입력완료 기본값에 가려진 경우였다.
+// 자동으로 바꾸지 않고 안내만 → 누르면 '모든 달 + 미입력 포함 + 캠페인별'로, 띠에 [원래대로]. 검색어를 지우면 원래대로.
+function _stlWideOn() {
+  if (!_stlWide) _stlWide = {
+    year:  document.getElementById('stl-year')?.value  || '',
+    month: document.getElementById('stl-month')?.value || '',
+    scope: document.getElementById('stl-fScope')?.value || 'settled',
+    view:  stlView,
+  };
+  _usageLogAction('stlZeroWide');
+  ['stl-year', 'stl-month'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+  const sc = document.getElementById('stl-fScope'); if (sc) sc.value = 'all';
+  _stlSetViewQuiet('campaign');
+  renderSettlement();
+}
+function _stlWideOff(byUser) {
+  const w = _stlWide;
+  if (!w) return;
+  _stlWide = null;
+  if (byUser) _usageLogAction('stlZeroWideBack');
+  const _set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+  _set('stl-year', w.year); _set('stl-month', w.month); _set('stl-fScope', w.scope);
+  _stlSetViewQuiet(w.view);
+  renderSettlement();
+}
+// 이 달 미입력까지 보기(구분만 '전체 캠페인'으로)
+function _stlZeroShowUnsettled() {
+  _usageLogAction('stlZeroUnsettled');
+  const sc = document.getElementById('stl-fScope'); if (sc) sc.value = 'all';
+  renderSettlement();
+}
+function _stlSetViewQuiet(v) {
+  stlView = v;
+  ['campaign', 'adv', 'agency', 'media', 'pc', 'cps'].forEach(t => {
+    const el = document.getElementById('stl-vt-' + t);
+    if (el) el.classList.toggle('active', t === v);
+  });
+}
+function _stlYmOf(c) { return _STL_MONTH_PRODUCTS.includes(c.product) ? (c.stlMonth || (c.date || '').slice(0, 7)) : (c.date || '').slice(0, 7); }
+function _stlYmLabel(ym) { if (!ym) return '—'; const y = ym.slice(0, 4), m = +ym.slice(5, 7); return y === String(new Date().getFullYear()) ? m + '월' : y.slice(2) + '년 ' + m + '월'; }
+function _stlRenderWideBar() {
+  const bar = document.getElementById('stl-wide-bar');
+  if (!bar) return;
+  if (!_stlWide) { bar.style.display = 'none'; bar.innerHTML = ''; return; }
+  const q = (document.getElementById('stl-fQ')?.value || '').trim();
+  const w = _stlWide;
+  const back = (w.year && w.month ? `${+w.month}월` : w.year ? `${w.year}년` : '모든 달') + ' · ' + (w.scope === 'settled' ? '성과입력완료' : w.scope === 'unsettled' ? '성과미입력' : '전체 캠페인');
+  bar.style.cssText = 'display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:var(--orange-bg);border:1px solid #ffd8a8;border-radius:10px;padding:10px 14px;margin-bottom:14px;font-size:13px;color:var(--text);';
+  bar.innerHTML = `<span style="flex:1;min-width:240px;"><b>'${_escHtml(q)}'</b>을(를) <b>모든 달${(document.getElementById('stl-fScope')?.value || '') === 'all' ? ' · 미입력 포함' : ''}</b>으로 찾고 있어요. 위 합계도 이 결과 기준이에요.</span>
+    <button type="button" class="btn btn-ghost btn-sm" style="color:var(--orange);border-color:var(--orange);" onclick="_stlWideOff(true)">원래대로 (${_escHtml(back)})</button>`;
+}
+function _stlRenderPeriodTitle() {
+  const el = document.getElementById('stl-period-title');
+  if (!el) return;
+  const y = document.getElementById('stl-year')?.value || '';
+  const m = document.getElementById('stl-month')?.value || '';
+  const now = new Date();
+  const curYm = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');
+  const prev = _stlDefYm('prev');
+  const tag = (y && m) ? ((y + '-' + m) === curYm ? '이번 달' : (y === prev.y && m === prev.m) ? '지난달' : '') : '';
+  const txt = _stlWide ? '검색 결과 · 전체 기간' : (y && m) ? `${y}년 ${+m}월 정산` : y ? `${y}년 정산` : m ? `${+m}월 정산(모든 연도)` : '전체 기간 정산';
+  el.innerHTML = _escHtml(txt) + (tag ? ` <span style="font-size:11px;font-weight:500;color:var(--text2);background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:2px 8px;vertical-align:middle;">${tag}</span>` : '');
+}
+// 0건일 때 표 자리에 — 같은 검색어·다른 필터 그대로, 기간·구분만 풀고 다시 세어 본다
+function _stlZeroHintHtml(scope) {
+  const q = (document.getElementById('stl-fQ')?.value || '').trim();
+  if (!q || _stlWide) return '';
+  const all = _stlGetFiltered({ anyPeriod: true, scope: 'all' });
+  if (!all.length) return '';
+  const y = document.getElementById('stl-year')?.value || '';
+  const m = document.getElementById('stl-month')?.value || '';
+  const inPeriod = all.filter(c => { const ym = _stlYmOf(c); return (!y || ym.startsWith(y)) && (!m || ym.slice(5, 7) === m); });
+  const periodTxt = (y && m) ? `${+m}월` : y ? `${y}년` : m ? `${+m}월` : '이 기간';
+  const scopeTxt = scope === 'settled' ? '성과입력완료' : scope === 'unsettled' ? '성과미입력' : '전체 캠페인';
+  const byYm = {};
+  all.forEach(c => { if (inPeriod.includes(c)) return; const ym = _stlYmOf(c) || '날짜 없음'; byYm[ym] = (byYm[ym] || 0) + 1; });
+  const yms = Object.entries(byYm).sort((a, b) => b[0].localeCompare(a[0]));
+  const nowY = String(new Date().getFullYear());
+  const ymTxt = ym => { const [yy, mm] = ym.split('-'); return mm ? (yy === nowY ? `${+mm}월` : `${yy}년 ${+mm}월`) : ym; };
+  const other = all.length - inPeriod.length;
+  const parts = [];
+  if (inPeriod.length) parts.push(`${periodTxt}에 <b>${inPeriod.length}건</b> 있는데 ${scope === 'settled' ? '아직 성과 미입력이에요' : scope === 'unsettled' ? '성과 입력완료예요' : '다른 필터에 걸려 있어요'}`);
+  if (other) parts.push(`다른 달에 <b>${other}건</b> 있어요 <span style="color:var(--text2);">— ${yms.slice(0, 3).map(([k, n]) => ymTxt(k) + ' ' + n + '건').join(', ')}${yms.length > 3 ? ' 등' : ''}</span>`);
+  const btnIn = (inPeriod.length && scope !== 'all') ? `<button type="button" class="btn btn-ghost btn-sm" onclick="_stlZeroShowUnsettled()">${periodTxt} 전체 캠페인 보기</button>` : '';
+  return `<div style="display:flex;flex-direction:column;align-items:center;gap:12px;padding:36px 20px;">
+    <div style="font-size:14px;font-weight:600;color:var(--text);">${_escHtml(periodTxt)} · ${scopeTxt}에는 '${_escHtml(q)}' 캠페인이 없어요</div>
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:center;background:var(--orange-bg);border:1px solid #ffd8a8;border-radius:10px;padding:12px 16px;">
+      <span style="font-size:13px;color:var(--text);">${parts.join(' · ')}</span>
+      ${btnIn}
+      <button type="button" class="btn btn-primary btn-sm" onclick="_stlWideOn()">전체에서 보기</button>
+    </div>
+    <div style="font-size:11px;color:var(--text3);">상품·담당자·매체사 같은 다른 필터는 그대로 두고 찾았어요</div>
+  </div>`;
 }
 
 /** 보기 전환 */
@@ -11980,8 +12208,8 @@ function _stlSyncFakeScroll() {
 }
 
 /** 정산 화면 메인 렌더 */
-function _stlGetFiltered() {
-  const scope    = document.getElementById('stl-fScope')?.value || 'settled';
+function _stlGetFiltered(opt) { // opt: { anyPeriod: 연·월 무시, scope: 구분 덮어쓰기 } — 0건 안내가 다른 달·미입력을 셀 때(2026-12-16)
+  const scope    = opt?.scope || document.getElementById('stl-fScope')?.value || 'settled';
   const prod     = document.getElementById('stl-fProd')?.value  || '';
   const cat      = document.getElementById('stl-fCat')?.value   || '';
   const media    = document.getElementById('stl-fMedia')?.value || '';
@@ -11989,8 +12217,8 @@ function _stlGetFiltered() {
   const ops      = document.getElementById('stl-fOps')?.value   || '';
   const fQ       = (document.getElementById('stl-fQ')?.value    || '').trim().toLowerCase();
   const { bonbu, team } = _parseOrgFilter(document.getElementById('stl-fOrg')?.value || '');
-  const selYear  = document.getElementById('stl-year')?.value   || '';
-  const selMonth = document.getElementById('stl-month')?.value  || '';
+  const selYear  = opt?.anyPeriod ? '' : (document.getElementById('stl-year')?.value   || '');
+  const selMonth = opt?.anyPeriod ? '' : (document.getElementById('stl-month')?.value  || '');
   return DATA.filter(c => {
     if (scope === 'settled'   && !_stlPerfEntered(c)) return false;
     if (scope === 'unsettled' &&  _stlPerfEntered(c)) return false;
@@ -12013,6 +12241,15 @@ function _stlGetFiltered() {
 }
 
 function renderSettlement() {
+  // [전체에서 보기] 중: 검색어를 지우면 원래 보던 달로, 연·월을 직접 고르면 그대로 두고 띠만 끔(2026-12-16)
+  if (_stlWide) {
+    const q = (document.getElementById('stl-fQ')?.value || '').trim();
+    if (!q) { _stlWideOff(false); return; }
+    if (document.getElementById('stl-year')?.value || document.getElementById('stl-month')?.value) _stlWide = null;
+  }
+  _stlRenderWideBar();
+  _stlRenderPeriodTitle();
+  _stlDefRenderBtn();
   const stlYear = document.getElementById('stl-year')?.value;
   if (stlYear) _campEnsureYearLoaded(stlYear, 'screen-settlement');
   const scope    = document.getElementById('stl-fScope')?.value || 'settled';
@@ -12059,6 +12296,10 @@ function renderSettlement() {
   const container = document.getElementById('stl-table-container');
   if (!container) return;
 
+  if (settled.length === 0 && !['pc', 'cps'].includes(stlView)) {
+    const hint = _stlZeroHintHtml(scope);
+    if (hint) { container.innerHTML = hint; _stlUpdateBulkBar(0); return; }
+  }
   if (settled.length === 0) {
     container.innerHTML = `<div style="text-align:center;padding:48px;color:var(--text3);font-size:13px;">${scope === 'settled' ? '성과입력완료 상태의 캠페인이 없습니다.' : scope === 'unsettled' ? '성과미입력 상태의 캠페인이 없습니다.' : '캠페인 데이터가 없습니다.'}</div>`;
     return;
@@ -12314,7 +12555,7 @@ function renderStlCampaignView(data, container) {
     return `<tr data-stlcamp="${c.id}" style="cursor:pointer;" onclick="openCalPreview(DATA.findIndex(d=>d.id==='${c.id}'))">
       <td class="td-dim stl-s1" style="background:${bg0};">${_escHtml(_getCat(c))}</td>
       <td class="stl-s2" style="background:${bg0};font-weight:600;">${_escHtml(_cCompany(c))}</td>
-      <td class="td-bold stl-s3" style="background:${bg0};cursor:default;" onmousemove="showMemoBubbleAtMouse(event,'${_escHtml(_cName(c))}')" onmouseleave="hideMemoBubble()">${_escHtml(_cName(c))}<div style="font-size:11px;font-weight:400;color:var(--text3);margin-top:2px;">${(c.date||'').slice(0,10)}</div></td>
+      <td class="td-bold stl-s3" style="background:${bg0};cursor:default;" onmousemove="showMemoBubbleAtMouse(event,'${_escHtml(_cName(c))}')" onmouseleave="hideMemoBubble()">${_stlWide ? `<span style="font-size:11px;font-weight:600;color:var(--accent);background:var(--accent-light);border-radius:9px;padding:1px 7px;margin-right:5px;">${_escHtml(_stlYmLabel(_stlYmOf(c)))}</span>` : ''}${_escHtml(_cName(c))}<div style="font-size:11px;font-weight:400;color:var(--text3);margin-top:2px;">${(c.date||'').slice(0,10)}</div></td>
       <td class="td-num td-r grp-revenue">${has && !isDA ? fmt(a.eu) : nd}</td>
       <td class="td-num td-r">${has && !isDA ? fmt(c.qty) : nd}</td>
       ${isAdminView ? `<td class="td-num td-r" style="color:var(--text3);">${has && !isDA && c.svc ? fmt(c.svc) : nd}</td>` : ''}

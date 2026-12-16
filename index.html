@@ -1413,8 +1413,12 @@
     ══════════════════════════════════ -->
       <div class="screen" id="screen-settlement">
 
+        <!-- 0건 → [전체에서 보기]를 누른 동안 보이는 띠(2026-12-16) — script.js _stlRenderWideBar -->
+        <div id="stl-wide-bar" style="display:none;"></div>
         <!-- 연/월 필터 -->
-        <div style="display:flex;align-items:center;gap:10px;margin-bottom:16px;">
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:16px;flex-wrap:wrap;">
+          <!-- 보고 있는 달을 크게(2026-12-16) — script.js _stlRenderPeriodTitle -->
+          <span id="stl-period-title" style="font-size:17px;font-weight:700;color:var(--text);margin-right:4px;"></span>
           <select class="form-sel" id="stl-year" onchange="renderSettlement()" style="width:100px;">
             <option value="">연도 전체</option>
             <!-- 연도 옵션은 script.js(_fillYearSelect)가 채움: 2025 ~ 올해+1 -->
@@ -1434,6 +1438,12 @@
             <option value="11">11월</option>
             <option value="12">12월</option>
           </select>
+          <!-- 사람마다 정산 화면 기본 달(이번 달/지난달) 고르기(2026-12-16, 사용자 결정) — userPrefs/{아이디}.stlDefMonth -->
+          <div style="position:relative;">
+            <button type="button" id="stl-def-btn" onclick="stlDefMenuToggle(event)" title="정산 화면을 열 때 기본으로 볼 달"
+              style="height:32px;border:1px dashed var(--border2);background:var(--surface);color:var(--text2);border-radius:7px;padding:0 10px;font-size:12px;cursor:pointer;font-family:inherit;">기본: 이번 달 ▾</button>
+            <div id="stl-def-menu" style="display:none;position:absolute;top:calc(100% + 4px);left:0;z-index:300;width:280px;background:var(--surface);border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow-md);padding:6px;"></div>
+          </div>
           <div style="flex:1;"></div>
           <div style="font-size:11px;color:var(--text3);">* 모든 금액은 부가세 별도</div>
         </div>
@@ -3866,6 +3876,24 @@
   </div>
 
   <!-- 비밀번호 변경 -->
+  <!-- 정산 화면 기본 달 묻기 — 처음 들어올 때 사람마다 한 번(2026-12-16). 배경 클릭으로 안 닫힘, ESC = 나중에 -->
+  <div class="modal-overlay" id="modalStlDef">
+    <div class="modal modal-sm" style="max-width:440px;">
+      <div class="modal-body" style="padding:26px 26px 18px;display:flex;flex-direction:column;gap:14px;">
+        <div style="font-size:18px;font-weight:700;color:var(--text);">정산 화면을 열 때 어느 달부터 볼까요?</div>
+        <div style="font-size:13px;color:var(--text2);">고른 달이 다음부터 기본으로 열려요.</div>
+        <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;">
+          <button type="button" class="stl-def-choice" onclick="stlDefAskPick('prev')"><span class="stl-def-choice-t">지난달</span><span class="stl-def-choice-s" id="stl-def-ask-prev"></span></button>
+          <button type="button" class="stl-def-choice" onclick="stlDefAskPick('cur')"><span class="stl-def-choice-t">이번 달</span><span class="stl-def-choice-s" id="stl-def-ask-cur"></span></button>
+        </div>
+        <div style="font-size:12px;color:var(--text3);">언제든 월 옆 [기본: … ▾]에서 바꿀 수 있어요.</div>
+        <div style="display:flex;justify-content:flex-end;">
+          <button type="button" class="btn btn-ghost btn-sm" onclick="stlDefAskLater()">나중에</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div class="modal-overlay" id="modalChangePw" style="z-index:10001;">
     <div class="modal modal-sm">
       <div class="modal-head">
