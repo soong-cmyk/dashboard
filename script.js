@@ -8730,10 +8730,11 @@ function downloadCampaignsExcel() {
   toast(_campSel.size ? `✓ 선택한 ${src.length}건 엑셀 다운로드 완료` : '✓ 캠페인 목록 엑셀 다운로드 완료', 'ok');
 }
 
-// 정산탭 scope 필터용 — 캠페인의 '성과입력' 완료 여부(상품별 기준). DA/IPTV=광고비(daAdcost), CPA=_stlHas,
-// CPS=최종매출(cpsFinalSales), 그 외=상태 '성과입력완료'. '성과입력완료만'/'성과미입력만' 필터가 공유한다.
+// 정산탭 scope 필터용 — 캠페인의 '성과입력' 완료 여부(상품별 기준). CPA=_stlHas,
+// CPS=최종매출(cpsFinalSales), 그 외(DA·IPTV 포함)=상태 '성과입력완료'. '성과입력완료만'/'성과미입력만' 필터가 공유한다.
+// 2026-12-16 사용자 결정(A): DA·IPTV도 캠페인 단계 규칙(노출·클릭·전환·매출 중 하나)을 따른다. 예전엔 광고비만 보고 완료로 쳐서
+// 같은 '성과입력완료'인데 단계와 건수가 달랐음(DA 82건 중 14건, IPTV 2건). 광고비 있고 성과 빈 건은 이제 '미입력'에 보인다.
 function _stlPerfEntered(c) {
-  if (['DA', 'IPTV'].includes(c.product)) return !!c.daAdcost;
   if (c.product === 'CPA') return _stlHas(c);
   if (c.product === 'CPS') return !!c.cpsFinalSales;
   return c.status === '성과입력완료';
