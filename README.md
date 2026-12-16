@@ -106,6 +106,8 @@ dashboard/
 ## DB 구조
 
 Firestore 컬렉션·필드 상세 명세는 **[DB_SCHEMA.md](./DB_SCHEMA.md)** 참고.
+
+서비스 규칙(돈 계산·집계 기준·입력 규칙·권한·알림 등)은 **[POLICY_MASTER.md](./POLICY_MASTER.md)** 참고 — 코드 바꾸기 전에 먼저 확인.
 (컬렉션 목록, 필드별 타입·의미, 상품별 분기 규칙, 계산 함수 사용법 등)
 
 ---
