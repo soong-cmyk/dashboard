@@ -104,8 +104,14 @@ function _aiToolQueryCampaigns(a) {
     g.netSales += _campNetSales(c);
     g.cost += amt.buyAmt || 0;
     g.margin += amt.prf || 0;
+    const pc = _aiPcPerf(c);
+    if (pc && (pc.매체유입 != null || pc.동의건 != null)) {   // 퍼미션콜: 매체유입·동의건 따로 합산(12-16)
+      const q = g.pc || (g.pc = { n: 0, inflow: 0, agree: 0, rInflow: 0, rAgree: 0 });
+      q.n++; q.inflow += pc.매체유입 || 0; q.agree += pc.동의건 || 0;
+      if (pc.매체유입 > 0 && pc.동의건 != null) { q.rInflow += pc.매체유입; q.rAgree += pc.동의건; }
+    }
     const pg = _aiPerfGroup(c);
-    if (!pg) return;                                    // CPS·퍼미션콜: 성과지표 없음
+    if (!pg) return;                                    // CPS·퍼미션콜: 발송·클릭·전환 지표 없음
     const pm = _perfMetrics(c);
     if (pm.reach == null && pm.clicks == null && pm.conv == null) return;   // 성과 미입력
     const p = g.perf[pg] || (g.perf[pg] = blankPerf());
@@ -131,6 +137,7 @@ function _aiToolQueryCampaigns(a) {
       netSales: Math.round(g.netSales), cost: Math.round(g.cost), margin: Math.round(g.margin),
       marginRate: g.turnover > 0 ? +(g.margin / g.turnover * 100).toFixed(1) : 0,
     };
+    if (g.pc) out.퍼미션콜성과 = { 매체유입: g.pc.inflow, 동의건: g.pc.agree, 동의율: g.pc.rInflow > 0 ? +(g.pc.rAgree / g.pc.rInflow * 100).toFixed(1) : null, 입력건수: g.pc.n };
     const pgs = Object.keys(g.perf);
     if (pgs.length === 1) Object.assign(out, { 성과기준: pgs[0] }, finishPerf(g.perf[pgs[0]]));   // 상품군 하나면 바로 표시
     else if (pgs.length > 1) out.상품군별성과 = Object.fromEntries(pgs.map(k => [k, finishPerf(g.perf[k])])); // 섞이면 합치지 않고 나눠서
@@ -182,6 +189,7 @@ function _aiToolQueryCampaigns(a) {
   Object.values(groups).forEach(g => {
     ['count', 'turnover', 'agencyFee', 'netSales', 'cost', 'margin'].forEach(k => tot[k] += g[k]);
     Object.entries(g.perf).forEach(([pg, p]) => { const t = tot.perf[pg] || (tot.perf[pg] = blankPerf()); PERF_KEYS.forEach(k => t[k] += p[k]); });
+    if (g.pc) { const t = tot.pc || (tot.pc = { n: 0, inflow: 0, agree: 0, rInflow: 0, rAgree: 0 }); Object.keys(t).forEach(k => t[k] += g.pc[k]); }
   });
   return {
     groupBy, thenBy: dims.slice(1), rows: groupBy === 'none' ? undefined : rows, total: finish(tot),
@@ -190,10 +198,22 @@ function _aiToolQueryCampaigns(a) {
     엑셀: '이 집계 결과는 답변 아래 [📥 엑셀로 받기] 버튼으로 사용자가 바로 받을 수 있다. 엑셀을 원하면 표를 길게 다시 쓰지 말고 핵심만 요약하고 버튼 안내.',
     참고: '취급고=실청구액(VAT별도), 매출=취급고−대행료, 마진=매출이익(대시보드 KPI 용어 "매출이익"으로 부를 것), 마진율=이익율. 금액 원. ' +
       '성과(발송·클릭·전환·CTR·전환율·CPA)는 상품군(문자/DA·IPTV/CPA)별로만 집계한다 — 상품군 하나면 그 행에 바로(성과기준=상품군), 여러 개가 섞이면 상품군별성과에 나눠 담았으니 서로 더하거나 평균내지 말 것. ' +
-      '발송=문자는 실발송, DA·IPTV·CPA는 노출. 전환=DB등록(문자·CPA)/전환(DA). CTR=클릭÷발송, 전환율=전환÷클릭(클릭 대비), CPA=취급고÷전환이며 각 비율은 두 값이 모두 입력된 캠페인끼리만 계산(미입력 제외). CPS·퍼미션콜은 성과지표 없음. 성과 미입력 건은 금액 0.',
+      '발송=문자는 실발송, DA·IPTV·CPA는 노출. 전환=DB등록(문자·CPA)/전환(DA). CTR=클릭÷발송, 전환율=전환÷클릭(클릭 대비), CPA=취급고÷전환이며 각 비율은 두 값이 모두 입력된 캠페인끼리만 계산(미입력 제외). CPS는 성과지표 없음. 퍼미션콜은 발송·클릭·전환 대신 매체유입·동의건이 성과(퍼미션콜성과: 매체유입·동의건·동의율=동의÷매체유입) — 다른 상품의 전환과 더하지 말 것. 성과 미입력 건은 금액 0.',
   };
 }
-// 성과 상품군 — 성과분석 매체 추천 탭과 같은 구분. CPS·퍼미션콜은 성과지표가 없어 null
+// 퍼미션콜 성과(2026-12-16) — 발송·클릭·전환이 아니라 매체유입(pcInflow)·동의건(pcAgree)이 성과다(캠페인 상세 화면과 같은 계산).
+// 예전엔 도구에 이 칸이 없어서 챗봇이 '퍼미션콜은 DB(전환)가 입력돼 있지 않다'고 잘못 답했음(C-2026-2371 매체유입 1,218 입력돼 있었음).
+function _aiPcPerf(c) {
+  if (c.product !== '퍼미션콜') return null;
+  const num = v => (v == null || v === '') ? null : +v;
+  const inflow = num(c.pcInflow), agree = num(c.pcAgree);
+  return {
+    매체유입: inflow, 동의건: agree,
+    동의율: (inflow > 0 && agree != null) ? +(agree / inflow * 100).toFixed(1) : null, // 동의÷매체유입(%) — 정산 퍼미션콜 탭 CVR
+    광고주단가: num(c.pcAdvUnit), OHC비용: num(c.pcOhcCost), DNU단가: num(c.pcDnuUnit),
+  };
+}
+// 성과 상품군 — 성과분석 매체 추천 탭과 같은 구분. CPS·퍼미션콜은 발송·클릭·전환 지표가 없어 null(퍼미션콜은 _aiPcPerf로 따로)
 function _aiPerfGroup(c) {
   if (c.product === 'DA' || c.product === 'IPTV') return 'DA·IPTV';
   if (c.product === 'CPA') return 'CPA';
@@ -234,7 +254,7 @@ function _aiToolListCampaigns(a) {
     담당: c.ops || null, 광고주: c.seller || c.adv || null, 브랜드: c.content || null, 매체: c.media || null, 매체구분: _aiMediaCat(c.media), 카테고리: _getCat(c) || null,
     상태: c.status || null, 취급고: Math.round(_campTurnover(c)), 성과입력: _stlPerfEntered(c),
     발송노출: pm.reach ?? null, 클릭: pm.clicks ?? null, CTR: pm.ctr ?? null, 전환: pm.conv ?? null,
-  }; if (withTax) r.세금계산서 = taxOf.get(c.id); return r; });
+  }; const pc = _aiPcPerf(c); if (pc) r.퍼미션콜성과 = pc; if (withTax) r.세금계산서 = taxOf.get(c.id); return r; });
   return { total: camps.length, shown: rows.length, rows,
     ...(rows.length < camps.length ? { 잘림: `조건에 맞는 ${camps.length}건 중 ${rows.length}건만 담음 — 나머지를 보지 않고 '없다'고 단정하지 말 것(조건을 좁히거나 limit을 늘려 다시 조회)` } : {}),
     ...(withTax ? { 세금계산서_참고: '세금계산서.광고주=매출(발행) 계산서, 세금계산서.매체=매체 쪽 계산서(매입·대행수수료 청구). 빈 배열이면 이 캠페인에 연결된 계산서가 없음. "등록·미발행"은 등록만 되고 아직 발행 전' } : {}) };
@@ -267,6 +287,7 @@ function _aiToolGetCampaign(a) {
     담당: c.ops || null, 광고주: c.seller || c.adv || null, 브랜드: c.content || null, 매체: c.media || null, 카테고리: _getCat(c) || null,
     상태: c.status || null,
     발송노출: pm.reach ?? null, 클릭: pm.clicks ?? null, CTR: pm.ctr ?? null, 전환: pm.conv ?? null,
+    ...(c.product === '퍼미션콜' ? { 퍼미션콜성과: _aiPcPerf(c), 퍼미션콜_참고: '퍼미션콜은 발송·클릭·전환 대신 매체유입·동의건이 성과. 취급고=광고주단가×동의건' } : {}),
     타겟조건: c.target || null,
     취급고: Math.round(_campTurnover(c)), 대행료: Math.round(amt.agFee || 0), 매출: Math.round(_campNetSales(c)), 마진: Math.round(amt.prf || 0),
     성과입력완료: _stlPerfEntered(c),
