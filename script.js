@@ -3638,16 +3638,12 @@ function openDetail(idx, skipPush) {
     if (cpaBillBaseEl) cpaBillBaseEl.textContent = c.billBase || '—';
     const cpaBillBaseField = document.getElementById('dCpaBillBaseField');
     if (cpaBillBaseField) cpaBillBaseField.style.display = '';
-    const cpaFeeEl = document.getElementById('dCpaFeeYn');
-    if (cpaFeeEl) cpaFeeEl.textContent = c.cpaFeeYn || '—';
     // 정산월 — 비어 있는 예전 캠페인은 정산탭이 시작월로 보여주므로 그 달을 '(시작월)'로 표기
     const cpaStlEl = document.getElementById('dCpaStlMonth');
     if (cpaStlEl) { const sm = c.stlMonth || (c.date || '').slice(0, 7); const [sy, smo] = sm.split('-');
       cpaStlEl.textContent = sy && smo ? `${sy}년 ${+smo}월${c.stlMonth ? '' : ' (시작월)'}` : '—'; }
     const cpaStlField = document.getElementById('dCpaStlMonthField');
     if (cpaStlField) cpaStlField.style.display = '';
-    const cpaFeeField = document.getElementById('dCpaFeeYnField');
-    if (cpaFeeField) cpaFeeField.style.display = '';
     // CPA: '실발송수량' → '노출수'
     const _setActualLbl = (t) => {
       const a = document.getElementById('dActualLbl');    if (a) a.textContent = t;
@@ -3663,8 +3659,6 @@ function openDetail(idx, skipPush) {
     if (dFieldQtySvc) dFieldQtySvc.style.display = '';
     const dFieldActual = document.getElementById('dFieldActual');
     if (dFieldActual) dFieldActual.style.display = '';
-    const cpaFeeField = document.getElementById('dCpaFeeYnField');
-    if (cpaFeeField) cpaFeeField.style.display = 'none';
     const cpaBillBaseField2 = document.getElementById('dCpaBillBaseField');
     if (cpaBillBaseField2) cpaBillBaseField2.style.display = 'none';
     const cpaStlField2 = document.getElementById('dCpaStlMonthField');
@@ -3694,7 +3688,6 @@ function openDetail(idx, skipPush) {
     setText('dDaBillBase',   c.daBillBase || '—');
     { const sm = c.stlMonth || (c.date || '').slice(0, 7); const [sy, smo] = sm.split('-');
       setText('dDaStlMonth', sy && smo ? `${sy}년 ${+smo}월${c.stlMonth ? '' : ' (시작월)'}` : '—'); }
-    setText('dDaFeeYn',      c.daFeeYn    || '—');
     setText('dDaComm',       daComm  ? daComm + '%'            : '—');
     setText('dDaBuyUnit',    daBuyU  ? _fmtMoney(daBuyU) + '원' : '—');
     setText('dDaRevSales',   daAdc   ? _fmtMoney(daRev)  + '원' : '—');
@@ -5766,8 +5759,6 @@ async function submitReg() {
     dateEnd:   (isDA || isCPA) ? `${document.getElementById('r_da_eyear').value}-${document.getElementById('r_da_emonth').value}-${document.getElementById('r_da_eday').value}` : '',
     daAdcost:  isDA  ? (+document.getElementById('r_da_adcost').value  || 0) : 0,
     daBillBase: isDA ? (document.getElementById('r_da_billbase')?.value || '') : '',
-    daFeeYn:   '', // 2026-10-19 입력칸 숨김(계산 미사용) — 신규 등록은 빈 값
-    cpaFeeYn:  '',
     daImage:  isDA ? [..._daImagesBase64] : [],
     pcAdvUnit: isPC ? (+document.getElementById('r_pc_adv_unit').value  || 0) : 0,
     pcOhcCost: isPC ? (+document.getElementById('r_pc_ohc_cost').value  || 0) : 0,
@@ -6005,7 +5996,6 @@ function openCopyCampaign() {
     // DA: 날짜는 초기화(연도/월만 현재값 유지), 광고비·수수료 복사
     _set('r_da_adcost',   c.daAdcost   || '');
     _set('r_da_billbase', c.daBillBase || 'CPP');
-    _set('r_da_fee_yn',   c.daFeeYn   || '포함');
     _set('r_da_comm',     c.comm       || '');
     _set('r_da_agrate',   c.agrate     || '');
     _set('r_da_buyUnit',  c.buyUnit    || '');
@@ -6025,7 +6015,6 @@ function openCopyCampaign() {
   } else if (isCPA) {
     _set('r_cpa_unit',     c.sellUnit  || '');
     _set('r_cpa_billbase', c.billBase  || '신청수');
-    _set('r_cpa_fee_yn',   c.cpaFeeYn  || '포함');
     _set('r_cpa_comm',     c.comm      || '');
     _set('r_cpa_agrate',   c.agrate    || '');
   } else if (isCPS) {
@@ -6169,7 +6158,6 @@ function openEdit() {
     const setEl = (id, val) => { const el = document.getElementById(id); if (el) el.value = val ?? ''; };
     setEl('e_da_adcost',  c.daAdcost  || '');
     setEl('e_da_billbase', c.daBillBase || 'CPP');
-    setEl('e_da_fee_yn',  c.daFeeYn   || ''); // 숨긴 칸: 기존 값 그대로 보존, 없으면 빈 값 유지
     setEl('e_da_comm',    c.comm      || '');
     setEl('e_da_agrate',  c.agrate    || '');
     // 저장된 매입이 수수료율 자동계산값과 다르면 직접 입력한 값으로 보고 고정, 같으면 자동계산 상태로 연다 (CPA와 같은 방식)
@@ -6231,7 +6219,6 @@ function openEdit() {
     setEl('e_cpa_qty',      c.db != null && c.db !== '' ? c.db : (c.qty || '')); // CPA 정산수량 = DB등록수 복사본(0도 표시)
     setEl('e_cpa_unit',     c.sellUnit  || '');
     setEl('e_cpa_billbase', c.billBase  || '신청수');
-    setEl('e_cpa_fee_yn',   c.cpaFeeYn  || ''); // 숨긴 칸: 기존 값 그대로 보존, 없으면 빈 값 유지
     setEl('e_cpa_comm',     c.comm      || '');
     setEl('e_cpa_agrate',   c.agrate    || '');
     // 수기입력 고정값 복원 (있으면 manual 표시, 없으면 자동계산) — null만 "미입력"으로 취급 (일반상품 _restoreManual과 동일 기준, 0원 수동입력도 존중)
@@ -6434,7 +6421,6 @@ function submitEdit() {
     c.stlMonth   = _daStlGet('e') || c.stlMonth || '';
     c.daAdcost   = +document.getElementById('e_da_adcost').value  || 0;
     c.daBillBase = document.getElementById('e_da_billbase')?.value || '';
-    c.daFeeYn    = document.getElementById('e_da_fee_yn')?.value   || '';
     c.comm       = +document.getElementById('e_da_comm')?.value    || 0;
     c.agrate     = +document.getElementById('e_da_agrate')?.value  || 0;
     c.buyUnit    = +document.getElementById('e_da_buyUnit')?.value || Math.round(c.daAdcost * (1 - c.comm / 100));
@@ -6469,7 +6455,6 @@ function submitEdit() {
     c.stlMonth = _daStlGet('e') || c.stlMonth || '';
     c.sellUnit  = +document.getElementById('e_cpa_unit').value     || 0;
     c.billBase  = document.getElementById('e_cpa_billbase')?.value || '';
-    c.cpaFeeYn  = document.getElementById('e_cpa_fee_yn')?.value   || '';
     c.comm      = +document.getElementById('e_cpa_comm')?.value    || 0;
     c.agrate    = +document.getElementById('e_cpa_agrate')?.value  || 0;
     // 매입단가: 수기입력 시 고정, 아니면 자동계산
@@ -8494,7 +8479,7 @@ function campXlsxValidateRow(row, rowNum) {
     adcostFixed, amtFixed, buyAmtFixed, revFixed, profitFixed,
     svcApplyAdv: svcApplyAdvRaw === 'Y', svcApplyMedia: svcApplyMediaRaw === 'Y',
     agrate, dateEnd: '',
-    daAdcost: 0, daBillBase: '', daFeeYn: '', cpaFeeYn: '', daImage: [],
+    daAdcost: 0, daBillBase: '', daImage: [],
     pcAdvUnit: 0, pcOhcCost: 0, pcDnuUnit: 0, pcInflow: 0, pcAgree: 0,
     cpsFinalSales: 0, cpsTotalComm: 0, cpsMediaComm: 0, stlMonth: '',
     target, dtarget, msg,

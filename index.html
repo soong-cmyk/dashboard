@@ -680,7 +680,6 @@
                   <div class="a-row result"><span class="a-lbl" style="color:var(--accent);font-weight:700;">광고비</span><span class="a-val f-mono" id="dDaAdcostShow" style="font-size:16px;color:var(--accent);font-weight:700;">—</span></div>
                   <div class="a-row"><span class="a-lbl">정산기준</span><span class="a-val" id="dDaBillBase">—</span></div>
                   <div class="a-row"><span class="a-lbl">정산월</span><span class="a-val" id="dDaStlMonth">—</span></div>
-                  <div class="a-row"><span class="a-lbl">대행수수료여부</span><span class="a-val" id="dDaFeeYn">—</span></div>
                   <div class="a-row"><span class="a-lbl">수수료율</span><span class="a-val" id="dDaComm">—</span></div>
                   <div class="a-row"><span class="a-lbl">매입단가</span><span class="a-val" id="dDaBuyUnit">—</span></div>
                   <div class="a-row result"><span class="a-lbl">매출수익</span><span class="a-val" id="dDaRevSales">—</span></div>
@@ -725,7 +724,6 @@
               <div class="field" id="dFieldActual" style="border-bottom:none;"><span class="f-label" id="dActualLbl">실발송수량</span><span class="f-val f-pending" id="dActual">— 2차 입력 대기</span></div>
               <div class="field" id="dCpaBillBaseField" style="display:none;"><span class="f-label">정산기준</span><span class="f-val" id="dCpaBillBase">—</span></div>
               <div class="field" id="dCpaStlMonthField" style="display:none;"><span class="f-label">정산월</span><span class="f-val" id="dCpaStlMonth">—</span></div>
-              <div class="field" id="dCpaFeeYnField" style="display:none;"><span class="f-label">대행수수료</span><span class="f-val" id="dCpaFeeYn">—</span></div>
 
               <!-- 매출 | 매입 2컬럼 -->
               <div id="dQtySplit" class="qty-split">
@@ -1056,14 +1054,6 @@
                     <option value="CPM">CPM</option>
                   </select>
                 </div>
-                <div class="fg"><label class="form-label">대행수수료여부</label>
-                  <div class="form-hint" style="padding-top:6px;">대행수수료 포함 여부 입력칸이 삭제되었습니다. 필요시 '황순근'에게 문의해주세요.</div>
-                  <!-- 2026-10-19 입력칸 숨김: 계산에 안 쓰이던 값. 기존 저장값 보존용으로 select만 숨겨 둠 -->
-                  <select class="form-sel" id="e_da_fee_yn" style="display:none;">
-                    <option value="포함">포함</option>
-                    <option value="미포함">미포함</option>
-                  </select>
-                </div>
                 <div class="fg"><label class="form-label">수수료율 (%)</label>
                   <input type="number" class="form-input" id="e_da_comm" oninput="calcDAEdit()">
                 </div>
@@ -1123,14 +1113,6 @@
                 </div>
                 <div class="fg"><label class="form-label">정산단가 (원) <span class="req">*</span></label>
                   <input type="number" class="form-input" id="e_cpa_unit" oninput="calcCPAEdit()">
-                </div>
-                <div class="fg"><label class="form-label">대행수수료여부</label>
-                  <div class="form-hint" style="padding-top:6px;">대행수수료 포함 여부 입력칸이 삭제되었습니다. 필요시 '황순근'에게 문의해주세요.</div>
-                  <!-- 2026-10-19 입력칸 숨김: 계산에 안 쓰이던 값. 기존 저장값 보존용으로 select만 숨겨 둠 -->
-                  <select class="form-sel" id="e_cpa_fee_yn" style="display:none;">
-                    <option value="포함">포함</option>
-                    <option value="미포함">미포함</option>
-                  </select>
                 </div>
                 <div class="fg"><label class="form-label">광고비</label>
                   <input type="number" class="form-input auto" id="e_cpa_adcost" placeholder="자동계산" oninput="this.dataset.manual='1';calcCPAEdit()" onblur="if(!this.value){delete this.dataset.manual;calcCPAEdit();}">
@@ -3175,14 +3157,6 @@
                   <option value="CPM">CPM</option>
                 </select>
               </div>
-              <div class="fg"><label class="form-label">대행수수료여부</label>
-                <div class="form-hint" style="padding-top:6px;">대행수수료 포함 여부 입력칸이 삭제되었습니다. 필요시 '황순근'에게 문의해주세요.</div>
-                <!-- 2026-10-19 입력칸 숨김: 계산에 안 쓰이던 값. 신규 등록은 빈 값으로 저장 -->
-                <select class="form-sel" id="r_da_fee_yn" style="display:none;">
-                  <option value="포함">포함</option>
-                  <option value="미포함">미포함</option>
-                </select>
-              </div>
               <div class="fg"><label class="form-label">수수료율 (%)</label>
                 <input type="number" class="form-input" id="r_da_comm" oninput="calcDA()">
               </div>
@@ -3215,14 +3189,6 @@
               </div>
               <div class="fg"><label class="form-label">정산단가 (원) <span class="req">*</span></label>
                 <input type="number" class="form-input" id="r_cpa_unit" oninput="calcCPA()">
-              </div>
-              <div class="fg"><label class="form-label">대행수수료여부</label>
-                <div class="form-hint" style="padding-top:6px;">대행수수료 포함 여부 입력칸이 삭제되었습니다. 필요시 '황순근'에게 문의해주세요.</div>
-                <!-- 2026-10-19 입력칸 숨김: 계산에 안 쓰이던 값. 신규 등록은 빈 값으로 저장 -->
-                <select class="form-sel" id="r_cpa_fee_yn" style="display:none;">
-                  <option value="포함">포함</option>
-                  <option value="미포함">미포함</option>
-                </select>
               </div>
               <div class="fg"><label class="form-label">광고비</label>
                 <input type="number" class="form-input auto" id="r_cpa_adcost" placeholder="자동계산" oninput="this.dataset.manual='1';calcCPA()" onblur="if(!this.value){delete this.dataset.manual;calcCPA();}">
